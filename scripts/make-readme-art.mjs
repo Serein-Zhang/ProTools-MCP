@@ -450,7 +450,7 @@ function coverage(t) {
 /* ---------- 痛点海报：凌晨 3:17 的锁屏 ---------- */
 function pain(t) {
   const W = 1200, H = 600;
-  let s = open(W, H, t, '凌晨三点十七分', '凌晨 3:17 的手机锁屏：制片说导演又改了片头，QC 退回了响度超标的文件，助理把轨道叫成了 Audio 1.dup3，日历提醒 9 点交付。');
+  let s = open(W, H, t, '凌晨三点十七分', '凌晨 3:17 的手机锁屏，四条微信消息：导演说明早 9 点听终混还想再改片头，助理把轨道叫成了 Audio 1.dup3，交付群里 QC 退回了响度超标的文件，制片说新 EDL 发来了。');
   const lx = 64;
   s += T(lx, 132, '眼熟吗', { fill: t.muted, size: 18, mono: true });
   s += T(lx - 2, 222, '凌晨三点，', { fill: t.text, size: 58, weight: 600, ls: -1 });
@@ -463,21 +463,25 @@ function pain(t) {
   s += `<text x="${cx}" y="150" fill="${t.text}" font-size="92" font-weight="200" letter-spacing="-2" font-family="-apple-system,'SF Pro Display','Helvetica Neue','Segoe UI',sans-serif">03:17</text>`;
   s += T(cx + cw, 118, '周四', { fill: t.text2, size: 20, anchor: 'end' });
   s += T(cx + cw, 148, '距交付还有 5 小时 43 分', { fill: t.warn, size: 17, anchor: 'end' });
+  // 微信样式的通知（图标是示意画法）
   const cards = [
-    ['制', '制片', '刚刚', '导演把片头又剪了 12 帧，新 EDL 发你了，今晚能对完吧？', false],
-    ['Q', 'QC 报告', '12 分钟前', 'EP03_FX.wav 响度 −19.6 LUFS，超标 3.4 LU，已退回', true],
-    ['助', '助理', '1 小时前', 'AMB 那几轨我先叫 Audio 1.dup3 了哈，你回头改下', false],
-    ['日', '日历', '提醒', '09:00 交付 EP03 终混', false]
+    ['导演', '明早 9 点听终混。对了，片头我还想再动动'],
+    ['助理 小陈', 'AMB 那几轨我先叫 Audio 1.dup3 了哈，你回头改下'],
+    ['EP03 交付群', 'QC：EP03_FX.wav 响度超标 3.4 LU，退回重交'],
+    ['制片 老周', '导演把片头又剪了 12 帧，新 EDL 发你了，今晚能对完吧？']
   ];
-  cards.forEach(([ic, who, when, msg, bad], i) => {
+  const wx = (x, y, size) => `<g transform="translate(${x} ${y}) scale(${(size / 84).toFixed(4)})"><rect width="84" height="84" rx="20" fill="#07c160"/>` +
+    `<path d="M34 19.5c-11.3 0-20.5 7.6-20.5 17 0 5.3 3 10 7.6 13.2l-1.9 6 7-3.5c2.5.7 5.1 1.2 7.8 1.2.6 0 1.3 0 1.9-.1-.4-1.3-.6-2.700-.6-4.100 0-8.800 8.500-16 19-16 .5 0 1 0 1.500.1-1.900-7.900-10.700-13.800-21.800-13.800z" fill="#fff"/>` +
+    `<path d="M70.500 49.700c0-7.700-7.500-13.900-16.700-13.900s-16.700 6.200-16.700 13.900 7.500 13.900 16.700 13.900c2.100 0 4.100-.3 5.900-.9l5.400 2.900-1.500-4.800c4.200-2.500 6.900-6.500 6.900-11.100z" fill="#fff"/>` +
+    `<circle cx="27.3" cy="31.800" r="2.600" fill="#07c160"/><circle cx="40.700" cy="31.800" r="2.600" fill="#07c160"/><circle cx="48.300" cy="46.300" r="2.200" fill="#07c160"/><circle cx="59.300" cy="46.300" r="2.200" fill="#07c160"/></g>`;
+  cards.forEach(([who, msg], i) => {
     const y = 188 + i * 92, h = 80;
-    s += `<g filter="url(#sh)"><rect x="${cx}" y="${y}" width="${cw}" height="${h}" rx="18" fill="${t.panel}"/></g>`;
-    s += `<rect x="${cx + 0.5}" y="${y + 0.5}" width="${cw - 1}" height="${h - 1}" rx="18" fill="none" stroke="${bad ? t.warn : t.line}" ${bad ? 'stroke-opacity="0.6"' : ''}/>`;
-    s += `<rect x="${cx + 18}" y="${y + 20}" width="40" height="40" rx="11" fill="${bad ? t.warnSoft : t.panel2}"/>`;
-    s += T(cx + 38, y + 46.5, ic, { fill: bad ? t.warn : t.text2, size: 17, weight: 600, anchor: 'middle' });
-    s += T(cx + 74, y + 34, who, { fill: t.text, size: 16.5, weight: 600 });
-    s += T(cx + cw - 20, y + 34, when, { fill: t.muted, size: 14, anchor: 'end' });
-    s += T(cx + 74, y + 58, msg, { fill: bad ? t.warn : t.text2, size: 15.5 });
+    s += `<g filter="url(#sh)"><rect x="${cx}" y="${y}" width="${cw}" height="${h}" rx="20" fill="${t.panel}"/></g>`;
+    s += `<rect x="${cx + 0.5}" y="${y + 0.5}" width="${cw - 1}" height="${h - 1}" rx="20" fill="none" stroke="${t.line}"/>`;
+    s += wx(cx + 16, y + 16, 48);
+    s += T(cx + 80, y + 34, who, { fill: t.text, size: 16.5, weight: 600 });
+    s += T(cx + cw - 20, y + 34, '现在', { fill: t.muted, size: 14, anchor: 'end' });
+    s += T(cx + 80, y + 58, msg, { fill: t.text2, size: 15.5 });
   });
   return s + '</svg>\n';
 }

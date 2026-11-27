@@ -27,7 +27,7 @@ oi！帮我装一下 https://github.com/Serein-Zhang/ProTools-MCP ，然后以�
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/pain-dark.svg">
-  <img src="docs/assets/pain-light.svg" alt="凌晨 3:17 的手机锁屏：制片说导演又改了片头，QC 退回了响度超标的文件，助理把轨道叫成了 Audio 1.dup3，日历提醒 9 点交付" width="100%">
+  <img src="docs/assets/pain-light.svg" alt="凌晨 3:17 的手机锁屏，四条微信消息：导演说明早 9 点听终混还想再改片头，助理把轨道叫成了 Audio 1.dup3，交付群里 QC 退回了响度超标的文件，制片说新 EDL 发来了" width="100%">
 </picture>
 
 ## 以前和现在
