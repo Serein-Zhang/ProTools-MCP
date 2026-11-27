@@ -15,6 +15,8 @@
 | PTSL 连接 | `src/ptsl.ts`、`src/config.ts`，参数以 `contract/ptsl-contract.json` 为准 |
 | 界面桥 / 虚拟 HUI | `src/ui-*.ts`、`src/hui-tools.ts`；原生组件 `native/build.sh` |
 | 验证记录、能力表 | `docs/validation.md`、`docs/capabilities.md` |
+| 用户让你安装本项目 | `docs/ai-install.md`，照着做，装完用大白话告诉用户能干什么 |
+| README 里的插图 | `scripts/make-readme-art.mjs` 生成，图里写死的数字变了要同步改 |
 
 ## 规则
 

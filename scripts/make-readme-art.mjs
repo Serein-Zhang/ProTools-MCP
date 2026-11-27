@@ -186,11 +186,12 @@ function poster(t, o) {
   const textLeft = o.side !== 'right';
   const tx = textLeft ? 64 : 736, px = textLeft ? 520 : 64;
   let s = open(W, H, t, o.title, o.desc, o.defs ? o.defs(t) : '');
-  s += T(tx, 104, o.tag, { fill: o.tagWarn ? t.warn : t.muted, size: 16, mono: true });
-  let y = 166;
-  o.h1.forEach((l) => { s += T(tx - 1, y, l, { fill: t.text, size: 44, weight: 600, ls: -0.5 }); y += 56; });
-  y += 2;
-  o.body.forEach((l) => { s += T(tx, y, l, { fill: t.text2, size: 21 }); y += 33; });
+  s += T(tx, 96, o.tag, { fill: o.tagWarn ? t.warn : t.muted, size: 16, mono: true });
+  s += `<text x="${tx}" y="131" fill="${t.muted}" font-size="18" font-family="${SANS}" text-decoration="line-through">${esc(o.was)}</text>`;
+  let y = 188;
+  o.h1.forEach((l) => { s += T(tx - 1, y, l, { fill: t.text, size: 42, weight: 600, ls: -0.5 }); y += 52; });
+  y -= 8;
+  o.body.forEach((l) => { s += T(tx, y, l, { fill: t.text2, size: 20 }); y += 32; });
   // 工具名小标签
   let cx = tx;
   o.tools.forEach((name) => {
@@ -446,28 +447,63 @@ function coverage(t) {
   return s + '</svg>\n';
 }
 
+/* ---------- 痛点海报：凌晨 3:17 的锁屏 ---------- */
+function pain(t) {
+  const W = 1200, H = 600;
+  let s = open(W, H, t, '凌晨三点十七分', '凌晨 3:17 的手机锁屏：制片说导演又改了片头，QC 退回了响度超标的文件，助理把轨道叫成了 Audio 1.dup3，日历提醒 9 点交付。');
+  const lx = 64;
+  s += T(lx, 132, '眼熟吗', { fill: t.muted, size: 18, mono: true });
+  s += T(lx - 2, 222, '凌晨三点，', { fill: t.text, size: 58, weight: 600, ls: -1 });
+  s += T(lx - 2, 296, '你在给第 47 条', { fill: t.text, size: 58, weight: 600, ls: -1 });
+  s += `<text x="${lx - 2}" y="370" fill="${t.text}" font-size="58" font-weight="600" letter-spacing="-1" font-family="${SANS}">轨道改名<tspan fill="${t.warn}">。</tspan></text>`;
+  s += T(lx, 436, '你是做声音的，不是做这个的', { fill: t.text2, size: 24 });
+  s += T(lx, 528, '规则你都懂，就是得一条条手动点', { fill: t.muted, size: 17 });
+  // 右侧锁屏
+  const cx = 616, cw = 520;
+  s += `<text x="${cx}" y="150" fill="${t.text}" font-size="92" font-weight="200" letter-spacing="-2" font-family="-apple-system,'SF Pro Display','Helvetica Neue','Segoe UI',sans-serif">03:17</text>`;
+  s += T(cx + cw, 118, '周四', { fill: t.text2, size: 20, anchor: 'end' });
+  s += T(cx + cw, 148, '距交付还有 5 小时 43 分', { fill: t.warn, size: 17, anchor: 'end' });
+  const cards = [
+    ['制', '制片', '刚刚', '导演把片头又剪了 12 帧，新 EDL 发你了，今晚能对完吧？', false],
+    ['Q', 'QC 报告', '12 分钟前', 'EP03_FX.wav 响度 −19.6 LUFS，超标 3.4 LU，已退回', true],
+    ['助', '助理', '1 小时前', 'AMB 那几轨我先叫 Audio 1.dup3 了哈，你回头改下', false],
+    ['日', '日历', '提醒', '09:00 交付 EP03 终混', false]
+  ];
+  cards.forEach(([ic, who, when, msg, bad], i) => {
+    const y = 188 + i * 92, h = 80;
+    s += `<g filter="url(#sh)"><rect x="${cx}" y="${y}" width="${cw}" height="${h}" rx="18" fill="${t.panel}"/></g>`;
+    s += `<rect x="${cx + 0.5}" y="${y + 0.5}" width="${cw - 1}" height="${h - 1}" rx="18" fill="none" stroke="${bad ? t.warn : t.line}" ${bad ? 'stroke-opacity="0.6"' : ''}/>`;
+    s += `<rect x="${cx + 18}" y="${y + 20}" width="40" height="40" rx="11" fill="${bad ? t.warnSoft : t.panel2}"/>`;
+    s += T(cx + 38, y + 46.5, ic, { fill: bad ? t.warn : t.text2, size: 17, weight: 600, anchor: 'middle' });
+    s += T(cx + 74, y + 34, who, { fill: t.text, size: 16.5, weight: 600 });
+    s += T(cx + cw - 20, y + 34, when, { fill: t.muted, size: 14, anchor: 'end' });
+    s += T(cx + 74, y + 58, msg, { fill: bad ? t.warn : t.text2, size: 15.5 });
+  });
+  return s + '</svg>\n';
+}
+
 /* ---------- 输出 ---------- */
 const posters = {
   routing: {
-    side: 'left', seed: 3, tag: '路由', h1: ['谁没挂主输出？'],
+    side: 'left', seed: 3, tag: '路由', was: '以前：几十条轨道，一条条点开路由菜单', h1: ['谁没挂主输出？'],
     body: ['问一句，全工程的输出分配摊开给你看。', '挂错的，你点头，它逐条改好再读回。'],
     tools: ['get_track_outputs', 'set_track_outputs'], draw: drawRouting,
     title: '路由检查', desc: '六条轨道连到三条总线的连线图，其中两条轨道标为未分配主输出。'
   },
   conform: {
-    side: 'right', seed: 5, tag: '改版对位', h1: ['导演又改版了。'],
+    side: 'right', seed: 5, tag: '改版对位', was: '以前：两版 EDL 并排，逐行对到眼花', h1: ['导演又双叒叕', '改版了。'],
     body: ['两版 EDL 丢给它，还你一张变更清单：', '哪段留着，哪段挪了，哪段没了。'],
     tools: ['parse_edl', 'compare_edl'], draw: drawConform, defs: hatchDefs,
     title: 'EDL 改版对比', desc: '新旧两版时间线对比：一段保留，三段前移，一段删除，一段新增。'
   },
   qc: {
-    side: 'left', seed: 9, tag: '交付检查', h1: ['交付前夜，', '不用再挨个听。'],
+    side: 'left', seed: 9, tag: '交付检查', was: '以前：交付前夜，一个个文件从头听', h1: ['交付前夜，', '你可以去睡觉。'],
     body: ['响度、true peak、头尾静音、文件名，', '一次查完。Pro Tools 都不用开。'],
     tools: ['qc_audio_files', 'delivery_manifest'], draw: drawQC,
     title: '交付响度检查', desc: '五个交付文件的响度点图，目标 −23 LUFS，其中 EP03_FX.wav 为 −19.6，超标 3.4 LU。'
   },
   automation: {
-    side: 'right', seed: 21, tag: '自动化 · 实验中，还没上过真机', tagWarn: true, h1: ['这条淡入，', '让它来推。'],
+    side: 'right', seed: 21, tag: '自动化 · 实验中，还没上过真机', tagWarn: true, was: '以前：便宜控台搓出来一串台阶', h1: ['这条淡入，', '让它来推。'],
     body: ['把曲线写成时间点，播放时它替你推', '推子，直接写进音量自动化。'],
     tools: ['hui_write_fader_ramp'], draw: drawAutomation,
     title: '音量自动化', desc: '一条平滑的音量淡入曲线，对比手推出来的台阶状曲线。'
@@ -476,6 +512,7 @@ const posters = {
 
 for (const [name, t] of Object.entries(THEMES)) {
   writeFileSync(`${OUT}/cover-${name}.svg`, hero(t));
+  writeFileSync(`${OUT}/pain-${name}.svg`, pain(t));
   for (const [key, o] of Object.entries(posters)) writeFileSync(`${OUT}/poster-${key}-${name}.svg`, poster(t, o));
   writeFileSync(`${OUT}/flow-${name}.svg`, flow(t));
   writeFileSync(`${OUT}/coverage-${name}.svg`, coverage(t));

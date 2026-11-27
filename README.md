@@ -5,26 +5,47 @@
 
 # Pro Tools MCP Control
 
-给 Pro Tools 配一个 AI 助理。你用人话交代，它直接在你开着的工程里把杂活干完，干完自己再检查一遍。接 Claude Code、Codex，或者任何支持 MCP 的智能体都行。
+**你是做声音的，不是给轨道改名的。**
+
+给 Pro Tools 配一个 AI 助理。你用人话交代，它直接在你开着的工程里把杂活干完，干完自己再检查一遍。Claude Code、Codex，或者任何支持 MCP 的智能体都能接。
 
 [快速上手](docs/quickstart.md) · [接口参考](docs/reference.md) · [能力表](docs/capabilities.md) · [验证记录](docs/validation.md) · [更新记录](CHANGELOG.md)
+
+## 一句话装好
+
+不用看文档。对 Codex / Claude / 大肥鱼 / Grok / 豆包……豆包算了，说：
+
+```text
+oi！帮我装一下 https://github.com/Serein-Zhang/ProTools-MCP ，然后以最直白、最简单、最不绕弯子的方式告诉我，你能帮我干啥了。
+```
+
+它会自己克隆、构建、自检，再把服务登记到你正在用的客户端。装完重启一下客户端，打开 Pro Tools 工程，就可以开始使唤它了。
+
+<sub>给 AI 看的安装步骤在 [docs/ai-install.md](docs/ai-install.md)。想自己动手，往下翻到[手动安装](#手动安装)。</sub>
+
+## 眼熟吗
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/pain-dark.svg">
+  <img src="docs/assets/pain-light.svg" alt="凌晨 3:17 的手机锁屏：制片说导演又改了片头，QC 退回了响度超标的文件，助理把轨道叫成了 Audio 1.dup3，日历提醒 9 点交付" width="100%">
+</picture>
 
 ## 以前和现在
 
 ```diff
-- 接手一个工程，先翻半天才知道里面有什么
+- 接手一个 💩 山工程，翻半天才知道里面有什么
 + “给这个工程做个体检”
 
 - 双击轨道名，改，回车，下一条，再来六十遍
 + “AMB 轨道统一成 AMB_场景_序号，先给我看方案”
 
-- 在路由菜单里一条条点开查主输出
+- 在上世纪的 I/O 菜单里，一条条点开查主输出
 + “哪些轨道没挂主输出？”
 
-- 对着两版 EDL 逐行找导演改了哪儿
+- 导演又双叒叕改版，两版 EDL 逐行对到眼花
 + “对比这两版 EDL，出一张 conform 清单”
 
-- 交付前夜，挨个文件听响度
+- 交付前夜，挨个文件从头听响度
 + “按 Netflix 标准把这个文件夹查一遍”
 ```
 
@@ -37,12 +58,12 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/poster-conform-dark.svg">
-  <img src="docs/assets/poster-conform-light.svg" alt="改版对位：新旧两版 EDL 时间线对比，标出保留、前移、删除和新增的段落" width="100%">
+  <img src="docs/assets/poster-conform-light.svg" alt="导演又双叒叕改版了：新旧两版 EDL 时间线对比，标出保留、前移、删除和新增的段落" width="100%">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/poster-qc-dark.svg">
-  <img src="docs/assets/poster-qc-light.svg" alt="交付检查：五个文件的响度点图，目标 −23 LUFS，一个文件超标 3.4 LU" width="100%">
+  <img src="docs/assets/poster-qc-light.svg" alt="交付前夜，你可以去睡觉：五个文件的响度点图，目标 −23 LUFS，一个文件超标 3.4 LU" width="100%">
 </picture>
 
 <picture>
@@ -103,7 +124,7 @@
 
 </details>
 
-## 装起来
+## 手动安装
 
 需要 macOS、Node.js 24+、Python 3，以及安装在同一台电脑上的 Pro Tools。
 
@@ -130,10 +151,10 @@ npm run doctor -- --offline
 
 ### 接入 AI 客户端
 
-Claude Code：
+Claude Code（带上 `--scope user`，否则只在当前目录生效）：
 
 ```sh
-claude mcp add protools-mcp-control -- "$(node -p 'process.execPath')" "$PWD/scripts/launch.mjs"
+claude mcp add --scope user protools-mcp-control -- "$(node -p 'process.execPath')" "$PWD/scripts/launch.mjs"
 ```
 
 Codex：
