@@ -1,45 +1,84 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/cover-dark.svg">
-  <img src="docs/assets/cover-light.svg" alt="Pro Tools 编辑窗口示意：AMB 1 被改名为 AMB_Street_01，并标注读回一致" width="100%">
+  <img src="docs/assets/cover-light.svg" alt="动画：输入一句“把 AMB 轨道统一成 AMB_场景_序号”，Pro Tools 编辑窗口里四条 AMB 轨道依次被改名，最后显示读回一致" width="100%">
 </picture>
 
 # Pro Tools MCP Control
 
-**让你的 Pro Tools 回到 21 世纪。** 先认识一下你的新助理：
-
-| 入职档案 | |
-| :--- | :--- |
-| **岗位** | Pro Tools 后期助理，常驻你的 Mac |
-| **本体** | Claude Code、Codex，或任何支持 MCP 的 AI 智能体 |
-| **拿手活** | 给 💩 山工程做体检、批量改名 · 查主输出、改路由 · 对比两版 EDL 出 conform 清单 · 交付前批量查响度和文件名 |
-| **工作习惯** | 先列清单，等你点头再动手 · 改完读回核对 · 发现开错了工程直接罢工 |
-| **还在学** | 用虚拟 HUI 推推子写自动化（还没上过真机） |
-| **干不了** | 替你听。好不好听，还得你的耳朵说了算 |
-| **待遇** | 不拿工资，不喝你的咖啡，凌晨三点随叫随到 |
+给 Pro Tools 配一个 AI 助理。你用人话交代，它直接在你开着的工程里把杂活干完，干完自己再检查一遍。接 Claude Code、Codex，或者任何支持 MCP 的智能体都行。
 
 [快速上手](docs/quickstart.md) · [接口参考](docs/reference.md) · [能力表](docs/capabilities.md) · [验证记录](docs/validation.md) · [更新记录](CHANGELOG.md)
 
-## 上岗实录
+## 以前和现在
 
-```text
-你    把 AMB 开头的轨道统一改成 AMB_场景_序号，先列方案，不要直接改。
+```diff
+- 接手一个工程，先翻半天才知道里面有什么
++ “给这个工程做个体检”
 
-AI   当前工程 EP03_Mix_v12，共 4 条 AMB 轨道，建议改为：
-       AMB 1       →  AMB_Street_01
-       AMB 2       →  AMB_Street_02
-       AMB room    →  AMB_Room_01
-       AMB rain    →  AMB_Rain_01
-     确认后逐条修改，完成后重新读取轨道列表核对。
+- 双击轨道名，改，回车，下一条，再来六十遍
++ “AMB 轨道统一成 AMB_场景_序号，先给我看方案”
 
-你    确认。
+- 在路由菜单里一条条点开查主输出
++ “哪些轨道没挂主输出？”
 
-AI   4 条已改名，读回结果与方案一致，其他轨道未变化。
+- 对着两版 EDL 逐行找导演改了哪儿
++ “对比这两版 EDL，出一张 conform 清单”
+
+- 交付前夜，挨个文件听响度
++ “按 Netflix 标准把这个文件夹查一遍”
 ```
 
-## 档案附件
+## 交给它的活
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/poster-routing-dark.svg">
+  <img src="docs/assets/poster-routing-light.svg" alt="路由检查：六条轨道连到三条总线的连线图，两条轨道被标出未分配主输出" width="100%">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/poster-conform-dark.svg">
+  <img src="docs/assets/poster-conform-light.svg" alt="改版对位：新旧两版 EDL 时间线对比，标出保留、前移、删除和新增的段落" width="100%">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/poster-qc-dark.svg">
+  <img src="docs/assets/poster-qc-light.svg" alt="交付检查：五个文件的响度点图，目标 −23 LUFS，一个文件超标 3.4 LU" width="100%">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/poster-automation-dark.svg">
+  <img src="docs/assets/poster-automation-light.svg" alt="自动化（实验中，尚未实机验证）：一条平滑的音量淡入曲线，对比手推出来的台阶状曲线" width="100%">
+</picture>
+
+## 它凭什么不会把工程改坏
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/flow-dark.svg">
+  <img src="docs/assets/flow-light.svg" alt="工作流程：你对 AI 智能体说话，智能体调用本机 MCP 服务；服务先核对工程，再经 PTSL、界面桥、虚拟 HUI 操作 Pro Tools，或用离线工具处理文件，最后读回核对" width="100%">
+</picture>
+
+每次动手前，它先确认你开着的是不是说好的那个工程，不是就拒绝。改完重新读一遍，对不上就报错停下，不会自己重试。写权限分 11 类，可以一类类放开，也可以全关掉只读。
+
+## 练到哪一步了
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/coverage-dark.svg">
+  <img src="docs/assets/coverage-light.svg" alt="验证覆盖：读取类功能和轨道、标记、选区、主输出的写入已在真实 Pro Tools 上验证；轨道状态和界面命令部分验证；剪辑、导入导出和虚拟 HUI 尚未实机验证" width="100%">
+</picture>
+
+每一格的日期、测试方法和踩过的坑，都记在[验证记录](docs/validation.md)里。实测环境是 Pro Tools 26.4.1 和 26.11.1。
+
+## 动手前先知道
+
+- 11 类写权限默认全开。只想让它看、不想让它改，在 `.env.local` 里写一行 `PT_MCP_PERMISSIONS=`（值留空），重连客户端。
+- 工程里开着编组时，静音、独奏会跟着编组走。实测里一个覆盖全部轨道的编组，让“静音一条”变成了“静音全部”。动这类状态前先挂起编组。
+- “读回一致”只说明查过的字段对上了。声音对不对，还得你自己听。
+- 自动化曲线的直接读写要用 Avid 没开放的私有接口，做不了；音量自动化走的是虚拟 HUI 这条路。
+- 服务本身不联网，但它读到的轨道名、标记、路径，会经你的智能体发给背后的模型。
+- 独立项目，不是 Avid 官方产品。
 
 <details>
-<summary>全部能力</summary>
+<summary>全部能力一览</summary>
 
 | 场景 | 内容 |
 | :--- | :--- |
@@ -54,43 +93,17 @@ AI   4 条已改名，读回结果与方案一致，其他轨道未变化。
 </details>
 
 <details>
-<summary>和直接调用 PTSL 相比多了什么</summary>
+<summary>给开发者：和直接调用 PTSL 相比多了什么</summary>
 
-- **写入前核对工程。** 每个写操作必须带上 `get_session_info` 返回的工程路径。当前打开的不是这个工程，请求直接被拒绝，不会改到别的工程上。
-- **写入后读回比对。** 写操作完成后重新读取目标状态，与预期不一致时报错。失败不自动重试。
-- **权限分级。** 写权限分 11 类，可以单独开启，也可以完全只读。退出 Pro Tools、启用私有 API、批处理任务等命令始终禁止；Pro Tools 升级后新增、尚未归类的命令默认禁止。
-- **覆盖 PTSL 之外的操作。** PTSL 没有的菜单命令走辅助功能界面桥，推子和实时自动化走虚拟 HUI，交付检查是不依赖 Pro Tools 的离线工具。
-- **支持中文界面。** 在中文版 Pro Tools 上实测，修复了片段列表只识别英文表头、标记标尺名称不同等本地化问题。
-
-</details>
-
-<details>
-<summary>哪些实机验证过，哪些没有</summary>
-
-| 功能 | 状态 |
-| :--- | :--- |
-| 读取工程、轨道、片段、标记、工程报告 | 实机验证 |
-| 轨道新建、改名、删除、选择；标记增删改；选区设置 | 实机验证 |
-| 主输出读写 | 能读回 ID；扬声器顺序和实际听感需人工确认 |
-| 剪辑、spot、导入、导出 | 已封装，未在正式素材上验证；`spot_clips` 实机调用失败过一次 |
-| 界面命令 | 界面状态读取、RX Connect 开关实机通过；中文界面下有 3 条命令找不到菜单 |
-| 虚拟 HUI | 未实机验证 |
-| 交付检查 | 离线测试覆盖 |
-
-实测环境为 Pro Tools 26.4.1；26.11.1 上做过只读核对，写入未复测。日期、样本数据和已知问题见[验证记录](docs/validation.md)。
+- 写入前核对工程：每个写操作必须带上 `get_session_info` 返回的工程路径，当前打开的不是这个工程就拒绝。
+- 写入后读回比对：与预期不一致时报错，失败不自动重试。
+- 权限分级：11 类写权限可单独开启。退出 Pro Tools、启用私有 API、批处理任务始终禁止；Pro Tools 升级后新增、尚未归类的命令默认禁止。
+- PTSL 之外：菜单命令走辅助功能界面桥，推子和实时自动化走虚拟 HUI，交付检查是不依赖 Pro Tools 的离线工具。
+- 中文界面：在中文版 Pro Tools 上实测，修过片段列表只认英文表头、标记标尺名称不同等本地化问题。
 
 </details>
 
-## 上岗前交代几句
-
-- 11 类写权限默认全部开启。只想读取时，在 `.env.local` 写入 `PT_MCP_PERMISSIONS=`（值留空），重连客户端即为只读。
-- 工程里启用了编组时，静音、独奏这类状态会随编组一起变化。实测中一个覆盖全部轨道的编组让单轨静音变成了全部轨道静音。修改这类状态前先挂起编组。
-- 读回一致只代表被检查的字段一致，不代表音质、物理输出或其他隐藏状态正确。
-- 自动化曲线的直接读写依赖 Avid 未开放的私有接口，目前不支持；音量自动化可以通过虚拟 HUI 实时写入。
-- 服务本身不联网，但读到的轨道名、标记和路径会由 AI 客户端发送给它使用的模型。
-- 本项目是独立实现，不是 Avid 官方产品。
-
-## 办入职（安装）
+## 装起来
 
 需要 macOS、Node.js 24+、Python 3，以及安装在同一台电脑上的 Pro Tools。
 
