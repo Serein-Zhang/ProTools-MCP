@@ -5,64 +5,75 @@
 
 # Pro Tools MCP Control
 
-做声音后期，很多活其实不难，就是碎。几十条轨道挨个改名，一条条查哪条忘了挂主输出，拿着新版 EDL 对比到底改了哪几刀。这些事都说得清楚，可是自己动手做，耗神，还容易漏。
+在本机运行的 MCP 服务，让 Claude Code、Codex 等 AI 客户端直接读取和操作 Pro Tools 工程。面向声音后期：对白剪辑、声音设计、混录前的工程整理和交付检查。
 
-这是一个跑在你自己 Mac 上的 MCP 服务。把它接到 Claude、Codex 这类 AI 客户端以后，你直接说想做什么就行。AI 会去读 Pro Tools 工程，想好怎么做，再替你一步步做完。
+工程整理里有大量规则明确、但要逐条手工完成的工作：统一轨道命名、核对主输出、改版后对位、交付前查响度。接上这个服务后，用一句话说明规则，AI 读取工程、给出修改清单，你确认后再执行，每一步的结果都会重新读取核对。
 
-它有个改不掉的习惯：动手之前先确认你开着的是哪个工程，改完再把结果读回来核对一遍。对不上，它就停下来告诉你，不会自己闷头再试一次。
+[快速上手](docs/quickstart.md) · [接口参考](docs/reference.md) · [能力表](docs/capabilities.md) · [验证记录](docs/validation.md) · [更新记录](CHANGELOG.md)
 
-**[快速上手](docs/quickstart.md)** · [接口参考](docs/reference.md) · [能力表](docs/capabilities.md) · [验证记录](docs/validation.md) · [更新记录](CHANGELOG.md)
+## 能做什么
 
-<sub>macOS · Node.js 24+ · Pro Tools 26.4.1 实机验证，26.11.1 做过只读核对 · 58 个工具 · 服务只在本机运行</sub>
+| 场景 | 内容 |
+| :--- | :--- |
+| 接手工程 | 读取工程格式、轨道、Clip List、时间线片段、标记、选区、走带状态；生成工程报告，列出离线文件和用到的插件 |
+| 批量整理 | 新建、改名、删除轨道，设置颜色、高度和静音、独奏等 13 种状态；新建、修改、删除标记 |
+| 定位与路由 | 按时间码或样本设置选区；查看和修改轨道主输出 |
+| 改版对位 | 解析 EDL，比较新旧版本，生成 conform 变更清单 |
+| 交付检查 | 响度、true peak、静音段、文件格式 QC，生成交付清单；离线运行，不需要打开 Pro Tools |
+| 菜单命令 | 执行 PTSL 没有开放的 129 条菜单、窗口和 AudioSuite 命令，包括 RX Connect 发送与渲染 |
+| 推子控制 | 通过虚拟 HUI 控制推子、选择、静音、独奏，播放时实时写入音量自动化 |
 
-## 用起来大概是这样
+## 和直接调用 PTSL 的区别
+
+- **写入前核对工程。** 每个写操作必须带上 `get_session_info` 返回的工程路径。当前打开的不是这个工程，请求直接被拒绝，不会改到别的工程上。
+- **写入后读回比对。** 写操作完成后重新读取目标状态，与预期不一致时报错。失败不自动重试。
+- **权限分级。** 写权限分 11 类，可以单独开启，也可以完全只读。退出 Pro Tools、启用私有 API、批处理任务等命令始终禁止；Pro Tools 升级后新增、尚未归类的命令默认禁止。
+- **覆盖 PTSL 之外的操作。** PTSL 没有的菜单命令走辅助功能界面桥，推子和实时自动化走虚拟 HUI，交付检查是不依赖 Pro Tools 的离线工具。
+- **支持中文界面。** 在中文版 Pro Tools 上实测，修复了片段列表只识别英文表头、标记标尺名称不同等本地化问题。
+
+## 示例
 
 ```text
-你    把 AMB 开头的轨道统一改成 AMB_场景_序号，先给我看方案，别急着改。
+你    把 AMB 开头的轨道统一改成 AMB_场景_序号，先列方案，不要直接改。
 
-AI   当前工程是 EP03_Mix_v12，读到 4 条 AMB 轨道，建议这样改：
+AI   当前工程 EP03_Mix_v12，共 4 条 AMB 轨道，建议改为：
        AMB 1       →  AMB_Street_01
        AMB 2       →  AMB_Street_02
        AMB room    →  AMB_Room_01
        AMB rain    →  AMB_Rain_01
-     确认的话我逐条改，改完重新读一遍轨道列表。
+     确认后逐条修改，完成后重新读取轨道列表核对。
 
-你    可以。
+你    确认。
 
-AI   4 条都改好了。读回的名字和方案一致，其他轨道没有变化。
+AI   4 条已改名，读回结果与方案一致，其他轨道未变化。
 ```
 
-自然语言转成工具调用，是 AI 客户端的事。这个服务负责的是：工具调用之前核对工程和目标，调用之后读回结果。
+## 验证情况
 
-## 能帮你做什么
-
-| 能做的事 | 现在的把握 |
+| 功能 | 状态 |
 | :--- | :--- |
-| **看工程**<br>工程信息、轨道、Clip List、时间线片段、标记、选区、走带状态；一份工程报告，列出在线/离线文件和用到的插件 | 实机只读验证过 |
-| **整理轨道**<br>新建、改名、删除、选择、颜色、高度，静音、独奏等 13 种状态 | 新建、改名、删除、选择实机验证过；静音这类状态会被编组带着走，见下文 |
-| **标记与选区**<br>新建、修改、删除标记；按时间码或样本精确设选区 | 实机验证过 |
-| **路由**<br>查看和修改轨道的主输出分配 | 读写都能读回；实际扬声器顺序和听感还得你自己听 |
-| **剪辑与媒体**<br>剪辑、spot、导入、导出 | 有带保护的封装，没在正式素材上验证过；`spot_clips` 实机失败过一次 |
-| **界面命令**<br>通过辅助功能发送固定命令表里的 129 条菜单、窗口、AudioSuite 命令，包括 RX Connect 的发送和渲染 | 读界面状态、开关 RX Connect 实机通过；不支持任意点击，也碰不到插件参数 |
-| **虚拟 HUI**<br>推子，通道条上的选择、静音、独奏，翻 bank；播放时实时写音量自动化 | 还没在实机上用过 |
-| **交付检查**<br>响度、true peak、静音、格式 QC；EDL 解析和 conform 变更清单；交付清单 | 离线工具，不用开 Pro Tools |
+| 读取工程、轨道、片段、标记、工程报告 | 实机验证 |
+| 轨道新建、改名、删除、选择；标记增删改；选区设置 | 实机验证 |
+| 主输出读写 | 能读回 ID；扬声器顺序和实际听感需人工确认 |
+| 剪辑、spot、导入、导出 | 已封装，未在正式素材上验证；`spot_clips` 实机调用失败过一次 |
+| 界面命令 | 界面状态读取、RX Connect 开关实机通过；中文界面下有 3 条命令找不到菜单 |
+| 虚拟 HUI | 未实机验证 |
+| 交付检查 | 离线测试覆盖 |
 
-“现在的把握”一栏的出处、日期和限制，都写在[验证记录](docs/validation.md)里。
+实测环境为 Pro Tools 26.4.1；26.11.1 上做过只读核对，写入未复测。日期、样本数据和已知问题见[验证记录](docs/validation.md)。
 
-## 动手前先知道这几件事
+## 使用前须知
 
-- **默认是可读可写的。** 11 类权限默认全开。想先只看不改，在 `.env.local` 里写一行 `PT_MCP_PERMISSIONS=`（等号后留空），重连客户端就是只读。
-- **每次写入都要带工程路径。** 路径来自 `get_session_info` 刚刚返回的结果，跟当前打开的工程对不上就直接拒绝。
-- **失败了不会自动重试。** 碰到超时或断连，先去看 Pro Tools 和任务状态，确认刚才那一步到底做没做。
-- **编组会把改动传开。** 实测时工程里开着覆盖全部轨道的编组，给一条轨静音，结果所有轨道一起静音了。改静音、独奏这类状态之前，先挂起编组。
-- **“读回一致”只说明查过的那几项对上了。** 音质、物理输出、所有隐藏状态它都没法替你担保。
-- **自动化曲线目前做不了。** 读写自动化走的是 Avid 没有开放的私有接口。
-- **服务在本机，模型不一定在。** 这个服务本身不联网，但它读到的轨道名、标记、路径会交给你的 AI 客户端，再由客户端发给它用的模型。
-- 这是独立实现，不是 Avid 官方产品，也不是哪个仓库的 fork。
+- 11 类写权限默认全部开启。只想读取时，在 `.env.local` 写入 `PT_MCP_PERMISSIONS=`（值留空），重连客户端即为只读。
+- 工程里启用了编组时，静音、独奏这类状态会随编组一起变化。实测中一个覆盖全部轨道的编组让单轨静音变成了全部轨道静音。修改这类状态前先挂起编组。
+- 读回一致只代表被检查的字段一致，不代表音质、物理输出或其他隐藏状态正确。
+- 自动化曲线的直接读写依赖 Avid 未开放的私有接口，目前不支持；音量自动化可以通过虚拟 HUI 实时写入。
+- 服务本身不联网，但读到的轨道名、标记和路径会由 AI 客户端发送给它使用的模型。
+- 本项目是独立实现，不是 Avid 官方产品。
 
-## 装起来
+## 安装
 
-需要 Node.js 24+、Python 3，以及装在同一台 Mac 上的 Pro Tools。
+需要 macOS、Node.js 24+、Python 3，以及安装在同一台电脑上的 Pro Tools。
 
 ```sh
 git clone https://github.com/Serein-Zhang/ProTools-MCP.git
@@ -71,7 +82,7 @@ npm ci --ignore-scripts
 npm run build
 ```
 
-从本机 Pro Tools 里提取命令目录。这一步只读安装包里的描述文件，不碰工程：
+从本机 Pro Tools 安装包中提取命令目录。这一步只读取描述文件，不连接 Pro Tools，也不修改工程：
 
 ```sh
 python3 -m venv .local/catalog-venv
@@ -79,13 +90,13 @@ python3 -m venv .local/catalog-venv
 .local/catalog-venv/bin/python scripts/discover-ptsl.py
 ```
 
-先离线自检一遍，这一步不会连接 Pro Tools：
+离线自检：
 
 ```sh
 npm run doctor -- --offline
 ```
 
-### 接到 AI 客户端
+### 接入 AI 客户端
 
 Claude Code：
 
@@ -99,24 +110,24 @@ Codex：
 codex mcp add protools-mcp-control -- "$(node -p 'process.execPath')" "$PWD/scripts/launch.mjs"
 ```
 
-其他支持本机 stdio 的客户端也一样：command 填 Node 的绝对路径，参数填 `scripts/launch.mjs` 的绝对路径。
+其他支持本机 stdio 的客户端：command 填 Node 的绝对路径，参数填 `scripts/launch.mjs` 的绝对路径。
 
-### 第一条查询
+### 第一次查询
 
-在 Pro Tools 里打开一个保存过的工程，然后：
+在 Pro Tools 中打开一个已保存的工程，然后运行：
 
 ```sh
 npm run doctor
 npm run call -- get_session_info
 ```
 
-能看到工程名和采样率，就算接通了。接下来可以直接对 AI 说：
+返回工程名和采样率即表示连接成功。之后可以在 AI 客户端中输入：
 
-> 读一下当前工程的轨道、标记和走带状态，给我一份概览，先别改任何东西。
+> 读取当前工程的轨道、标记和走带状态，给出概览，不做任何修改。
 
-更完整的步骤、权限怎么按需开、常见报错怎么查，都在[快速上手](docs/quickstart.md)里。
+按需开启权限、常见报错的处理方法见[快速上手](docs/quickstart.md)。
 
-## 界面命令和虚拟 HUI
+## 界面命令与虚拟 HUI
 
 这两组工具需要先编译原生组件：
 
@@ -124,23 +135,23 @@ npm run call -- get_session_info
 zsh native/build.sh
 ```
 
-界面桥的源码在 `native/plugin-src/`，是 Stream Deck 插件原生桥和命令表的副本，两边共用一份实现。插件那边改了之后，把新文件复制过来再重新编译；也可以用 `PT_MCP_PLUGIN_NATIVE`、`PT_MCP_PLUGIN_CATALOG` 直接指向插件目录。配好本地签名证书（`PT_MCP_SIGN_KEYCHAIN`、`PT_MCP_SIGN_IDENTITY`、`PT_MCP_SIGN_PASSWORD_FILE`）的话，重新编译后不用再授权辅助功能。
+界面桥源码位于 `native/plugin-src/`，是 Stream Deck 插件原生桥和命令表的副本，两边共用同一份实现。插件更新后，将新文件复制到这里再重新编译；也可以用 `PT_MCP_PLUGIN_NATIVE`、`PT_MCP_PLUGIN_CATALOG` 直接指向插件目录。配置本地签名证书（`PT_MCP_SIGN_KEYCHAIN`、`PT_MCP_SIGN_IDENTITY`、`PT_MCP_SIGN_PASSWORD_FILE`）后，重新编译不需要重新授权辅助功能。
 
-虚拟 HUI 的 MIDI 端口跟着 MCP 进程走，客户端一退出端口就没了。在找到常驻方案之前，先别在 Pro Tools 的 Peripherals 里添加这个控制器，免得做正式工程时弹出“无法与 HUI 通讯”。
+虚拟 HUI 的 MIDI 端口随 MCP 进程创建和销毁，客户端退出后端口消失。在有常驻方案之前，不建议在 Pro Tools 的 Peripherals 中添加该控制器，否则客户端退出时可能弹出“无法与 HUI 通讯”。
 
-## 改代码
+## 开发
 
 ```sh
 npm run check     # 类型检查 + 离线测试
-npm run build     # 客户端跑的是 dist/，改了 src 要重新构建，再重连客户端
+npm run build     # 客户端运行 dist/，修改 src 后需重新构建并重连客户端
 ```
 
-PTSL 的连接参数以 `contract/ptsl-contract.json` 为准，`npm test` 会检查实现和它是否一致。Pro Tools 在线、开着保存过的工程时，`npm run smoke` 会做一遍完整的只读检查。
+PTSL 连接参数以 `contract/ptsl-contract.json` 为准，`npm test` 会检查实现与契约是否一致。Pro Tools 在线并打开已保存的工程时，`npm run smoke` 执行完整的只读检查。
 
-工程文件、音频、`.env.local` 和 `.local/` 下的报告都不进 Git。提 issue 时可以附上 `npm run --silent doctor -- --json` 的输出，记得先删掉里面的工程名、路径和素材信息。
+工程文件、音频、`.env.local` 和 `.local/` 下的报告不进入 Git。提交 issue 时可附上 `npm run --silent doctor -- --json` 的输出，提交前请删除其中的工程名、路径和素材信息。
 
-接下来打算做什么，见[改进路线](docs/roadmap.md)。
+后续计划见[改进路线](docs/roadmap.md)。
 
 ---
 
-<sub>[Avid 开发者网站](https://developer.avid.com/) · [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) · 功能评估时参考过 [skrul/protools-mcp-server](https://github.com/skrul/protools-mcp-server)</sub>
+<sub>[Avid 开发者网站](https://developer.avid.com/) · [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) · 功能评估参考 [skrul/protools-mcp-server](https://github.com/skrul/protools-mcp-server)</sub>
