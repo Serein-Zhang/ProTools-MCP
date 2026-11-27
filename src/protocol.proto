@@ -1,0 +1,40 @@
+syntax = "proto3";
+package ptsl;
+
+// Original, minimal wire-compatibility description of the local PTSL envelope.
+// Field numbers are verified by this workspace's existing PTSL client. This is
+// not Avid's SDK, contains no command body schemas, and is not a full PTSL API.
+// A separately obtained official PTSL.proto may be supplied through protoPath.
+service PTSL {
+  rpc SendGrpcRequest (Request) returns (Response);
+}
+
+message RequestHeader {
+  string task_id = 1;
+  int32 command = 2;
+  int32 version = 3;
+  string session_id = 4;
+  int32 version_minor = 5;
+  int32 version_revision = 6;
+}
+
+message Request {
+  RequestHeader header = 1;
+  string json_request_body = 2;
+}
+
+message ResponseHeader {
+  string task_id = 1;
+  int32 command = 2;
+  int32 status = 3;
+  int32 progress = 4;
+  int32 version = 5;
+  int32 version_minor = 6;
+  int32 version_revision = 7;
+}
+
+message Response {
+  ResponseHeader header = 1;
+  string json_response_body = 2;
+  string json_response_error = 3;
+}

@@ -1,0 +1,64 @@
+# Pro Tools MCP 接口变更记录
+
+给**不负责 MCP 的会话和客户端**看的：工具有没有新增、删除、改名、改参数、改权限归类，或者出现了更好的调用流程。
+只记对调用方有影响的变化，内部重构不记。最新的写在最上面，每条一到三行。
+
+改了 `src/server.ts`、`src/capabilities.ts`、`src/policy.ts` 里对外可见的东西，就在**同一次提交**里加一条。
+调用方每次拉取后只需要看这个文件的新增部分：`git diff <上次同步的提交>..main -- INTERFACE_CHANGES.md`。2026-11-27 起本工程独立成仓，此前的提交号属于原 ControlWorkbench 仓库。
+
+格式：`- 日期 提交 [新增|删除|改名|改参数|改权限|流程] 内容。对调用方的影响。`
+
+## 记录
+
+- 2026-11-27 独立成仓 [流程] 本工程从 ControlWorkbench 迁出为独立仓库，工具与参数不变。客户端改指向新位置的 `scripts/launch.mjs`；契约测试并入 `npm test`（`test/ptsl-contract.test.ts`）。
+- 2026-11-27 `claude/protools-mcp` [改参数] `get_server_status` 的 `version` 与 MCP 握手里的服务版本改为 `0.4.0`（与 `package.json` 同源），`limitations` 不再说“界面控制未实现”，改为写明 `ui_*` 只能发固定命令表、`hui_*` 需在 Pro Tools 里设好 HUI 外设且推子值不是 dB。只读，调用方式不变。
+- 2026-11-26 `claude/bold-davinci-2dc719` [流程] `edit_timeline` 目标轨的任一上级文件夹收起（`is_open:false`）时**发送前拒绝**，报错给出要展开的文件夹 ID（Pro Tools 会接受但不改任何东西）；编辑后编辑选区里一条轨都不剩时报错，不再当成功。`select_tracks` 选中收起文件夹里的轨时返回 `collapsed_folders` 与 `collapsed_folder_warning`。
+- 2026-11-26 `claude/bold-davinci-2dc719` [改参数] `edit_timeline` 新增 `clear_first`（仅 paste）：先 Clear 选区、再核对选区、再 Paste，剪贴板不变。不传时若分层编辑开着，结果带 `layered_editing_note`：粘贴内容为空的地方，旧片段会留下（如露出没淡化的尾巴）。
+- 2026-11-26 `claude/bold-davinci-2dc719` [流程] `import_data` 的预设引导更新：在“要导入的轨道数据”里勾选（对白合并：片段和媒体、片段增益、片段特效），用 Librarian 菜单“设置存储为…”保存，默认存到 `~/Documents/Pro Tools/Pro Tools Presets/Track Data to Import/`；报错会列出该目录里的预设。片段特效只能靠预设带入。
+
+- 2026-11-26 `claude/bold-davinci-2dc719` [改参数] `session_command open` 新增 `save_current`（默认 false）：先关当前工程且**默认不存盘**，再打开（原来 Pro Tools 会静默保存当前工程，备份副本还会写出 `X.恢复.ptx`）。返回 `previous_session`（`file_modified`、`ptx_written`）。`close` 也返回 `disk_check`。`execute_command OpenSession` 在已有工程打开时改为拒绝。
+- 2026-11-26 `claude/bold-davinci-2dc719` [流程] `session_command open` 等加载完成（`wait_seconds` 默认 600）：OpenSession 15 秒不回话时改为轮询工程路径确认，`verified:true`。等不到时报错写明 PACE “Software Activation” 窗口（经 `ps` 识别，早停）和 Pro Tools 对话框（标题待原生桥支持），并挡住其他写操作，直到 `get_session_info` 看到工程打开（返回 `pending_open`）。**不要重发 open。**
+- 2026-11-26 `claude/bold-davinci-2dc719` [改参数] `get_session_info` 没有打开的工程时返回 `session: null`（原来报 `CEType_PT_NoOpenedSession`）。
+- 2026-11-26 `claude/bold-davinci-2dc719` [流程] `media_command import_data`（`IType_Session`）发送前一次列出所有缺失字段，并检查源 .ptx 与 `track_data_preset_path` 存在、预设不是 JSON。预设只能在 Pro Tools 的导入工程数据对话框里用轨道数据的 Librarian 菜单保存（加密 .ptpreset），无法随工具附带；报错会列出 `Pro Tools Presets` 下名字含 import/track data 的预设。关工程会清空剪贴板，跨工程 copy→paste 必然失败，改用 import_data。
+
+- 2026-11-26 `claude/bold-davinci-2dc719` [改参数] `media_command` 新增 `wait_seconds`（10–14400）。`export_mix`、`bounce_track` 默认等 3600 秒（PTSL 离线导出完成才回话，原来 10 秒必然超时）；完成后返回 `output_check`：`params.location_info.directory` 里以 `params.file_name` 开头、调用开始后写出的文件，WAV 附声道、采样率、位深、时长。等待超时时报错提示宿主可能仍在导出，不要重发。
+- 2026-11-26 `claude/bold-davinci-2dc719` [流程] `ui_adjust clip_gain`：换选区后的第一次调用若中途报 `clip_gain_selection_changed`，而 PTSL 读到的选区与轨道没变，会对剩余步数续发一次（`continued_after_selection_check`）；选区真变了则不续发，返回 `remaining_ticks`。
+- 2026-11-26 `claude/bold-davinci-2dc719` [改参数] `ui_adjust clip_gain` 的 `value_before` 不再是标签文字 "Clip Gain"（读不到时为 `null`）；新增 `estimated_change_db`（按默认 0.5 dB/步估算）。片段的绝对增益仍读不到。
+- 2026-11-26 `claude/bold-davinci-2dc719` [改参数] `get_timeline_clips` 新增 `track_ids`（1–256 条，与 `track_id` 二选一），与 `select_tracks` 一致。
+- 2026-11-26 `claude/bold-davinci-2dc719` [流程] `edit_timeline fades` 会在选区内每个片段边界套用预设：首尾相接的循环片段每个接缝都会加淡出+淡入（凹陷可闻）。循环铺底只在首尾选小段做，选区长度就是淡化长度（已写进工具描述）。
+- 2026-11-26 `claude/bold-davinci-2dc719` [新增] `get_signal_paths`（只读）：按类别列出信号路径名字（bus/output/physical_out/renderer，来自导出源列表），并列出各轨正在用的输出 ID 及使用它的轨道；某 ID 的使用者都直属同一个路由文件夹时给出 `likely_folder_input`。PTSL 没有名字↔ID 的对照，两者只能并排给出，文件夹归属是推断。
+- 2026-11-26 `claude/bold-davinci-2dc719` [改参数] `create_tracks` 返回新增 `default_outputs`（新轨默认输出）、`routing_warnings`（默认输出落在别的路由文件夹总线上时，路由文件夹另提示反馈回路风险）、`routing_note`。在路由文件夹里新建的轨不会自动接文件夹总线，需自己 `set_track_outputs`。
+- 2026-11-26 `claude/bold-davinci-2dc719` [流程] `set_track_outputs`/`clear_track_outputs` 读回不符时会再读，最多 5 次、约 3.2 秒，返回 `readback_attempts`。在 Pro Tools 界面里改路由（如“移动至新文件夹”）后，`get_track_outputs` 头几秒可能读到旧值，要再读一次。
+- 2026-11-26 `claude/bold-davinci-2dc719` [改参数] `get_session_report` 的 `summary` 段也支持 `fields`（键名或点路径，如 `"host_counts.audio_tracks"`）。
+- 2026-11-26 `claude/bold-davinci-2dc719` [流程] `CreateSignalPath` 在 26.11 上建 Bus 返回“尚未实现”，建 Object/Bed 要求开内置渲染器；`describe_command`/`get_capabilities` 现标为 `known-host-limitation`。建总线请走 Pro Tools 界面：发送选择器里的“新轨道…”一步建好辅助轨、总线和发送。
+- 2026-11-26 `claude/bold-davinci-2dc719` [流程] 单轨 mute/solo 前挂起编组：`ui_invoke command:"track_suspend_groups"`（发 ⌘⇧G，开关式，状态读不回）。**前提是主目录重跑过 `native/build.sh`**（需本地签名证书，否则辅助功能授权失效），截至本条尚未重跑。连带变化报错里已写明这个入口。
+- 2026-11-25 `claude/bold-davinci-2dc719` [流程] 修误报：`rename_track` 改文件夹名时，子孙轨的 `parent_folder_name`/`parent_folder_id` 跟着变不再算连带变化；`set_track_state state:"open"` 开关文件夹时，文件夹本身和子孙轨的选中状态（`is_selected`/`has_edit_selection`）变化也不再算。两者改记到 `warnings`（`FOLDER_MEMBERS_UPDATED`、`FOLDER_SELECTION_CHANGED`）。mute/solo 等其他字段的连带检测不变；连带错误现在会列出每条轨变了哪些字段。
+- 2026-11-25 `claude/bold-davinci-2dc719` [改参数] `get_track_outputs` 新增 `track_ids`（1–256 条，与 `track_id` 二选一）：逐轨读取，返回 `tracks[{track_id,track_name,signalpath_ids}]` 与 `skipped[{track_id,reason}]`（基础文件夹、视频轨为 `no_output_section`，另有 `not_found`、`read_failed`）。不要再用 `execute_command GetTrackMainOutputAssignments` 批量查：宿主回的是一个不分轨的平铺列表，且混进文件夹整次失败。
+- 2026-11-25 `claude/bold-davinci-2dc719` [改参数] `set_track_outputs`/`clear_track_outputs`：未激活轨在发送前就被拒，报错给出做法；新增可选 `activate_temporarily:true`（另需 `tracks` 权限），自动“激活→改输出→恢复未激活”，每步回读；中途失败不回滚，报错写明轨道停在激活状态。
+- 2026-11-25 `claude/bold-davinci-2dc719` [改参数] 列表工具的 `fields` 支持点路径（如 `"track_attributes.is_muted"`）；`get_track_list` 还可直接写 `is_muted`、`is_soloed`、`is_hidden`、`is_inactive`、`is_selected`、`is_open` 等轨道属性名，返回键与传入的名字一致。
+- 2026-11-25 `claude/bold-davinci-2dc719` [改参数] `list_commands` 默认只返回 `{name, permission, read_only}`，新增 `next_offset`；需要 ID、类型、策略原因时传 `detail:"full"`（每页最多 20 条，超过会被压到 20）。
+
+- 2026-11-25 `claude/protools-mcp` [新增] `ui_invoke` 可用的命令随共用桥新增 `audiosuite_render`（按 AudioSuite 窗口的“渲染”）和 `audiosuite_analyze`（按“分析”，RX Connect 用它把选区发送到 RX），需要 `editing` 权限。两者会处理所选音频，**必须带 `confirm_audio_processing:true`**，否则拒绝且不发送；结果从不标记为已验证，调用后请自行比较片段列表与时间线。
+- 2026-11-25 `claude/protools-mcp` [改参数] `ui_invoke` / `ui_adjust` 被拒时返回里新增 `helper_state`（前台、对话框、文本焦点、工程是否打开），用来区分失焦、弹窗和工程变化；返回里不再带内部身份令牌。
+- 2026-11-25 `claude/protools-mcp` [流程] `ui_invoke` 打开或关闭 AudioSuite 窗口时，首次调用可能因 Pro Tools 刚被切到前台而被拒（`audio_suite_context_changed` 或文本焦点未知），此时没有发出动作，读一次 `ui_get_state` 确认状态干净后原样重试即可。
+- 2026-11-25 `claude/protools-mcp` [流程] **`hui_*` 工具暂不要启用**：在有常驻方案之前不要在 Peripherals 里添加 HUI 控制器。虚拟端口随客户端进程退出而消失，届时 Pro Tools 可能弹“无法与 HUI 通讯”对话框打断正式工作。评估见 `docs/validation.md`，尚未实测。
+- 2026-11-25 `claude/protools-mcp` [流程] **`set_track_state` 的 mute/solo 在编组启用时会连带整组**：实测在启用了覆盖全部轨道的编组的工程上，给一条轨静音会让所有轨一起静音（工具事后报“连带变化”错误，但改动已发生，且无法经 PTSL 逐轨恢复）。PTSL 读不到也挂不起编组。调用前请先让用户挂起编组（Suspend Groups），或确认没有启用的编组。
+- 2026-11-25 `claude/protools-mcp` [流程] `spot_clips` 在 Pro Tools 26.11.1 上实测失败：`SpotClipsByID` 返回主机内部断言（`URegionListSelection.cpp` 118 行），片段没有被放置。原因未查明，暂时不要依赖它。
+- 2026-11-25 `claude/protools-mcp` [流程] 修复：中文界面的主机上 `create_marker` 会建出标记却报“读回不符”，`edit_marker`/`delete_marker` 一律被拒（默认标记标尺的名字是本地化的“标记点”）。现已识别，三个工具在 `FOR_CLAUDE_2` 上实机通过。
+- 2026-11-25 `claude/protools-mcp` [流程] 修复：`set_timeline_range` 与 `set_timeline_selection` 的 samples 形式在预卷位置晚于新起点时会报“读回不符”（选区其实已改）。现在预卷/后卷按长度随选区移动；主机自行调整卷边界时返回 `roll_positions_set_by_host: true`，不再算失败；真正不符时报错会指出是哪个字段。
+- 2026-11-25 `claude/protools-mcp` [流程] 开工先调一次 `get_session_info`：现在同一次调用返回 `context`（播放状态、选区的 samples 与时间码、所选轨道（最多 25 条，另有 `selected_track_count`）、轨道数、标记数），不必再分别调 `get_transport_state`、`get_timeline_selection`、`get_track_list`、`get_markers`。只要身份时传 `context:false`。
+- 2026-11-25 `claude/protools-mcp` [改参数] 列表类工具（`get_track_list`、`get_clip_list`、`get_markers`、`get_timeline_clips`、`get_session_report` 的各列表段）：默认 `limit` 由 100 改为 **50**；新增 `fields`（只返回指定字段）；返回里新增 `next_offset`（没有下一页时为 `null`）。轨道和标记的整行很大，建议总是传 `fields`，例如 `["id","name","type"]`。
+- 2026-11-25 `claude/protools-mcp` [改参数] 时间单位：`get_markers` 每行新增 `start_timecode`/`end_timecode`，`get_timeline_clips` 每行新增 `start_timecode`/`end_timecode`，`get_edit_selection` 新增 `in_timecode`/`out_timecode`，`get_timeline_selection` 新增 `samples`。samples 是精确单位，时间码标签精确到 1/100 帧；丢帧或带 pull 的工程标签为 `null` 并附 `timecode_note`。
+- 2026-11-25 `claude/protools-mcp` [改参数] `set_timeline_selection` 也接受 `start_sample`/`end_sample`（与 `start_time`/`end_time` 二选一）。samples 形式走精确选区写入，保留 pre/post roll，要求走带停止。
+- 2026-11-25 `claude/protools-mcp` [改参数] 工具报错时，只要已读到当前工程，错误里会带 `current_session: {name, path}`，路径过期时可直接据此改正，不必再读一次。
+- 2026-11-25 `claude/protools-mcp` [改权限] 未归类的命令现在真的被拒绝（`blocked`）。`da25f85` 的记录写了这一条，但代码当时仍把它们归到 `advanced`；本次补上实现和测试。
+- 2026-11-25 `claude/protools-mcp` [新增] 虚拟 HUI 控台 5 个工具：`hui_get_state`（只读）、`hui_set_fader`、`hui_write_fader_ramp`、`hui_strip_switch`、`hui_bank`。推子值是 HUI 原始位置 0–16383，不是 dB；写操作必须带 `expected_strip_name`。需先运行 `native/build.sh`，并在 Pro Tools 的 Peripherals 里添加一次 HUI 控制器。尚未实机验证。
+- 2026-11-25 `claude/protools-mcp` [新增] 辅助功能界面 4 个工具：`ui_get_state`（只读）、`ui_request_permission`、`ui_invoke`、`ui_adjust`。命令 id 与直连插件的 `catalog.json` 相同，权限按命令类别归类（edit/repair→`editing`，automation/mix→`mix`，window→`navigation`，session→`session`，tracks→`tracks`，transport→`transport`）。需先运行 `native/build.sh` 并给 “Pro Tools MCP UI Bridge” 辅助功能授权。尚未实机验证。
+- 2026-11-25 `claude/protools-mcp` [新增] 离线工具 4 个，不连接 Pro Tools、不需要权限：`qc_audio_files`（响度、true peak、静音、格式，需 ffmpeg）、`parse_edl`、`compare_edl`（conform 变更清单）、`delivery_manifest`。
+- 2026-11-25 `claude/protools-mcp` [新增] `get_session_report`（只读）：`section` 取 `summary`/`tracks`/`plugins`/`files`/`clip_sources`，提供每轨插入效果器、离线媒体、片段到源文件的对应。
+- 2026-11-25 `claude/protools-mcp` [改参数] `get_timeline_clips`：修复中文界面主机上报错的问题；新增可选参数 `track_id`、`range_start_sample`、`range_end_sample`、`include_fades`、`include_sources`；每行新增 `muted`、`track_id`、`timestamp_sample`、淡变的 `fade_type`。原有字段不变，`state` 仍是主机的本地化原文，判断静音请用 `muted`。
+- 2026-11-25 `claude/protools-mcp` [改参数] `get_session_settings` / `set_session_settings` 新增设置项 `tempo_mode`，值为 `{mode: STMode_Manual|STMode_Ruler, manual_tempo_bpm?, tempo_resolution?}`。读取在 2026.4.0 请求头下可用；写入未实测。
+- 2026-11-25 `da25f85` [新增] 通用命令 `GetSessionTempoMode`（只读，无需权限）、`SetSessionTempoMode`（需 `session` 权限），经 `execute_command` 调用。来自 Pro Tools 26.11 描述符。
+- 2026-11-25 `da25f85` [改权限] `QuitProTools` 列为禁止命令，任何权限下都不能调用。
+- 2026-11-25 `da25f85` [改权限] 描述符里未归类的新命令不再默认落到 `advanced` 权限，改为拒绝；遇到“未归类”报错说明需要先在 `src/capabilities.ts` 里归类。
+- 2026-11-25 `da25f85` [流程] 新增 `shared/ptsl/contract.json` 与 `shared/ptsl/test_ptsl_contract.py`：插件和 MCP 两份 PTSL 连接实现的共同契约，改连接参数后跑这个测试。

@@ -1,0 +1,1670 @@
+{
+  "schemaVersion": 2,
+  "product": "Serein Controls for Pro Tools",
+  "version": "0.2.2",
+  "commands": [
+    {
+      "id": "tool_zoom",
+      "label": "Zoom Tool",
+      "category": "edit",
+      "description": "Choose the Zoomer tool."
+    },
+    {
+      "id": "tool_trim",
+      "label": "Trim Tool",
+      "category": "edit",
+      "description": "Choose the Trim tool."
+    },
+    {
+      "id": "tool_selector",
+      "label": "Selector",
+      "category": "edit",
+      "description": "Choose the Selector tool."
+    },
+    {
+      "id": "tool_grabber",
+      "label": "Grabber",
+      "category": "edit",
+      "description": "Choose the Grabber tool."
+    },
+    {
+      "id": "tool_smart",
+      "label": "Smart Tool",
+      "category": "edit",
+      "description": "Choose the Smart Tool."
+    },
+    {
+      "id": "cut",
+      "label": "Cut",
+      "category": "edit",
+      "description": "Cut the current edit selection."
+    },
+    {
+      "id": "copy",
+      "label": "Copy",
+      "category": "edit",
+      "description": "Copy the current edit selection."
+    },
+    {
+      "id": "paste",
+      "label": "Paste",
+      "category": "edit",
+      "description": "Paste at the current edit selection."
+    },
+    {
+      "id": "separate",
+      "label": "Separate",
+      "category": "edit",
+      "description": "Separate clips at the current selection."
+    },
+    {
+      "id": "duplicate",
+      "label": "Duplicate",
+      "category": "edit",
+      "description": "Duplicate the current edit selection."
+    },
+    {
+      "id": "consolidate",
+      "label": "Consolidate",
+      "category": "edit",
+      "description": "Consolidate the current selection."
+    },
+    {
+      "id": "trim_selection",
+      "label": "Trim to Selection",
+      "category": "edit",
+      "description": "Trim clips to the current selection."
+    },
+    {
+      "id": "fades_dialog",
+      "label": "Fades…",
+      "category": "edit",
+      "description": "Open the Fades dialog; does not complete a render."
+    },
+    {
+      "id": "selection_all",
+      "label": "Select All",
+      "category": "edit",
+      "description": "Select all in the current editing context."
+    },
+    {
+      "id": "mode_slip",
+      "label": "Slip",
+      "category": "edit",
+      "description": "Choose Slip edit mode."
+    },
+    {
+      "id": "mode_grid",
+      "label": "Grid",
+      "category": "edit",
+      "description": "Choose Grid edit mode."
+    },
+    {
+      "id": "mode_spot",
+      "label": "Spot",
+      "category": "edit",
+      "description": "Choose Spot edit mode."
+    },
+    {
+      "id": "mode_shuffle",
+      "label": "Shuffle",
+      "category": "edit",
+      "description": "Choose Shuffle edit mode."
+    },
+    {
+      "id": "zoom_in",
+      "label": "Zoom In",
+      "category": "edit",
+      "description": "Increase horizontal timeline zoom."
+    },
+    {
+      "id": "zoom_out",
+      "label": "Zoom Out",
+      "category": "edit",
+      "description": "Decrease horizontal timeline zoom."
+    },
+    {
+      "id": "zoom_fit",
+      "label": "Fit Selection",
+      "category": "edit",
+      "description": "Fit the current selection in the Edit window."
+    },
+    {
+      "id": "zoom_session",
+      "label": "Fit Session",
+      "category": "edit",
+      "description": "Fit the whole session in the Edit window and reset the waveform display height, matching the native Zoomer double-click behavior."
+    },
+    {
+      "id": "marker_new",
+      "label": "New Marker",
+      "category": "markers",
+      "description": "Create a main-ruler point marker at the stopped play position with the next free number through PTSL, then read it back. Never while playing or armed."
+    },
+    {
+      "id": "zoom_preset",
+      "label": "Zoom Preset",
+      "category": "edit",
+      "description": "Recall one of the five zoom presets stored in Pro Tools through PTSL. Runs while stopped or playing, never while armed; PTSL has no zoom readback."
+    },
+    {
+      "id": "undo",
+      "label": "Undo",
+      "category": "edit",
+      "description": "Undo one operation from the active session."
+    },
+    {
+      "id": "redo",
+      "label": "Redo",
+      "category": "edit",
+      "description": "Redo one operation from the active session."
+    },
+    {
+      "id": "new_tracks",
+      "label": "New Tracks…",
+      "category": "tracks",
+      "description": "Open the New Tracks dialog."
+    },
+    {
+      "id": "rename_track",
+      "label": "Rename Track…",
+      "category": "tracks",
+      "description": "Open the selected track rename dialog."
+    },
+    {
+      "id": "track_duplicate",
+      "label": "Duplicate Tracks…",
+      "category": "tracks",
+      "description": "Open the duplicate selected tracks dialog."
+    },
+    {
+      "id": "track_group",
+      "label": "Group Tracks…",
+      "category": "tracks",
+      "description": "Open the track group dialog."
+    },
+    {
+      "id": "track_suspend_groups",
+      "label": "Suspend Groups",
+      "category": "tracks",
+      "description": "Toggle Suspend All Groups with the fixed Pro Tools shortcut Command+Shift+G (no menu-bar item in Pro Tools 26.11). Needs the Edit or Mix window in front; the suspended state cannot be read back, so the key shows no ON state."
+    },
+    {
+      "id": "track_make_inactive",
+      "label": "Make Inactive",
+      "category": "tracks",
+      "description": "Make selected tracks inactive."
+    },
+    {
+      "id": "track_hide_selected",
+      "label": "Hide Tracks",
+      "category": "tracks",
+      "description": "Hide the selected tracks."
+    },
+    {
+      "id": "save",
+      "label": "Save",
+      "category": "session",
+      "description": "Save the current session."
+    },
+    {
+      "id": "save_as",
+      "label": "Save As…",
+      "category": "session",
+      "description": "Open Save As; no file is written automatically."
+    },
+    {
+      "id": "new_session",
+      "label": "New Session…",
+      "category": "session",
+      "description": "Open the new-session dialog."
+    },
+    {
+      "id": "open_session",
+      "label": "Open Session…",
+      "category": "session",
+      "description": "Open the session chooser."
+    },
+    {
+      "id": "import_audio",
+      "label": "Import Audio…",
+      "category": "session",
+      "description": "Open Import Audio."
+    },
+    {
+      "id": "import_session",
+      "label": "Import Session…",
+      "category": "session",
+      "description": "Open Import Session Data."
+    },
+    {
+      "id": "bounce_mix",
+      "label": "Bounce Mix…",
+      "category": "session",
+      "description": "Open the Bounce Mix dialog."
+    },
+    {
+      "id": "export_clips",
+      "label": "Export Clips…",
+      "category": "session",
+      "description": "Open Export Clips as Files."
+    },
+    {
+      "id": "export_session_text",
+      "label": "Export Text…",
+      "category": "session",
+      "description": "Open Export Session Info as Text."
+    },
+    {
+      "id": "io_setup",
+      "label": "I/O Setup…",
+      "category": "session",
+      "description": "Open the I/O Setup dialog."
+    },
+    {
+      "id": "playback_engine",
+      "label": "Playback Engine…",
+      "category": "session",
+      "description": "Open Playback Engine settings."
+    },
+    {
+      "id": "preferences",
+      "label": "Preferences…",
+      "category": "session",
+      "description": "Open Preferences."
+    },
+    {
+      "id": "window_edit",
+      "label": "Edit Window",
+      "category": "window",
+      "description": "Show the Edit window."
+    },
+    {
+      "id": "window_mix",
+      "label": "Mix Window",
+      "category": "window",
+      "description": "Show or close the current session Mix window; keep Edit open."
+    },
+    {
+      "id": "window_transport",
+      "label": "Transport",
+      "category": "window",
+      "description": "Show or hide the Transport window."
+    },
+    {
+      "id": "window_memory",
+      "label": "Markers",
+      "category": "window",
+      "description": "Show or hide Memory Locations."
+    },
+    {
+      "id": "window_automation",
+      "label": "Automation",
+      "category": "window",
+      "description": "Show or hide the Automation window."
+    },
+    {
+      "id": "window_clip_list",
+      "label": "Clip List",
+      "category": "window",
+      "description": "Show or hide the Clip List."
+    },
+    {
+      "id": "play",
+      "label": "Play",
+      "category": "transport",
+      "description": "Start playback only when a stopped transport is observed."
+    },
+    {
+      "id": "stop",
+      "label": "Stop",
+      "category": "transport",
+      "description": "Stop normal playback; recording is not controlled."
+    },
+    {
+      "id": "toggle_play",
+      "label": "Play / Stop",
+      "category": "transport",
+      "description": "Toggle normal playback after reading the current transport state."
+    },
+    {
+      "id": "loop_toggle",
+      "label": "Loop Playback",
+      "category": "transport",
+      "description": "Toggle normal loop playback after reading the current mode."
+    },
+    {
+      "id": "return_zero",
+      "label": "Return to Zero",
+      "category": "transport",
+      "description": "Move the stopped play start to the session start."
+    },
+    {
+      "id": "marker_prev",
+      "label": "Previous Marker",
+      "category": "transport",
+      "description": "Recall the previous marker from a fresh marker list."
+    },
+    {
+      "id": "marker_next",
+      "label": "Next Marker",
+      "category": "transport",
+      "description": "Recall the next marker from a fresh marker list."
+    },
+    {
+      "id": "selected_mute",
+      "label": "Selected Mute",
+      "category": "mix",
+      "description": "Toggle mute on the currently selected track after reading its state."
+    },
+    {
+      "id": "selected_solo",
+      "label": "Selected Solo",
+      "category": "mix",
+      "description": "Toggle solo on the currently selected track after reading its state."
+    },
+    {
+      "id": "tab_transients",
+      "label": "Tab to Transient",
+      "category": "edit",
+      "description": "Toggle Tab to Transients after reading its current setting."
+    },
+    {
+      "id": "trim_start",
+      "label": "Trim Start",
+      "category": "edit",
+      "description": "Trim the selected clip start to the insertion."
+    },
+    {
+      "id": "trim_end",
+      "label": "Trim End",
+      "category": "edit",
+      "description": "Trim the selected clip end to the insertion."
+    },
+    {
+      "id": "fade_start",
+      "label": "Fade to Start",
+      "category": "edit",
+      "description": "Create a fade to the selected clip start."
+    },
+    {
+      "id": "fade_end",
+      "label": "Fade to End",
+      "category": "edit",
+      "description": "Create a fade to the selected clip end."
+    },
+    {
+      "id": "clip_mute",
+      "label": "Clip Mute",
+      "category": "edit",
+      "description": "Mute or unmute the current clip selection when the exact command is available."
+    },
+    {
+      "id": "clip_gain_line",
+      "label": "Clip Gain Line",
+      "category": "edit",
+      "description": "Show or hide clip gain lines."
+    },
+    {
+      "id": "clip_gain_info",
+      "label": "Clip Gain Info",
+      "category": "edit",
+      "description": "Show or hide clip gain information."
+    },
+    {
+      "id": "clip_gain_bypass",
+      "label": "Bypass Clip Gain",
+      "category": "edit",
+      "description": "Toggle clip gain bypass for the current selection."
+    },
+    {
+      "id": "clip_effects",
+      "label": "Clip Effects",
+      "category": "repair",
+      "description": "Show or hide Clip Effects."
+    },
+    {
+      "id": "audiosuite_preview",
+      "label": "AudioSuite Preview",
+      "category": "repair",
+      "description": "Preview the current AudioSuite plugin when a unique target is available."
+    },
+    {
+      "id": "audiosuite_close",
+      "label": "Close AudioSuite",
+      "category": "repair",
+      "description": "Close AudioSuite windows when exact targets can be verified."
+    },
+    {
+      "id": "audiosuite_analyze",
+      "label": "AS Analyze / RX Send",
+      "category": "repair",
+      "description": "Press Analyze in the single open AudioSuite window. With RX Connect this sends the selection to RX. Matched by Pro Tools' language-independent button identifier; the result in RX is not verified."
+    },
+    {
+      "id": "audiosuite_render",
+      "label": "AS Render",
+      "category": "repair",
+      "description": "Press Render in the single open AudioSuite window (with RX Connect, after sending back from RX). Matched by Pro Tools' language-independent button identifier; rendered audio is not verified."
+    },
+    {
+      "id": "rx_connect",
+      "label": "RX Connect",
+      "category": "repair",
+      "description": "Show or close the installed RX 12 Connect AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "rx_voice",
+      "label": "RX Voice De-noise",
+      "category": "repair",
+      "description": "Show or close the installed RX 12 Voice De-noise AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "rx_spectral",
+      "label": "RX Spectral De-noise",
+      "category": "repair",
+      "description": "Show or close the installed RX 12 Spectral De-noise AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "rx_dehum",
+      "label": "RX De-hum",
+      "category": "repair",
+      "description": "Show or close the installed RX 12 De-hum AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "rx_mouth",
+      "label": "RX Mouth De-click",
+      "category": "repair",
+      "description": "Show or close the installed RX 12 Mouth De-click AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "rx_declick",
+      "label": "RX De-click",
+      "category": "repair",
+      "description": "Show or close the installed RX 12 De-click AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "rx_declip",
+      "label": "RX De-clip",
+      "category": "repair",
+      "description": "Show or close the installed RX 12 De-clip AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "rx_plosive",
+      "label": "RX De-plosive",
+      "category": "repair",
+      "description": "Show or close the installed RX 12 De-plosive AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "rx_ambience",
+      "label": "RX Ambience Match",
+      "category": "repair",
+      "description": "Show or close the installed RX 12 Ambience Match AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "rx_dialogue",
+      "label": "RX Dialogue Isolate",
+      "category": "repair",
+      "description": "Show or close the installed RX 12 Dialogue Isolate AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "rx_rustle",
+      "label": "RX De-rustle",
+      "category": "repair",
+      "description": "Show or close the installed RX 12 De-rustle AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "rx_dereverb",
+      "label": "RX De-reverb",
+      "category": "repair",
+      "description": "Show or close the installed RX 12 De-reverb AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "rx_breath",
+      "label": "RX Breath Control",
+      "category": "repair",
+      "description": "Show or close the installed RX 12 Breath Control AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "deroom_pro2",
+      "label": "DeRoomPro2",
+      "category": "repair",
+      "description": "Show or close the installed DeRoomPro2 AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "chameleon_surround",
+      "label": "ChameleonSurround",
+      "category": "repair",
+      "description": "Show or close the installed ChameleonSurround AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "spectral_balance2",
+      "label": "SpectralBalance2",
+      "category": "repair",
+      "description": "Show or close the installed SpectralBalance2 AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "dxsplit",
+      "label": "dxSplit",
+      "category": "repair",
+      "description": "Show or close the installed dxSplit AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "dxrevive_pro",
+      "label": "dxRevive Pro",
+      "category": "repair",
+      "description": "Show or close the installed dxRevive Pro AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "hush_mix",
+      "label": "Hush Mix",
+      "category": "repair",
+      "description": "Show or close the installed Hush Mix AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "hush_split",
+      "label": "Hush Split",
+      "category": "repair",
+      "description": "Show or close the installed Hush Split AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "fabfilter_proq",
+      "label": "FabFilter Pro-Q 4",
+      "category": "repair",
+      "description": "Show or close the installed FabFilter Pro-Q 4 AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "fabfilter_prods",
+      "label": "FabFilter Pro-DS",
+      "category": "repair",
+      "description": "Show or close the installed FabFilter Pro-DS AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "fabfilter_prog",
+      "label": "FabFilter Pro-G",
+      "category": "repair",
+      "description": "Show or close the installed FabFilter Pro-G AudioSuite plugin. The key highlights while its exact AudioSuite window is open."
+    },
+    {
+      "id": "automation_read",
+      "label": "Read",
+      "category": "automation",
+      "description": "Set selected tracks to Read automation when the exact control can be verified."
+    },
+    {
+      "id": "automation_touch",
+      "label": "Touch",
+      "category": "automation",
+      "description": "Set selected tracks to Touch automation when the exact control can be verified."
+    },
+    {
+      "id": "automation_latch",
+      "label": "Latch",
+      "category": "automation",
+      "description": "Set selected tracks to Latch automation when the exact control can be verified."
+    },
+    {
+      "id": "automation_touch_latch",
+      "label": "Touch / Latch",
+      "category": "automation",
+      "description": "Set selected tracks to Touch/Latch automation when supported."
+    },
+    {
+      "id": "automation_trim",
+      "label": "Trim",
+      "category": "automation",
+      "description": "Toggle Trim automation for selected tracks when supported."
+    },
+    {
+      "id": "automation_off",
+      "label": "Automation Off",
+      "category": "automation",
+      "description": "Set selected tracks to Off automation when supported."
+    },
+    {
+      "id": "automation_preview_on",
+      "label": "Preview On",
+      "category": "automation",
+      "description": "Enable automation Preview when its actual state is available."
+    },
+    {
+      "id": "automation_preview_off",
+      "label": "Preview Off",
+      "category": "automation",
+      "description": "Disable automation Preview when its actual state is available."
+    },
+    {
+      "id": "automation_enable_volume",
+      "label": "Volume Enable",
+      "category": "automation",
+      "description": "Toggle volume automation enable in the Automation window."
+    },
+    {
+      "id": "automation_enable_pan",
+      "label": "Pan Enable",
+      "category": "automation",
+      "description": "Toggle pan automation enable in the Automation window."
+    },
+    {
+      "id": "automation_enable_mute",
+      "label": "Mute Enable",
+      "category": "automation",
+      "description": "Toggle mute automation enable in the Automation window."
+    },
+    {
+      "id": "automation_enable_plugin",
+      "label": "Plugin Enable",
+      "category": "automation",
+      "description": "Toggle plugin automation enable in the Automation window."
+    },
+    {
+      "id": "automation_enable_send_volume",
+      "label": "Send Volume Enable",
+      "category": "automation",
+      "description": "Toggle send volume automation enable in the Automation window."
+    },
+    {
+      "id": "automation_enable_send_pan",
+      "label": "Send Pan Enable",
+      "category": "automation",
+      "description": "Toggle send pan automation enable in the Automation window."
+    },
+    {
+      "id": "automation_enable_send_mute",
+      "label": "Send Mute Enable",
+      "category": "automation",
+      "description": "Toggle send mute automation enable in the Automation window."
+    },
+    {
+      "id": "automation_follows_edit",
+      "label": "Follows Edit",
+      "category": "automation",
+      "description": "Toggle Automation Follows Edit from the observed Options menu."
+    },
+    {
+      "id": "automation_copy",
+      "label": "Copy Automation",
+      "category": "automation",
+      "description": "Copy all automation in the current edit selection."
+    },
+    {
+      "id": "automation_trim_lane",
+      "label": "Trim Lane",
+      "category": "automation",
+      "description": "Show or hide the Trim automation playlist when available."
+    },
+    {
+      "id": "automation_composite_lane",
+      "label": "Composite Lane",
+      "category": "automation",
+      "description": "Show or hide the Composite automation playlist when available."
+    },
+    {
+      "id": "track_volume_view",
+      "label": "Track Volume",
+      "category": "automation",
+      "description": "Show or hide selected track volume controls when a unique target is available."
+    },
+    {
+      "id": "import_video",
+      "label": "Import Video…",
+      "category": "session",
+      "description": "Open the Import Video dialog."
+    },
+    {
+      "id": "export_aaf",
+      "label": "Export AAF / OMF…",
+      "category": "session",
+      "description": "Open export selected tracks as AAF/OMF."
+    },
+    {
+      "id": "export_tracks",
+      "label": "Export Tracks…",
+      "category": "session",
+      "description": "Open export selected tracks as a new session."
+    },
+    {
+      "id": "save_copy",
+      "label": "Save Copy In…",
+      "category": "session",
+      "description": "Open Save Copy In; no file is written automatically."
+    },
+    {
+      "id": "rename_clip",
+      "label": "Rename Clip…",
+      "category": "session",
+      "description": "Open the selected clip rename dialog."
+    },
+    {
+      "id": "scroll_track",
+      "label": "Scroll to Track…",
+      "category": "tracks",
+      "description": "Open Scroll to Track."
+    },
+    {
+      "id": "session_setup",
+      "label": "Session Setup…",
+      "category": "session",
+      "description": "Open Session Setup."
+    },
+    {
+      "id": "window_color",
+      "label": "Color Palette",
+      "category": "window",
+      "description": "Show or hide Color Palette."
+    },
+    {
+      "id": "window_undo_history",
+      "label": "Undo History",
+      "category": "window",
+      "description": "Show or hide Undo History."
+    },
+    {
+      "id": "window_system_usage",
+      "label": "System Usage",
+      "category": "window",
+      "description": "Show or hide System Usage."
+    },
+    {
+      "id": "window_task_manager",
+      "label": "Task Manager",
+      "category": "window",
+      "description": "Show or hide Task Manager."
+    },
+    {
+      "id": "window_video",
+      "label": "Video Window",
+      "category": "window",
+      "description": "Show or hide the Video window."
+    }
+  ],
+  "pages": [
+    {
+      "id": "edit",
+      "name": "Edit · 剪辑",
+      "rows": [
+        [
+          "tool_zoom",
+          "tool_trim",
+          "tool_selector",
+          "tool_grabber",
+          "tool_smart",
+          "mode_slip",
+          "mode_grid",
+          "tab_transients"
+        ],
+        [
+          "cut",
+          "copy",
+          "paste",
+          "separate",
+          "duplicate",
+          "trim_start",
+          "trim_end",
+          "trim_selection"
+        ],
+        [
+          "fade_start",
+          "fade_end",
+          "fades_dialog",
+          "consolidate",
+          "return_zero",
+          "loop_toggle",
+          "mode_spot",
+          "mode_shuffle"
+        ]
+      ],
+      "dials": [
+        {
+          "kind": "adjust",
+          "control": "horizontal_zoom"
+        },
+        {
+          "kind": "adjust",
+          "control": "waveform_zoom"
+        },
+        {
+          "kind": "adjust",
+          "control": "height_selected"
+        },
+        {
+          "kind": "adjust",
+          "control": "height_all"
+        },
+        {
+          "kind": "adjust",
+          "control": "markers"
+        },
+        {
+          "kind": "adjust",
+          "control": "track_bank"
+        }
+      ]
+    },
+    {
+      "id": "mix",
+      "name": "Mix · 混音",
+      "rows": [
+        [
+          {
+            "kind": "track",
+            "label": "Track 1 / Select",
+            "settings": {
+              "slot": 0,
+              "mode": "select"
+            }
+          },
+          {
+            "kind": "track",
+            "label": "Track 2 / Select",
+            "settings": {
+              "slot": 1,
+              "mode": "select"
+            }
+          },
+          {
+            "kind": "track",
+            "label": "Track 3 / Select",
+            "settings": {
+              "slot": 2,
+              "mode": "select"
+            }
+          },
+          {
+            "kind": "track",
+            "label": "Track 4 / Select",
+            "settings": {
+              "slot": 3,
+              "mode": "select"
+            }
+          },
+          {
+            "kind": "track",
+            "label": "Track 5 / Select",
+            "settings": {
+              "slot": 4,
+              "mode": "select"
+            }
+          },
+          {
+            "kind": "track",
+            "label": "Track 6 / Select",
+            "settings": {
+              "slot": 5,
+              "mode": "select"
+            }
+          },
+          {
+            "kind": "track",
+            "label": "Track 7 / Select",
+            "settings": {
+              "slot": 6,
+              "mode": "select"
+            }
+          },
+          {
+            "kind": "track",
+            "label": "Track 8 / Select",
+            "settings": {
+              "slot": 7,
+              "mode": "select"
+            }
+          }
+        ],
+        [
+          {
+            "kind": "track",
+            "label": "Track 1 / Mute",
+            "settings": {
+              "slot": 0,
+              "mode": "mute"
+            }
+          },
+          {
+            "kind": "track",
+            "label": "Track 2 / Mute",
+            "settings": {
+              "slot": 1,
+              "mode": "mute"
+            }
+          },
+          {
+            "kind": "track",
+            "label": "Track 3 / Mute",
+            "settings": {
+              "slot": 2,
+              "mode": "mute"
+            }
+          },
+          {
+            "kind": "track",
+            "label": "Track 4 / Mute",
+            "settings": {
+              "slot": 3,
+              "mode": "mute"
+            }
+          },
+          {
+            "kind": "track",
+            "label": "Track 5 / Mute",
+            "settings": {
+              "slot": 4,
+              "mode": "mute"
+            }
+          },
+          {
+            "kind": "track",
+            "label": "Track 6 / Mute",
+            "settings": {
+              "slot": 5,
+              "mode": "mute"
+            }
+          },
+          {
+            "kind": "track",
+            "label": "Track 7 / Mute",
+            "settings": {
+              "slot": 6,
+              "mode": "mute"
+            }
+          },
+          {
+            "kind": "track",
+            "label": "Track 8 / Mute",
+            "settings": {
+              "slot": 7,
+              "mode": "mute"
+            }
+          }
+        ],
+        [
+          {
+            "kind": "track",
+            "label": "Track 1 / Solo",
+            "settings": {
+              "slot": 0,
+              "mode": "solo"
+            }
+          },
+          {
+            "kind": "track",
+            "label": "Track 2 / Solo",
+            "settings": {
+              "slot": 1,
+              "mode": "solo"
+            }
+          },
+          {
+            "kind": "track",
+            "label": "Track 3 / Solo",
+            "settings": {
+              "slot": 2,
+              "mode": "solo"
+            }
+          },
+          {
+            "kind": "track",
+            "label": "Track 4 / Solo",
+            "settings": {
+              "slot": 3,
+              "mode": "solo"
+            }
+          },
+          {
+            "kind": "track",
+            "label": "Track 5 / Solo",
+            "settings": {
+              "slot": 4,
+              "mode": "solo"
+            }
+          },
+          {
+            "kind": "track",
+            "label": "Track 6 / Solo",
+            "settings": {
+              "slot": 5,
+              "mode": "solo"
+            }
+          },
+          {
+            "kind": "track",
+            "label": "Track 7 / Solo",
+            "settings": {
+              "slot": 6,
+              "mode": "solo"
+            }
+          },
+          {
+            "kind": "track",
+            "label": "Track 8 / Solo",
+            "settings": {
+              "slot": 7,
+              "mode": "solo"
+            }
+          }
+        ]
+      ],
+      "common": [
+        "play",
+        "stop",
+        "undo",
+        "redo",
+        "save",
+        "window_edit",
+        {
+          "kind": "bank",
+          "label": "Tracks Previous",
+          "settings": {
+            "target": "tracks",
+            "step": -1
+          }
+        },
+        {
+          "kind": "bank",
+          "label": "Tracks Next",
+          "settings": {
+            "target": "tracks",
+            "step": 1
+          }
+        }
+      ],
+      "dials": [
+        {
+          "kind": "adjust",
+          "control": "selected_fader"
+        },
+        {
+          "kind": "adjust",
+          "control": "clip_gain"
+        },
+        {
+          "kind": "adjust",
+          "control": "selected_pan"
+        },
+        {
+          "kind": "adjust",
+          "control": "height_selected"
+        },
+        {
+          "kind": "adjust",
+          "control": "markers"
+        },
+        {
+          "kind": "adjust",
+          "control": "track_bank"
+        }
+      ]
+    },
+    {
+      "id": "automation",
+      "name": "Automation · 自动化",
+      "rows": [
+        [
+          "automation_read",
+          "automation_touch",
+          "automation_latch",
+          "automation_touch_latch",
+          "automation_trim",
+          "automation_off",
+          "automation_preview_on",
+          "automation_preview_off"
+        ],
+        [
+          "window_automation",
+          "automation_enable_volume",
+          "automation_enable_pan",
+          "automation_enable_mute",
+          "automation_enable_plugin",
+          "automation_enable_send_volume",
+          "automation_enable_send_pan",
+          "automation_enable_send_mute"
+        ],
+        [
+          "automation_follows_edit",
+          "automation_copy",
+          "track_volume_view",
+          "automation_trim_lane",
+          "automation_composite_lane",
+          "window_color",
+          "window_undo_history",
+          "selection_all"
+        ]
+      ],
+      "dials": [
+        {
+          "kind": "adjust",
+          "control": "selected_fader"
+        },
+        {
+          "kind": "adjust",
+          "control": "selected_pan"
+        },
+        {
+          "kind": "adjust",
+          "control": "height_selected"
+        },
+        {
+          "kind": "adjust",
+          "control": "height_all"
+        },
+        {
+          "kind": "adjust",
+          "control": "markers"
+        },
+        {
+          "kind": "adjust",
+          "control": "track_bank"
+        }
+      ]
+    },
+    {
+      "id": "markers",
+      "name": "Markers · 标记",
+      "rows": [
+        [
+          {
+            "kind": "marker",
+            "label": "Marker 1",
+            "settings": {
+              "slot": 0
+            }
+          },
+          {
+            "kind": "marker",
+            "label": "Marker 2",
+            "settings": {
+              "slot": 1
+            }
+          },
+          {
+            "kind": "marker",
+            "label": "Marker 3",
+            "settings": {
+              "slot": 2
+            }
+          },
+          {
+            "kind": "marker",
+            "label": "Marker 4",
+            "settings": {
+              "slot": 3
+            }
+          },
+          {
+            "kind": "marker",
+            "label": "Marker 5",
+            "settings": {
+              "slot": 4
+            }
+          },
+          {
+            "kind": "marker",
+            "label": "Marker 6",
+            "settings": {
+              "slot": 5
+            }
+          },
+          {
+            "kind": "marker",
+            "label": "Marker 7",
+            "settings": {
+              "slot": 6
+            }
+          },
+          {
+            "kind": "marker",
+            "label": "Marker 8",
+            "settings": {
+              "slot": 7
+            }
+          }
+        ],
+        [
+          {
+            "kind": "marker",
+            "label": "Marker 9",
+            "settings": {
+              "slot": 8
+            }
+          },
+          {
+            "kind": "marker",
+            "label": "Marker 10",
+            "settings": {
+              "slot": 9
+            }
+          },
+          {
+            "kind": "marker",
+            "label": "Marker 11",
+            "settings": {
+              "slot": 10
+            }
+          },
+          {
+            "kind": "marker",
+            "label": "Marker 12",
+            "settings": {
+              "slot": 11
+            }
+          },
+          {
+            "kind": "marker",
+            "label": "Marker 13",
+            "settings": {
+              "slot": 12
+            }
+          },
+          {
+            "kind": "marker",
+            "label": "Marker 14",
+            "settings": {
+              "slot": 13
+            }
+          },
+          {
+            "kind": "marker",
+            "label": "Marker 15",
+            "settings": {
+              "slot": 14
+            }
+          },
+          {
+            "kind": "marker",
+            "label": "Marker 16",
+            "settings": {
+              "slot": 15
+            }
+          }
+        ],
+        [
+          "marker_prev",
+          "marker_next",
+          "return_zero",
+          "loop_toggle",
+          "zoom_fit",
+          "zoom_session",
+          "window_memory",
+          "selection_all"
+        ]
+      ],
+      "common": [
+        "play",
+        "stop",
+        "undo",
+        "redo",
+        "save",
+        "window_edit",
+        {
+          "kind": "bank",
+          "label": "Markers Previous",
+          "settings": {
+            "target": "markers",
+            "step": -1
+          }
+        },
+        {
+          "kind": "bank",
+          "label": "Markers Next",
+          "settings": {
+            "target": "markers",
+            "step": 1
+          }
+        }
+      ],
+      "dials": [
+        {
+          "kind": "adjust",
+          "control": "horizontal_zoom"
+        },
+        {
+          "kind": "adjust",
+          "control": "waveform_zoom"
+        },
+        {
+          "kind": "adjust",
+          "control": "height_selected"
+        },
+        {
+          "kind": "adjust",
+          "control": "height_all"
+        },
+        {
+          "kind": "adjust",
+          "control": "markers"
+        },
+        {
+          "kind": "adjust",
+          "control": "marker_bank"
+        }
+      ]
+    },
+    {
+      "id": "repair",
+      "name": "Repair · 修复",
+      "rows": [
+        [
+          "rx_connect",
+          "rx_voice",
+          "rx_spectral",
+          "rx_dehum",
+          "rx_mouth",
+          "rx_declick",
+          "rx_declip",
+          "rx_plosive"
+        ],
+        [
+          "rx_ambience",
+          "rx_dialogue",
+          "rx_rustle",
+          "rx_dereverb",
+          "rx_breath",
+          "hush_mix",
+          "hush_split",
+          "fabfilter_proq"
+        ],
+        [
+          "fabfilter_prods",
+          "fabfilter_prog",
+          "clip_gain_line",
+          "clip_gain_info",
+          "clip_gain_bypass",
+          "clip_mute",
+          "audiosuite_preview",
+          "audiosuite_close"
+        ]
+      ],
+      "dials": [
+        {
+          "kind": "adjust",
+          "control": "clip_gain"
+        },
+        {
+          "kind": "adjust",
+          "control": "waveform_zoom"
+        },
+        {
+          "kind": "adjust",
+          "control": "horizontal_zoom"
+        },
+        {
+          "kind": "adjust",
+          "control": "height_selected"
+        },
+        {
+          "kind": "adjust",
+          "control": "markers"
+        },
+        {
+          "kind": "adjust",
+          "control": "track_bank"
+        }
+      ]
+    },
+    {
+      "id": "session",
+      "name": "Session · 工程",
+      "rows": [
+        [
+          "new_session",
+          "open_session",
+          "save_as",
+          "save_copy",
+          "import_audio",
+          "import_video",
+          "import_session",
+          "bounce_mix"
+        ],
+        [
+          "export_clips",
+          "export_aaf",
+          "export_tracks",
+          "export_session_text",
+          "new_tracks",
+          "rename_track",
+          "rename_clip",
+          "track_duplicate"
+        ],
+        [
+          "track_group",
+          "track_hide_selected",
+          "track_make_inactive",
+          "session_setup",
+          "io_setup",
+          "playback_engine",
+          "preferences",
+          "window_clip_list"
+        ]
+      ],
+      "dials": [
+        {
+          "kind": "adjust",
+          "control": "horizontal_zoom"
+        },
+        {
+          "kind": "adjust",
+          "control": "height_selected"
+        },
+        {
+          "kind": "adjust",
+          "control": "height_all"
+        },
+        {
+          "kind": "adjust",
+          "control": "markers"
+        },
+        {
+          "kind": "browse",
+          "group": "modes",
+          "label": "Edit Mode"
+        },
+        {
+          "kind": "browse",
+          "group": "windows",
+          "label": "Windows"
+        }
+      ]
+    }
+  ],
+  "common": [
+    "play",
+    "stop",
+    "undo",
+    "redo",
+    "save",
+    "window_edit",
+    "window_mix",
+    "window_transport"
+  ],
+  "dials": [
+    {
+      "id": "zoom",
+      "label": "Zoom",
+      "commands": [
+        "zoom_out",
+        "zoom_in",
+        "zoom_fit",
+        "zoom_session"
+      ]
+    },
+    {
+      "id": "modes",
+      "label": "Edit Mode",
+      "commands": [
+        "mode_slip",
+        "mode_grid",
+        "mode_spot",
+        "mode_shuffle"
+      ]
+    },
+    {
+      "id": "tools",
+      "label": "Tools",
+      "commands": [
+        "tool_selector",
+        "tool_grabber",
+        "tool_trim",
+        "tool_smart",
+        "tool_zoom"
+      ]
+    },
+    {
+      "id": "clips",
+      "label": "Clip Editing",
+      "commands": [
+        "clip_effects",
+        "clip_gain_info",
+        "rename_clip",
+        "export_clips",
+        "fades_dialog",
+        "fade_start",
+        "fade_end",
+        "trim_selection",
+        "trim_start",
+        "trim_end",
+        "separate",
+        "duplicate",
+        "consolidate"
+      ]
+    },
+    {
+      "id": "windows",
+      "label": "Windows",
+      "commands": [
+        "window_edit",
+        "window_mix",
+        "window_video",
+        "window_memory",
+        "clip_effects",
+        "window_clip_list",
+        "window_automation",
+        "window_transport",
+        "window_color",
+        "window_undo_history",
+        "window_system_usage",
+        "window_task_manager"
+      ]
+    },
+    {
+      "id": "session",
+      "label": "Session",
+      "commands": [
+        "save_copy",
+        "bounce_mix",
+        "export_aaf",
+        "export_tracks",
+        "import_session",
+        "import_audio",
+        "import_video",
+        "new_tracks",
+        "track_group",
+        "track_suspend_groups",
+        "export_session_text",
+        "save_as",
+        "save",
+        "session_setup",
+        "io_setup",
+        "playback_engine",
+        "preferences"
+      ]
+    },
+    {
+      "id": "audiosuite",
+      "label": "AudioSuite",
+      "commands": [
+        "rx_mouth",
+        "rx_declick",
+        "rx_dehum",
+        "rx_plosive",
+        "rx_voice",
+        "rx_spectral",
+        "rx_dialogue",
+        "rx_rustle",
+        "rx_dereverb",
+        "rx_ambience",
+        "rx_breath",
+        "rx_declip",
+        "hush_mix",
+        "hush_split",
+        "fabfilter_prods",
+        "fabfilter_prog",
+        "chameleon_surround",
+        "spectral_balance2",
+        "fabfilter_proq"
+      ]
+    }
+  ],
+  "navigation": "sequence",
+  "controls": [
+    {
+      "id": "horizontal_zoom",
+      "label": "Timeline Zoom",
+      "category": "edit",
+      "description": "Adjust horizontal timeline zoom.",
+      "previewHint": "Direct timeline zoom"
+    },
+    {
+      "id": "waveform_zoom",
+      "label": "Waveform Zoom",
+      "category": "edit",
+      "description": "Adjust waveform display zoom without changing audio gain.",
+      "previewHint": "Display scale only"
+    },
+    {
+      "id": "height_selected",
+      "label": "Selected Height",
+      "category": "tracks",
+      "description": "Adjust the height of selected tracks.",
+      "previewHint": "Selected track height"
+    },
+    {
+      "id": "height_all",
+      "label": "All Track Height",
+      "category": "tracks",
+      "description": "Adjust the display height of all tracks.",
+      "previewHint": "All track heights"
+    },
+    {
+      "id": "markers",
+      "label": "Marker Navigate",
+      "category": "markers",
+      "description": "Recall the previous or next marker.",
+      "previewHint": "Previous / Next marker"
+    },
+    {
+      "id": "track_bank",
+      "label": "Track Bank",
+      "category": "tracks",
+      "description": "Browse banks of eight dynamic track buttons.",
+      "previewHint": "8 tracks per bank"
+    },
+    {
+      "id": "marker_bank",
+      "label": "Marker Bank",
+      "category": "markers",
+      "description": "Browse banks of sixteen dynamic marker buttons.",
+      "previewHint": "16 markers per bank"
+    },
+    {
+      "id": "selected_fader",
+      "label": "Track Fader",
+      "category": "mix",
+      "description": "Adjust the fader of one uniquely selected track.",
+      "previewHint": "Single selected track"
+    },
+    {
+      "id": "selected_pan",
+      "label": "Track Pan",
+      "category": "mix",
+      "description": "Adjust pan on one uniquely selected compatible track.",
+      "previewHint": "Single selected track"
+    },
+    {
+      "id": "clip_gain",
+      "label": "Clip Gain",
+      "category": "mix",
+      "description": "Step the non-empty audio edit selection using the standard Pro Tools Control+Shift+Up/Down bindings and its Clip Gain Nudge preference. Requires a single visible audio track and stopped, unarmed transport; no absolute gain readback.",
+      "previewHint": "Current clip selection"
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+# AGENTS.md — Pro Tools MCP Control
+
+适用于 Claude Code、Codex、Antigravity、OMP。`CLAUDE.md` 只是指向本文件的薄壳。
+
+## 这是什么
+
+本机 Pro Tools 的 MCP 服务：经 PTSL（gRPC，`127.0.0.1:31416`）读写工程，经辅助功能界面桥发固定界面命令，经虚拟 HUI 控推子。2026-11-27 从 ControlWorkbench 仓库迁出成独立工程；Stream Deck 插件仍在 ControlWorkbench。
+
+## 入口
+
+| 要做的事 | 看哪里 |
+|---|---|
+| 工具清单与参数 | `src/server.ts`；调用方关心的变化记在 `INTERFACE_CHANGES.md` |
+| 命令归类与权限 | `src/capabilities.ts`、`src/policy.ts` |
+| PTSL 连接 | `src/ptsl.ts`、`src/config.ts`，参数以 `contract/ptsl-contract.json` 为准 |
+| 界面桥 / 虚拟 HUI | `src/ui-*.ts`、`src/hui-tools.ts`；原生组件 `native/build.sh` |
+| 验证记录、能力表 | `docs/validation.md`、`docs/capabilities.md` |
+
+## 规则
+
+- 写操作必须带 `get_session_info` 返回的工程路径；失败不自动重试。
+- 对已打开的正式工程做写操作前先征得用户同意；验证剪辑、导入导出、渲染时用可丢弃的测试工程。
+- 分层陈述验收：离线测试、在线只读、在测试工程上实机写入、真实音频验收分开说，不互相替代。
+- 改了对外可见的工具（新增、删除、改名、改参数、改权限归类、更好的流程），在同一次提交里往 `INTERFACE_CHANGES.md` 加一条；实质变更记进 `CHANGELOG.md`。commit message 用中文，**不加 `Co-Authored-By` 之类的 AI 署名**（本仓库的提交只署用户本人）。
+- 改连接参数先改 `contract/ptsl-contract.json`，再改代码，并告知用户 Stream Deck 插件那边要同步。
+- `native/plugin-src/` 是插件原生桥源码的副本，不要在这里改原生桥逻辑；改动应在插件工程做，再复制过来。
+- Pro Tools 界面同一时间只能一个会话操作：用界面工具前 `mkdir /tmp/cw-pt-ui.lock`，做完 `rmdir`；建不出来说明别的会话在用。
+- 不提交：`node_modules/`、`dist/`、`native/build/`、`.local/`、`.env*`（`.env.example` 除外）。
+
+## 改完之后
+
+```sh
+npm run check        # 类型检查 + 离线测试
+npm run build        # 客户端运行的是 dist/，改了 src 必须重建
+```
+
+重建后要重启 MCP 客户端才生效。四个客户端的配置：`~/.claude.json`（`protools_mcp_control`）、`~/.codex/config.toml`、`~/.gemini/config/mcp_config.json`、`~/.omp/agent/mcp.json`，都指向本仓的 `scripts/launch.mjs`；移动本目录后四处都要改。

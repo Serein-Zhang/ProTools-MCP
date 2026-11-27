@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "protools-mcp-control",
+  "version": "0.4.0",
+  "description": "Independent local Pro Tools MCP with verified track, routing, setting and editing tools, capability discovery and session guards.",
+  "author": {
+    "name": "Pro Tools MCP Control contributors"
+  },
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Pro Tools MCP Control",
+        "shortDescription": "Local Pro Tools tools",
+        "longDescription": "Read Pro Tools state, manage tracks, routing, markers and settings with readback, and run explicit editing, session and media workflows. Local PTSL permissions and exact session identity are checked for every mutation.",
+        "developerName": "Pro Tools MCP Control contributors",
+        "category": "Productivity",
+        "defaultPrompt": "Read the current Pro Tools session and show its tracks and markers."
+      }
+    }
+  }
+}

@@ -1,0 +1,68 @@
+#!/bin/zsh
+# Builds the native helpers the MCP server uses for what PTSL cannot reach:
+#   build/self-responsible          launcher that gives a helper its own privacy identity
+#   build/PTUIBridge.app            Accessibility bridge, compiled from the Stream Deck plugin's sources
+#   build/PTHuiBridge               virtual HUI control surface over CoreMIDI
+#
+# The UI bridge is compiled from the Stream Deck plugin's Swift sources (protools-direct-plugin,
+# a separate project). A copy lives in native/plugin-src/ so this repository builds on its own;
+# set PT_MCP_PLUGIN_NATIVE / PT_MCP_PLUGIN_CATALOG to build from a plugin checkout instead.
+# Same implementation, two bundles with different identifiers, so each has its own grant.
+#
+# Signing: with a local code-signing certificate the Accessibility grant survives
+# rebuilds. Set PT_MCP_SIGN_KEYCHAIN, PT_MCP_SIGN_IDENTITY and PT_MCP_SIGN_PASSWORD_FILE,
+# or leave them unset to sign ad hoc (the grant must then be renewed after every build).
+set -euo pipefail
+ROOT="${0:A:h}"
+PLUGIN_NATIVE="${PT_MCP_PLUGIN_NATIVE:-$ROOT/plugin-src}"
+PLUGIN_CATALOG="${PT_MCP_PLUGIN_CATALOG:-$ROOT/plugin-src/catalog.json}"
+OUT="$ROOT/build"
+STAGE="$(mktemp -d /tmp/pt-mcp-native-build.XXXXXX)"
+trap 'rm -rf "$STAGE"' EXIT
+mkdir -p "$OUT" "$STAGE/modcache"
+
+KEYCHAIN="${PT_MCP_SIGN_KEYCHAIN:-}"
+IDENTITY="${PT_MCP_SIGN_IDENTITY:--}"
+if [[ -n "$KEYCHAIN" ]]; then
+  [[ -n "${PT_MCP_SIGN_PASSWORD_FILE:-}" ]] && security unlock-keychain -p "$(cat "$PT_MCP_SIGN_PASSWORD_FILE")" "$KEYCHAIN"
+fi
+sign() {
+  local target="$1" identifier="$2"
+  if [[ -n "$KEYCHAIN" && "$IDENTITY" != "-" ]]; then
+    codesign --force --keychain "$KEYCHAIN" --sign "$IDENTITY" --identifier "$identifier" "$target"
+  else
+    codesign --force --sign - --identifier "$identifier" "$target"
+  fi
+  codesign --verify --strict "$target"
+}
+
+xcrun clang -O2 -arch arm64 -mmacosx-version-min=13.0 "$ROOT/self-responsible.c" -o "$STAGE/self-responsible"
+sign "$STAGE/self-responsible" com.serein.protools-mcp.self-responsible
+cp "$STAGE/self-responsible" "$OUT/self-responsible"
+
+APP="$STAGE/PTUIBridge.app"
+mkdir -p "$APP/Contents/MacOS"
+cat "$PLUGIN_NATIVE/WindowVisibility.swift" "$PLUGIN_NATIVE/PTDirectBridge.swift" > "$STAGE/PTUIBridgeCombined.swift"
+xcrun swiftc -swift-version 5 -O -target arm64-apple-macosx13.0 -module-cache-path "$STAGE/modcache" \
+  -framework AppKit -framework ApplicationServices "$STAGE/PTUIBridgeCombined.swift" -o "$APP/Contents/MacOS/PTUIBridge"
+cp "$ROOT/UIBridge-Info.plist" "$APP/Contents/Info.plist"
+sign "$APP" com.serein.protools-mcp.uibridge
+rm -rf "$OUT/PTUIBridge.app"
+COPYFILE_DISABLE=1 cp -X -R "$APP" "$OUT/PTUIBridge.app"
+find "$OUT/PTUIBridge.app" -name '._*' -delete 2>/dev/null || true
+
+# Virtual HUI control surface: CoreMIDI only, no privacy permission involved.
+xcrun swiftc -swift-version 5 -O -target arm64-apple-macosx13.0 -module-cache-path "$STAGE/modcache" \
+  -framework CoreMIDI "$ROOT/PTHuiBridge.swift" -o "$STAGE/PTHuiBridge" 2> "$STAGE/hui-warnings.txt" || { cat "$STAGE/hui-warnings.txt"; exit 1; }
+sign "$STAGE/PTHuiBridge" com.serein.protools-mcp.huibridge
+cp "$STAGE/PTHuiBridge" "$OUT/PTHuiBridge"
+
+# The command list the helper implements; shipped beside it so the server does not depend on the plugin folder at run time.
+cp "$PLUGIN_CATALOG" "$OUT/ui-catalog.json"
+
+echo "built: $OUT/self-responsible"
+echo "built: $OUT/PTUIBridge.app"
+echo "built: $OUT/PTHuiBridge"
+codesign -d -r- "$OUT/PTUIBridge.app" 2>&1 | tail -1
+[[ "$IDENTITY" == "-" || -z "$KEYCHAIN" ]] && echo "note: signed ad hoc; the Accessibility grant will not survive a rebuild"
+exit 0

@@ -1,0 +1,163 @@
+# 验证记录
+
+## 0.4.0（开发中，分支 `claude/protools-mcp`）· 2026-11-25
+
+环境：macOS，Pro Tools 26.11.1.270。默认请求头仍是 2026.4.0；标注处用环境变量临时改为 2026.11.0。本轮只发只读查询，没有写入任何工程。
+
+| 层级 | 结果 |
+| --- | --- |
+| 离线 | TypeScript 检查与全部离线测试通过（数量见 `CHANGELOG.md` 当日条目） |
+| 命令目录 | 从已安装库重新提取：168 条命令（比 26.4.1 多 `GetSessionTempoMode`、`SetSessionTempoMode`、`QuitProTools`） |
+| 在线 doctor | 11/11 通过，43 个工具 |
+| 请求头 | 主机同时接受 2026.4.0 与 2026.11.0 请求头；`GetPTSLVersion` 返回 2026.11.0 |
+| `GetSessionTempoMode` | 两种请求头下都实机可读，测试工程返回 `STMode_Ruler` |
+| 私有读取命令 | `GetTrackControlInfo`、`GetTrackControlBreakpoints`、`GetPlaylistElements` 在 26.11.1 上仍返回 `Private API has not been enabled in this session` |
+| `GetTrackPlaylists` | 实机可读，返回播放列表 ID、名称与类型 |
+| `get_timeline_clips` | 修复前在中文界面的主机上直接报错（只认英文表头）。修复后实机只读通过：61 条音频轨、944 个片段行、923 个淡变行，轨道 ID、静音状态、源文件关联均返回 |
+| `get_session_report` | 实机只读通过：1131 个在线文件、1 个离线文件、4 个离线片段、9 种插件、11 条轨道带插入效果器 |
+| 标记写入（实机，`FOR_CLAUDE_2`） | 首次验证发现缺陷：中文界面下默认标记标尺名为“标记点”，`create_marker` 建出标记却报读回不符，改、删被拒。修复后 `create_marker`、`edit_marker`、`delete_marker` 实机通过，测试标记已删除，标记列表与验证前一致 |
+| 选区写入（实机，`FOR_CLAUDE_2`） | 首次验证发现缺陷：samples 形式在旧预卷位置晚于新起点时报读回不符。修复后时间码形式与 samples 形式均实机通过；选区与预卷位置已恢复到验证前的数值 |
+| 轨道写入（实机，`FOR_CLAUDE_2`） | `create_tracks`、`rename_track`、`delete_tracks`、`select_tracks`（恢复 51 条轨的选择）实机通过并读回一致 |
+| **`set_track_state` mute（实机）** | **造成了连带改动**：工程启用了覆盖全部轨道的编组，给测试轨静音使全部 76 条可静音轨一起静音；取消静音同样连带，全部变为未静音。工具报了连带变化错误，但无法逐轨恢复。验证前有 9 条音频轨是静音的，现在是未静音，需在挂起编组后恢复 |
+| `spot_clips`（实机） | 失败：`SpotClipsByID` 返回主机内部断言（`URegionListSelection.cpp` 118 行），时间线读回确认没有片段被放置 |
+| `delete_marker`（实机，部署后复验） | 用修复后的工具删除 Stream Deck 会话留下的 10 号测试标记，读回确认标记列表与最初基线一致 |
+| 辅助功能授权 | 2026-11-25 晚用户授权后读到 `accessibility_permission: true`；临时编译、同一签名的桥同样被信任，说明授权按“标识 + 证书”生效，重新编译不需要再授权 |
+| `ui_get_state`（实机） | 通过：窗口类型、对话框、文本焦点、工程是否打开、各命令可用性与开关状态都能读到。中文界面下 tracks 类 8 条命令有 3 条报 `menu_not_found_or_ambiguous`（`track_suspend_groups`、`rename_track`、`track_hide_selected`），是共用桥的菜单标签表问题 |
+| `ui_invoke rx_connect`（实机，`FOR_CLAUDE_2`） | 打开与关闭都成功并读回窗口可见性；但各有一次首次调用被拒（打开时桥报 `audio_suite_context_changed`，关闭时前置检查报文本焦点未知），原样重试后成功。被拒时没有发出任何动作。原因是 Pro Tools 被切到前台后的短暂过渡状态，尚未做成自动等待 |
+| 读取编组（实机，只读） | 可行：编辑窗口里有标识为 `EdGp` 的 Group List 表格，行内按钮标题为 `Active ! - <全部>`，据此确认该工程的 <全部> 编组处于启用状态，这正是此前单轨静音连带全部轨道的原因 |
+| 挂起编组 | **未做**。菜单栏里没有这条命令（Stream Deck 会话只读列菜单得出，`d198020`）。已保存的界面导出显示编组列表旁有一个标识为 `EGlb` 的“组列表弹出框”按钮（支持 `AXShowMenu`），挂起命令很可能在这个弹出菜单里；菜单内容和快捷键 ⌘⇧G 尚未核实，核实需要打开弹出菜单，属于界面动作。两条可行路线：按 `EdGp` 表里的编组行逐个停用，或打开 `EGlb` 菜单选挂起；都需要给共用桥加新操作 |
+| AudioSuite 窗口控件（实机，只读） | 可行：窗口头部控件有与语言无关的四字符标识，例如渲染 `proc`、分析 `anal`、输出模式 `file`、输入模式 `src `、选区参考 `area`、预设 `StTl`、旁通 `aswn`。插件自身的参数界面不暴露，只有一个 `PluginView` 容器 |
+| 过期路径 | 用错误的 `expected_session_path` 调写工具被拒，错误里带回当前工程路径 |
+| 未验证 | `SetSessionTempoMode`（只在主机目录中，不在公开 SDK 中）没有发送过；界面层与虚拟 HUI 的全部实机动作 |
+
+### 虚拟 HUI：弹窗风险评估（未实测，暂不接入）
+
+结论：**在有常驻方案之前，不要在 Peripherals 里添加这个 HUI 控制器。**
+
+- 依据一（设计事实，已核对代码）：两个虚拟 MIDI 端口只在某个客户端调用过 `hui_*` 工具之后才出现，并随那个客户端的 MCP 进程退出而消失。同一时间只有一个客户端能持有端口。
+- 依据二（HUI 的通用行为，本机未实测）：Pro Tools 对已配置的 HUI 每秒发一次探测，控台停止应答时会弹出“无法与 HUI 通讯”的对话框。原生自检只验证了我们这一侧会应答探测，没有验证 Pro Tools 26.11 在端口消失时的表现。
+- 推论：只要 Peripherals 里配了这个控制器，每次客户端退出、重启或切换，都可能在用户做正式工程时弹一次对话框。
+- 需要实测才能确定的三件事：端口消失时是否弹窗、弹窗是否阻塞走带、端口重新出现后 Pro Tools 是否自动重连。实测需要有人在 Peripherals 里添加控制器，并且应当在用户不做正式工作时进行。
+- 建议的解决办法：让 HUI 组件作为登录后常驻的后台服务持有端口并持续应答探测，MCP 改为经本机套接字与它通信，端口寿命不再跟随客户端。安装常驻服务属于持久性系统配置，需要用户本人同意后再做。
+
+公开 SDK 2026.11 相对 2026.04 的协议变化：新增 `GetSessionTempoMode`、`QuitProTools`；`CreateSession` 新增 `input_output_settings_user_defined_name`；`RecordMode` 的旧别名 `RM_*` 编号与 `RMode_*` 对齐（本服务按名称发送，不受影响）；删除 `EMFType_Null`。
+
+## 2026-11-25 · Pro Tools 26.11.1 / PTSL 2026.11 兼容核对
+
+只做离线描述符对比和两次只读查询，没有发送任何写命令，也没有改动打开的工程。
+
+- 用 `scripts/discover-ptsl.py --library` 离线读取 `Pro Tools 26.11.1.270` 安装包内的 `libPTSL.dylib`（不连接 Pro Tools），与 2026-10-18 从 26.4.1 提取的描述符对比：命令由 165 个增至 168 个，新增 `GetSessionTempoMode`（166）、`SetSessionTempoMode`（167）、`QuitProTools`（168）；原有命令 **ID 全部不变**，没有删除。`CreateSessionRequestBody` 新增可选字段 `input_output_settings_user_defined_name`；`RecordMode` 只修正了旧 `RM_*` 别名的编号，`RMode_*` 不变；新增枚举 `SessionTempoMode`、`TempoResolution`。
+- 新命令归类：`GetSessionTempoMode` 只读；`SetSessionTempoMode` 需要 `session` 权限；`QuitProTools` 禁止调用。此前未归类的命令默认落到 `advanced` 权限，而四个客户端都开着 `advanced`，所以在本次修复之前，`QuitProTools` 可以经 `execute_command` 发出。
+- 在线只读：`get_session_info` 返回宿主 PTSL `2026.11.0`，`is_host_ready: true`；`get_server_status` 显示 MCP 仍按 `PTSL_VERSION=2026.4.0` 请求，读取正常。默认版本暂不改为 2026.11：改动请求版本可能影响宿主对枚举的解释，需要先在测试工程上做写入回归。
+- 离线：TypeScript 检查与 174 项测试通过（新增 2026.11 分类测试）。新命令仍是 `descriptor-only`，未做实机写入验证。
+- 本机命令目录 `.local/ptsl-descriptor.json`（不进 git）仍是 26.4.1 的提取结果；更新它会改变正在使用的 MCP 的 `list_commands`/`describe_command` 输出，留待单独确认后再替换。
+
+## 0.3.1 · 2026-10-19
+
+本轮优化接入、诊断与教程，没有新增 Pro Tools 写入权限，也没有编辑生产工程。
+
+- 本机完成 TypeScript 检查、172 项离线测试与构建。新增测试覆盖 CLI 环境覆盖、缺少构建文件、诊断脱敏/离线隔离、失败报告更新。
+- 新进程 doctor 离线检查通过：服务版本 0.3.1，43 个工具，本机目录 165 条，诊断写权限为 0，`host_contacted: false`。
+- 在线 doctor 正确报告 PTSL 端口不可连接，并跳过宿主和工程查询；这次没有完成新版本的实机 smoke。以下 44/24 实机结果仍属于 0.3.0 的历史验证，不作为本轮复测结果。
+- 教程提供 GitHub Markdown 与本地离线 HTML 两个版本；不嵌入真实工程、素材或私有报告。浏览器检查覆盖桌面与 390px 手机宽度、无整页横向溢出和导航；16 个调用示例通过真实工具 schema 离线校验，20 个复制目标有效，复制按钮出现反馈，未独立验证系统剪贴板内容。
+
+## 0.3.0 · 历史实机验证
+
+记录日期：2026-10-18，版本 **0.3.0**。只记录观察结果，不包含真实工程、素材名称或路径。详细实机报告保存在忽略提交的 `.local/`，权限为 0600。
+
+## 构建与接入
+
+| 项目 | 结果 |
+| --- | --- |
+| 环境 | macOS，Pro Tools 26.4.1.179 / PTSL 2026.4.0 |
+| 离线检查 | TypeScript 检查和 154 个测试通过 |
+| 构建 / MCP stdio | 构建成功，新进程发现 43 个工具，只读 smoke 通过 |
+| 本机命令目录 | 165 个原生命令的结构定义；27 个功能组映射全部 50 个只读查询与对应的独立写入/删除命令，非 165 项实机通过记录 |
+| 当前聊天接入 | 已通过原生 MCP 读取宿主与工程；新版本 43 工具通过独立 SDK stdio 客户端验证，现有聊天进程可能仍保留旧工具清单 |
+
+目录从本机已安装库提取描述符，不加载该库或激活 API。完整 SDK、本机生成目录、会话文件、媒体和含元数据的测试报告均不随源码发布。升级 Pro Tools 后应重新生成目录并复测。
+
+## 只读实机结果
+
+| 范围 | 观察结果 |
+| --- | --- |
+| 工程 / 轨道 | 48 kHz、24 fps；49 条轨道 |
+| Clip List | 完整读取 3,194 条，包含未使用素材；跨 500 条分页验证通过 |
+| 时间线 | 41 条导出音频轨道、1,583 个事件，含淡化事件；不等于独立源文件数量 |
+| 标记 / 选区 | 10 个标记；读取时间线和编辑选区的精确采样位置 |
+| 媒体、播放列表、输出 | 媒体文件信息、轨道播放列表、主输出分配、导出混音源列表和颜色表获 API 接受 |
+| 时间换算 | 采样 0 转换到全部 8 种高层单位通过；返回规范格式并保留原始宿主正文 |
+| 时间算术 | 原位置加 1 采样、0−0、0+1 通过；使用安全 JSON 整数，字符串参数被宿主拒绝 |
+| 权限 / 输入 | 默认只读、虚构字段、内部 API 激活调用均在发送前拒绝 |
+
+三个只读探测报告合并去重为 **44 个获得成功 API 响应的原生命令**。这不是 44 项独立语义正确性证明：通用结果始终保留 `verified: false`。基线探测为 30 个；扩展增加 11 个；数值兼容修复后增加 3 个时间算术命令。
+
+全部 50 个明确只读策略命令已分类：
+
+| 分类 | 数量 | 证据 |
+| --- | --- | --- |
+| API 接受 | 44 | 上述三组探测 |
+| 私有 API 拒绝 | 3 | `GetPlaylistElements`、`GetTrackControlInfo`、`GetTrackControlBreakpoints` |
+| 宿主不支持 | 1 | `GetDynamicProperties` 返回 UnsupportedCommand |
+| 已完成任务编号过期 | 1 | `GetTaskStatus` 查询同连接刚返回的完成任务编号，返回 InvalidTask；不能据此推断失败或完成 |
+| 缺少既有 batch handle | 1 | `GetBatchJobStatus` 未执行；未为了测试创建批处理 |
+
+[Avid 官方说明私有 API 需要联系 Audio SDK 团队确认资格](https://duc.avid.com/showthread.php?p=2732847)。本项目未调用激活接口、猜测密钥或绕过该限制。未声称自动化控制点或插件参数已可使用。
+
+私有证据文件：`live-smoke.json`、`capability-probe.json`、`capability-probe-extended.json`、`capability-probe-time-arithmetic.json`、`capability-probe-time-formats-retest.json`。旧失败记录保留。
+
+## 受控写入与恢复
+
+在用户已备份的当前工程内运行显式启用的验证脚本；没有保存、关闭工程、启动播放或录音，也没有导入或编辑生产音频。0.3.0 将原轨道测试改为调用新增专用工具，并增加选区验证。
+
+| 实测命令 | 验证方法 |
+| --- | --- |
+| CreateNewTracks / RenameTargetTrack / DeleteTracks | 创建唯一名称空轨，按新 ID 改名并读回，最后删除且确认不存在 |
+| SetTrackMuteState / SetTrackHiddenState / SetTrackInactiveState | 仅临时轨道执行 true→false，专用工具读回目标并检查其他轨道 |
+| SetTrackSoloState / SetTrackSoloSafeState | 原工程无 Solo 时，仅空白临时轨道执行 true→false，并检查其他轨道 |
+| SetTrackHeight / SetTrackTimebase / SetTrackColor | 仅临时轨道修改高度、samples→ticks→samples、颜色，再读取轨道字段 |
+| ClearTrackMainOutputAssignments / SetTrackMainOutputAssignments | 仅临时轨道清空默认输出，读回，再恢复原输出 ID 并精确比较 |
+| SelectTracksByName / SetTimelineSelection | 专用工具按 ID 选中临时轨道，选区起止各加 1 采样后恢复；保留独立播放起点与前后 roll 状态 |
+| SetEditMode / SetEditTool | 切换一个不同值，读回后恢复原值 |
+| SetMainCounterFormat / SetSubCounterFormat | 切换计数器单位，读回后恢复原值 |
+| SetEditModeOptions | 仅切换 insertion_follows_playback，读回全部八个选项，再恢复原值 |
+| SetSessionInterleavedState | 切换 interleaved 标志，读回后恢复；没有录制或转换媒体 |
+| CreateMemoryLocation / EditMemoryLocation / ClearMemoryLocation | 创建唯一名称临时点标记，编辑备注，读回后删除 |
+
+共 **24 种写命令**通过上述受控验证。0.3.0 新增的 `set_timeline_range` 独立保持播放起点与 roll 状态，现已通过精确采样选区往返验证。旧的时间码定位测试仍未在该选区基线上运行。
+
+新增设置脚本通过专用工具逐项往返六组设置；结束后完整比较全部编辑器/工程/transport 模式设置、轨道、标记、采样 timeline/edit 选区，均与基线一致。播放及录音模式只用当前值验证幂等分支，确认 `mutation_sent:false`；没有发送 SetPlaybackMode/SetRecordMode，不计为实机写入验证。
+
+各组测试比较完整轨道、标记列表，以及 **TLType_Samples 时间线选区和编辑选区**。结果均与各自基线完全一致，临时轨道和标记均已清除。未对工程未保存标志、撤销历史、所有隐藏 UI 状态或物理音频输出做完整恢复保证。测试自身可能留下撤销历史；没有使用 UndoAll 或清空历史。
+
+轨道测试要求停止且未录音待命，且 Timeline/Edit Selection 已链接；不符合条件时不创建测试轨道。清理只允许本次唯一名称与新 ID 对应的空轨，拒绝删除获得片段或自动化的轨道。失败后也先读回身份与所有权，不自动重试原写入。
+
+报告：`.local/track-verification.json`、`.local/editor-verification.json`、`.local/action-verification.json`、`.local/settings-verification.json`。本轮轨道/设置脚本遇到已知 pending、等待输入或未知结果会暂停后续清理写入，保留报告供检查，不将重试或进程重启作为恢复证明。
+
+## 实测发现与修复
+
+- 宿主分页 `total` 可能只是当前页条数。现在继续读取完整页，直到短页/空页，并检测重复 ID、冲突全局总数和 10,000 条上限。
+- GetClipList 实际返回 `clip_list`，描述符列出 `clips`。专用查询兼容两者，冲突时失败；通用入口保留原文。
+- 时间码百分之一帧不能表示每个采样点。标记工具现按精确采样快照恢复时间线，测试同时比较编辑选区。
+- 时间算术的 int64 字段在此宿主要求 JSON 数字；校验接受安全整数或有界字符串，不做精度损失或自动转换。
+- 原生 bars/beats、minutes/seconds 返回空格填充，feet/frames 含小数帧。规范化后 8 个单位全部通过，原始响应保留。
+- SetTrackColor 的索引从 1 开始；清空单轨输出后查询返回 `[""]`。测试已按观测语义修正，两次早期断言失败后均完成临时轨清理并精确恢复基线，最终整套通过。
+- EditMemoryLocation 即使只改备注也需要原始位置；专用工具发送完整当前快照。备注长度上限采用 999 字符。
+- 进行中 / 等待用户的响应保留 task ID、状态、进度和正文，同进程阻塞后续写入。即使正文损坏，只要 header 明确仍在运行也保持阻塞。
+- 轨道选择的 Unknown/缺失值不能解释为未选择。专用选择工具遇到未知值直接拒绝，避免将无法确认的取消选择报告为成功。
+
+## 任务状态与并发边界
+
+`get_task_status` 无需打开工程。只有同一 task ID 的正文状态 Completed 或 Failed 才释放已知挂起写入；缺失、过期、状态不明、坏终态或查询失败不会被当作完成。工具不自动轮询、重放或取消任务，也不把宿主完成等同于结果已验证。
+
+纯 gRPC 超时或断连仍返回未知结果、不自动重试；没有有效任务编号时无法证明宿主是否继续执行，应先只读检查真实状态。它不形成全局事务锁。已知 pending 阻塞仅属于当前服务进程，重启或其他客户端不共享它；重启也不能证明宿主任务结束。用户界面操作同样不共享队列。
+
+## 未验证范围
+
+生产素材剪辑、导入、冻结、渲染、保存、录音、实际播放、创建或切换工程、信号路径创建/删除、其他帧率、drop-frame、音频 pull、MIDI 位置、插件界面、AudioSuite、RX Connect 和任意 GUI 控制尚未实机验证或尚未实现。目录可调用不等于这些功能已经可用。
+
+物理监听、音质、Clip Gain、发送、完整 Atmos 对象路由、导出成品及交付均无本次证据。轨道状态比对和路由 ID 读回不能替代这些验证。
+
+154 个离线测试覆盖协议/任务错误、注册超时、不重试、严格结构及数值校验、策略权限、会话身份、分页、八种时间表示、轨道读回及连带变化、样本精度恢复、标记字段、播放/录音隔离与时间线解析。新增覆盖包括轨道结构/输出、16 设置组、按 ID 解析的唯一名称片段改名、精确选区编辑、Spot 参数、165 命令关系，以及专用工具与通用命令之间共享的身份/挂起任务保护。片段编辑与导出结果仍需后续受控实机验证。
+
+客户端连接旧进程时仍可能看见旧版本，需以工具发现与版本查询确认实际加载结果。

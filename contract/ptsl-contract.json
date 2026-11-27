@@ -1,0 +1,111 @@
+{
+  "_说明": "Pro Tools PTSL 连接契约副本（源自 ControlWorkbench 的 shared/ptsl/contract.json）：本仓 src/ptsl.ts + src/commands.ts 与 Stream Deck 插件的 lib/ptsl-wire.cjs + lib/ptsl.cjs 两份独立实现须与此一致。由 test/ptsl-contract.test.ts 检查本仓这一份；改连接参数时先改契约，再同步插件那边。",
+  "address": "127.0.0.1:31416",
+  "channelOptions": {
+    "grpc.enable_http_proxy": 0,
+    "grpc.enable_retries": 0,
+    "grpc.max_receive_message_length": 16777216
+  },
+  "requestVersion": {
+    "year": 2026,
+    "minor": 4,
+    "revision": 0
+  },
+  "requestVersionNote": "宿主 Pro Tools 26.11.1 报告 PTSL 2026.11.0，并接受 2026.4.0 请求（2026-11-25 只读核对）。提高请求版本前需在测试工程上做写入回归。",
+  "timeoutsMs": {
+    "plugin": 2500,
+    "mcp": 10000
+  },
+  "timeoutsNote": "超时有意不同：插件服务实体按键，需要快速失败；MCP 服务智能体，可以等待更久。只检查各自的值没有被无意改动。",
+  "registration": {
+    "commandId": 70,
+    "plugin": {
+      "company_name": "Serein",
+      "application_name": "SereinControlsForProTools"
+    },
+    "mcp": {
+      "company_name": "Personal",
+      "application_name": "ProToolsMcpControl"
+    }
+  },
+  "descriptorVerified": {
+    "applicationVersion": "26.11.1.270",
+    "descriptorSha256": "45b7a316fc9d9b9398068f07f8eb77b13ca335b6bd3d113fa31742ac70edc9c4",
+    "note": "commandIds 已与 2026.4 与 26.11 两份已安装描述符逐一核对；两版原有命令 ID 相同。"
+  },
+  "commandIds": {
+    "ClearMemoryLocation": 61,
+    "ConsolidateClip": 9,
+    "Copy": 21,
+    "CreateMemoryLocation": 71,
+    "Cut": 20,
+    "DuplicateSelection": 116,
+    "EditMemoryLocation": 68,
+    "ExportSessionInfoAsText": 30,
+    "GetClipList": 125,
+    "GetEditModeOptions": 79,
+    "GetEditSelection": 131,
+    "GetMemoryLocations": 69,
+    "GetPTSLVersion": 55,
+    "GetPlaybackMode": 56,
+    "GetSessionAudioRatePullSettings": 40,
+    "GetSessionLength": 45,
+    "GetSessionName": 42,
+    "GetSessionPath": 43,
+    "GetSessionSampleRate": 35,
+    "GetSessionStartTime": 44,
+    "GetSessionTimeCodeRate": 38,
+    "GetTaskStatus": 12,
+    "GetTimeAsType": 118,
+    "GetTimelineSelection": 82,
+    "GetTrackList": 3,
+    "GetTransportArmed": 58,
+    "GetTransportState": 59,
+    "HostReadyCheck": 13,
+    "Paste": 22,
+    "RecallZoomPreset": 78,
+    "RegisterConnection": 70,
+    "RenameTargetTrack": 8,
+    "SelectMemoryLocation": 84,
+    "SelectTracksByName": 73,
+    "SetEditModeOptions": 80,
+    "SetPlaybackMode": 32,
+    "SetTimelineSelection": 81,
+    "SetTrackHeight": 160,
+    "SetTrackHiddenState": 92,
+    "SetTrackInactiveState": 93,
+    "SetTrackMuteState": 85,
+    "SetTrackSoloState": 86,
+    "TogglePlayState": 64,
+    "TrimToSelection": 6
+  },
+  "pluginIdKeys": {
+    "path": "GetSessionPath",
+    "tracks": "GetTrackList",
+    "markers": "GetMemoryLocations",
+    "transport": "GetTransportState",
+    "armed": "GetTransportArmed",
+    "timeline": "GetTimelineSelection",
+    "setTimeline": "SetTimelineSelection",
+    "playback": "GetPlaybackMode",
+    "setPlayback": "SetPlaybackMode",
+    "togglePlay": "TogglePlayState",
+    "recallMarker": "SelectMemoryLocation",
+    "selectTracks": "SelectTracksByName",
+    "mute": "SetTrackMuteState",
+    "solo": "SetTrackSoloState",
+    "height": "SetTrackHeight",
+    "editOptions": "GetEditModeOptions",
+    "setEditOptions": "SetEditModeOptions",
+    "convertTime": "GetTimeAsType",
+    "editSelection": "GetEditSelection",
+    "cut": "Cut",
+    "copy": "Copy",
+    "paste": "Paste",
+    "duplicate": "DuplicateSelection",
+    "consolidate": "ConsolidateClip",
+    "trim_selection": "TrimToSelection",
+    "recallZoom": "RecallZoomPreset",
+    "createMarker": "CreateMemoryLocation"
+  }
+}

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.local/
+.env*
+!.env.example
+*.proto.local
+.DS_Store
+.vscode/mcp.json
+native/build/

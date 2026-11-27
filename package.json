@@ -1,0 +1,33 @@
+{
+  "name": "protools-mcp-control",
+  "version": "0.4.0",
+  "private": true,
+  "description": "Local Pro Tools MCP tools with explicit session guards",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/copy-assets.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "tsx src/index.ts",
+    "start": "node dist/src/index.js",
+    "test": "tsx --test test/*.test.ts",
+    "check": "npm run typecheck && npm test",
+    "smoke": "tsx scripts/smoke.ts",
+    "call": "tsx scripts/call.ts",
+    "probe": "tsx scripts/probe-capabilities.ts",
+    "doctor": "node scripts/doctor.mjs"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "1.14.6",
+    "@grpc/proto-loader": "0.8.1",
+    "@modelcontextprotocol/sdk": "1.32.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2"
+  }
+}

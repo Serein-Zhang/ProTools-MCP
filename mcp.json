@@ -1,0 +1,19 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "protools-mcp-control": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/scripts/launch.mjs"
+      ],
+      "cwd": "${PLUGIN_ROOT}",
+      "env": {
+        "PT_MCP_PERMISSIONS": "navigation,markers,transport,editing,tracks,mix,routing,session,export,recording,advanced",
+        "PTSL_SERVER_ADDRESS": "127.0.0.1:31416",
+        "PTSL_TIMEOUT_MS": "10000",
+        "PTSL_VERSION": "2026.4.0"
+      }
+    }
+  }
+}
