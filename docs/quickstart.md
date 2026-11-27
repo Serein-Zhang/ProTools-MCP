@@ -1,4 +1,7 @@
-<p align="center"><img src="assets/cover.svg" alt="Pro Tools MCP Control 上手指南" width="100%"></p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/cover-dark.svg">
+  <img src="assets/cover-light.svg" alt="Pro Tools 编辑窗口示意：AMB 1 被改名为 AMB_Street_01，并标注读回一致" width="100%">
+</picture>
 
 # 从第一条查询开始
 
@@ -23,8 +26,8 @@
 ### 获取代码
 
 ```sh
-git clone https://github.com/Serein-Zhang/protools-mcp-control.git
-cd protools-mcp-control
+git clone https://github.com/Serein-Zhang/ProTools-MCP.git
+cd ProTools-MCP
 npm ci --ignore-scripts
 npm run build
 ```
@@ -81,7 +84,7 @@ codex mcp list
 | args | 项目内 `scripts/launch.mjs` 的绝对路径，作为一个参数 |
 | cwd（若客户端提供） | 项目目录的绝对路径 |
 
-保存后重连服务；现有会话可能保留旧进程。服务身份应为 `protools-mcp-control`，当前列出 **43 个工具**。登记成功只证明配置存在，下一步还要实际查询。
+保存后重连服务；现有会话可能保留旧进程。服务身份应为 `protools-mcp-control`，当前列出 **58 个工具**。登记成功只证明配置存在，下一步还要实际查询。
 
 配置方法已对照本机 CLI 帮助与 [OpenAI Docs 的 MCP 文档](https://developers.openai.com/codex/mcp)核对。本项目使用本机 stdio；`127.0.0.1:31416` 是 Pro Tools 的 PTSL 端口，不能填成远端 MCP 网页地址。
 

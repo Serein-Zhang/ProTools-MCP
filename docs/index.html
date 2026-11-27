@@ -81,8 +81,8 @@
           <p class="section-intro">首次安装需要获取 npm 和 Python 依赖；安装完成后，服务在本机运行。本页本身不加载外部字体、脚本或追踪资源。</p>
           <div class="requirements"><div class="requirement"><strong>Node.js 24 或更新版本</strong><span>用于构建、测试与运行 MCP 服务；Git 用于克隆。</span></div><div class="requirement"><strong>Pro Tools 与 Python 3</strong><span>当前实机验证：macOS / Pro Tools 26.4.1 / PTSL 2026.4。</span></div></div>
           <div class="step"><div class="step-number">1</div><div><h3>获取项目，安装并构建</h3><p>仓库当前需要访问权限。若克隆返回 404 或权限错误，先确认 GitHub 账号权限。</p>
-            <div class="codeblock"><div class="codebar"><span>TERMINAL · 在你准备存放项目的位置运行</span><button class="copy-button" type="button" data-copy="install-code" aria-label="复制安装命令">复制</button></div><pre tabindex="0"><code id="install-code">git clone https://github.com/Serein-Zhang/protools-mcp-control.git
-cd protools-mcp-control
+            <div class="codeblock"><div class="codebar"><span>TERMINAL · 在你准备存放项目的位置运行</span><button class="copy-button" type="button" data-copy="install-code" aria-label="复制安装命令">复制</button></div><pre tabindex="0"><code id="install-code">git clone https://github.com/Serein-Zhang/ProTools-MCP.git
+cd ProTools-MCP
 node --version
 npm ci --ignore-scripts
 npm run check
@@ -130,7 +130,7 @@ npm run doctor</code></pre></div>
   }
 }</code></pre></div>
           <p class="client-note">在项目终端运行 <code>node -p 'process.execPath'</code> 可找到当前 Node 路径。Codex 等客户端的具体登记步骤见 <a href="quickstart.md">快速上手</a>。</p>
-          <div class="two-col"><div class="card"><span class="label">USE THE LAUNCHER</span><h3>使用 launch.mjs</h3><p>它加载项目根目录的 <code>.env.local</code>，自动寻找本机命令目录，并启动构建结果。<code>npm start</code> 则只使用进程环境变量，不读取这个配置文件。</p></div><div class="card"><span class="label">RECONNECT &amp; DISCOVER</span><h3>重新连接，再确认工具</h3><p>修改配置、更新代码并构建后，让客户端重新连接。应发现当前版本的 43 个工具，并实际调用 <code>get_server_status</code>。配置已保存不等于客户端已加载。</p></div></div>
+          <div class="two-col"><div class="card"><span class="label">USE THE LAUNCHER</span><h3>使用 launch.mjs</h3><p>它加载项目根目录的 <code>.env.local</code>，自动寻找本机命令目录，并启动构建结果。<code>npm start</code> 则只使用进程环境变量，不读取这个配置文件。</p></div><div class="card"><span class="label">RECONNECT &amp; DISCOVER</span><h3>重新连接，再确认工具</h3><p>修改配置、更新代码并构建后，让客户端重新连接。应发现当前版本的 58 个工具，并实际调用 <code>get_server_status</code>。配置已保存不等于客户端已加载。</p></div></div>
           <div class="notice neutral"><span class="notice-symbol" aria-hidden="true">i</span><p>手动运行 <code>node scripts/launch.mjs</code> 后，终端安静等待是正常的：它在等待 MCP 请求，不是聊天命令行。stdout 专用于协议消息；日志走 stderr。不要向 stdout 添加启动横幅。</p></div>
         </section>
 
