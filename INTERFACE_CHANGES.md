@@ -10,6 +10,8 @@
 
 ## 记录
 
+- 2026-11-28 `main` [流程] MCP 握手新增 `instructions`，写明哪些事没有工具、只能走界面：把轨道移进文件夹（轨道菜单“移动至新文件夹...”）、外部渲染器下的杜比全景声 Object（I/O 建对象，编辑窗口“对象”列切换），以及 I/O 窗口里按 Esc 会丢掉全部改动。完整步骤见 `docs/ui-workflows.md`。`create_tracks`、`set_track_outputs`、`media_command` 的描述同步补了一句。
+- 2026-11-28 `main` [流程] `media_command import_data`（`IType_Audio`）发送前检查：导入到新轨（`MDestination_NewTrack`）时缺 `audio_data.location_data` 会直接报错并给出示例，`file_list` 必须是绝对路径。源文件里有超过 2 声道、又没写声道布局的 WAV 时，返回值带 `import_notes`：Pro Tools 会按声道拆成单声道轨，除非用户要求，否则不要合并。
 - 2026-11-27 独立成仓 [流程] 本工程从 ControlWorkbench 迁出为独立仓库，工具与参数不变。客户端改指向新位置的 `scripts/launch.mjs`；契约测试并入 `npm test`（`test/ptsl-contract.test.ts`）。
 - 2026-11-27 `claude/protools-mcp` [改参数] `get_server_status` 的 `version` 与 MCP 握手里的服务版本改为 `0.4.0`（与 `package.json` 同源），`limitations` 不再说“界面控制未实现”，改为写明 `ui_*` 只能发固定命令表、`hui_*` 需在 Pro Tools 里设好 HUI 外设且推子值不是 dB。只读，调用方式不变。
 - 2026-11-26 `claude/bold-davinci-2dc719` [流程] `edit_timeline` 目标轨的任一上级文件夹收起（`is_open:false`）时**发送前拒绝**，报错给出要展开的文件夹 ID（Pro Tools 会接受但不改任何东西）；编辑后编辑选区里一条轨都不剩时报错，不再当成功。`select_tracks` 选中收起文件夹里的轨时返回 `collapsed_folders` 与 `collapsed_folder_warning`。

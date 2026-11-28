@@ -17,6 +17,10 @@ test('MCP advertises state-changing tools honestly and validates input before di
   try {
     const tools = (await client.listTools()).tools;
     assert.equal(tools.length, toolDefinitions.length + offlineToolDefinitions.length + 1);
+    const instructions = client.getInstructions() ?? '';
+    assert.match(instructions, /Move to New Folder/);
+    assert.match(instructions, /Esc means Cancel/);
+    assert.match(instructions, /docs\/ui-workflows\.md/);
     const reads = new Set(['list_commands', 'describe_command', 'convert_time', 'parse_edl', 'compare_edl', 'ui_get_state', 'hui_get_state', ...tools.filter(t => t.name.startsWith('get_')).map(t => t.name)]);
     assert.ok(tools.filter(t => reads.has(t.name)).every(t => t.annotations?.readOnlyHint));
     assert.ok(tools.filter(t => !reads.has(t.name)).every(t => t.annotations?.readOnlyHint === false));

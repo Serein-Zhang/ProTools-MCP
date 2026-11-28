@@ -15,7 +15,7 @@ import { CAPABILITY_FAMILIES, getCapabilityForCommand } from './capabilities.js'
 import { workflowCommand } from './workflows.js';
 import { readWavInfo } from './offline/wav.js';
 import { paceActivationRunning, sessionFiles, sessionWrites, systemHost, type HostProbe } from './host-probe.js';
-import { importSessionProblems, trackDataPresets, TRACK_DATA_PRESET_HELP } from './import-preflight.js';
+import { importAudioNotes, importAudioProblems, importSessionProblems, trackDataPresets, TRACK_DATA_PRESET_HELP } from './import-preflight.js';
 import { uiToolNames, type UiTools } from './ui-tools.js';
 import { huiToolNames, type HuiTools } from './hui-tools.js';
 
@@ -451,7 +451,10 @@ export class ProToolsService {
         throw new Error(`Import of session data is incomplete; Pro Tools would report these one per attempt:\n- ${problems.join('\n- ')}\n${TRACK_DATA_PRESET_HELP}`
           + (presets.length ? `\nTrack data presets found: ${presets.join(', ')}` : '\nNo track data preset was found under ~/Documents/Pro Tools/Pro Tools Presets.'));
       }
+      const audioProblems = importAudioProblems(rec(params));
+      if (audioProblems.length) throw new Error(`Audio import is incomplete; nothing was sent:\n- ${audioProblems.join('\n- ')}`);
     }
+    const importNotes = tool === 'media_command' && args.action === 'import_data' ? await importAudioNotes(rec(params)) : [];
     // Creation/opening can operate from an explicitly confirmed no-session state.
     if (args.expected_session_path !== null) { validPath(args.expected_session_path); await this.requireStopped(); }
     if (opening) return this.openSession(args, rec(params), waitSeconds! * 1000);
@@ -466,7 +469,7 @@ export class ProToolsService {
       }
       throw error;
     }
-    return { ...result, action: args.action, workflow: tool, ...(long ? { output_check: await exportedFiles(rec(params), startedAt) } : {}),
+    return { ...result, action: args.action, workflow: tool, ...(importNotes.length ? { import_notes: importNotes } : {}), ...(long ? { output_check: await exportedFiles(rec(params), startedAt) } : {}),
       ...(filesBefore ? { disk_check: { ...sessionWrites(filesBefore, await sessionFiles(filesBefore.file)), note: 'file_modified compares the .ptx modification time before and after; ptx_written lists .ptx files created or rewritten beside it.' } } : {}) };
   }
 

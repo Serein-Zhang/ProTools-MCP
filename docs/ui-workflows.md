@@ -1,0 +1,44 @@
+# PTSL 做不到、要在 Pro Tools 界面里做的事
+
+给**调用本 MCP 的 AI** 看：下面这些操作没有对应的工具，`execute_command` 也做不了，只能在 Pro Tools 界面里完成。照这里的路线做，别去网上翻 Reference Guide，也别反复试点。
+
+来源：2026-11-26 在 Pro Tools 26.11 上实测（外部 Dolby Atmos Renderer，经 Dolby Audio Bridge 连接），以及 2026-11-28 一次 GPT 会话里踩到的坑。界面标签是中文版 Pro Tools 的原文。
+
+## 动手之前
+
+- 走界面就会抢焦点。`ui_invoke` 可能把 Pro Tools 切到前台，后台合成输入在弹窗里经常没反应。切到前台或者动用户的鼠标之前，先征得用户同意。
+- 2026-11-28 那次会话里，后台输入试验期间 Pro Tools 崩溃过一次。后台合成输入别当成可靠路线，失败了就停下来说明情况。
+- 同一时间只能有一个会话操作界面：开始前 `mkdir /tmp/cw-pt-ui.lock`，结束后 `rmdir`。
+- 改完用 PTSL 读回来核对（`get_track_list`、`get_track_outputs`），不要只看界面上的样子。
+
+## 把已有轨道放进文件夹
+
+- PTSL 没有“把轨道移进文件夹”的命令。`create_tracks` 能建 `TType_RoutingFolder` / `TType_BasicFolder`，但不能把已有轨道移进去；直接建在文件夹里的轨道也不会自动接到文件夹总线上。`ui_invoke` 的命令表里目前也还没有这一条。
+- 界面路线：先用 `select_tracks` 选中这些轨道，然后点轨道菜单里的“移动至新文件夹...”，在弹出的“移动到新文件夹”对话框里选路由文件夹和格式（勾着“将轨道分配至新文件夹”），再确认。
+- 这个对话框收不到后台输入（2026-11-28 实测），只能在前台操作，所以要先征得用户同意。
+- 在界面里改完路由后，`get_track_outputs` 头几秒可能还是旧值，过一会儿再读一次。
+
+## 杜比全景声 Object（外部渲染器）
+
+PTSL 的 `CreateSignalPath` 建 Object 和 Bed 需要内置渲染器处于启用状态，用外部渲染器时建不了。`set_track_outputs` 也不能把轨道设成 Object：Object 不是一种输出分配。整套流程都在界面里完成。
+
+1. **渲染器连接**在 设置 → I/O 的“渲染器”页，不在“周边设备”里。
+2. **建对象：** 先在 I/O 的“输出”页建单声道输出（勾“添加默认声道分配”，不勾“自动创建相关总线路径”）。然后到“渲染器”页建对象：渲染器 ID 必须等于桥接器的通道号，勾“映射到输出”（会按通道号自动选中对应输出），再设好组（Dialog/Effects/Backgrounds 等）。
+3. **把轨道接成对象：** 输出菜单里没有这个选项。要在编辑窗口的“对象”列里操作：在输出框旁边的“对象输出路径选择”下拉（默认显示“无对象”）里选好对象，再点下面的“总线/对象切换”按钮，变成橙色才算切换成功。
+4. **LFE：** 普通 Object 没有专用 LFE 目的地。LFE 轨留在 Bed 的 LFE 上，其余轨再设成 Object；动手前问用户一声。
+5. **渲染器端：** 外部渲染器自己的输入配置（哪些输入是 Object、哪些属于 Bed）要在 Dolby Atmos Renderer 里另外设置，并和 Pro Tools 端的 ID 对上。
+
+### I/O 对话框里的坑
+
+- **I/O 设置窗口里按 Esc 等于点“取消”**，整个窗口里没保存的改动都会丢掉。界面卡住时也别按 Esc。
+- “新路径”对话框里，下拉没展开时按回车会直接触发“创建”。
+- 下拉菜单用鼠标点选项常常点不中，用方向键加回车更可靠。
+- 2026-11-28 用辅助功能去点开渲染器页的对象编号下拉后，Pro Tools 停止响应，PTSL 也跟着超时（`deadline exceeded`），最后只能强制退出。这一步改用方向键选，点开之后不要在下拉上反复用辅助功能读写。
+
+## 多声道文件导入
+
+- 没写声道布局的多声道 WAV（例如 10 声道 7.1.2），`media_command import_data` 导入后**每个声道会变成一条单声道轨**，名字是 `文件名.A1` 到 `文件名.A10`（2026-11-28 实测）。`import_data` 的返回里会有 `import_notes` 提醒这一点。
+- 保持这些单声道轨原样，按用户给的声道顺序重命名即可。**用户没要求就别合成多声道轨**，这是那次会话里被用户直接指出的错误。
+- 用户确实要多声道轨时，`execute_command CreateAudioClips` 能按声道拼出多声道片段（`channel_format: "SFormat_7_1_2"`，7.1.2 的 `dst_channel` 依次是 `SChannel_Left`、`Right`、`Center`、`LFE`、`LeftSide`、`RightSide`、`LeftSurround`、`RightSurround`、`LeftFrontHeight`、`RightFrontHeight`），再 `create_tracks` 建一条 `TFormat_7_1_2` 轨，用 `spot_clips` 放上去。
+- 素材旁边如果已经有拆好的单声道文件（例如 `712_mono/`）或交接说明，先读一遍再决定怎么导入。
+- 导入音频到新轨（`audio_destination: "MDestination_NewTrack"`）必须带 `audio_data.location_data`，例如 `{"location_type":"SLType_Start","location":{"location":"0","time_type":"TLType_Samples"}}`。缺了的话，现在会在发送前直接报错。

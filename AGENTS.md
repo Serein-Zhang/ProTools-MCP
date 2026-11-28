@@ -15,6 +15,7 @@
 | PTSL 连接 | `src/ptsl.ts`、`src/config.ts`，参数以 `contract/ptsl-contract.json` 为准 |
 | 界面桥 / 虚拟 HUI | `src/ui-*.ts`、`src/hui-tools.ts`；原生组件 `native/build.sh` |
 | 验证记录、能力表 | `docs/validation.md`、`docs/capabilities.md` |
+| 没有工具能做、要走 Pro Tools 界面的事（轨道移进文件夹、杜比全景声 Object、多声道导入） | `docs/ui-workflows.md`，动手前先读；I/O 窗口里别按 Esc |
 | 用户让你安装本项目 | `docs/ai-install.md`，照着做，装完用大白话告诉用户能干什么 |
 | README 里的插图 | `scripts/make-readme-art.mjs` 生成，图里写死的数字变了要同步改 |
 

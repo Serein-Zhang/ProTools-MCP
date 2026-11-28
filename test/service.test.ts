@@ -1045,6 +1045,38 @@ test('close reports whether the session file was written', async () => {
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
+test('audio import to new tracks needs location_data and notes multichannel WAVs without a layout', async () => {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises'); const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'pt-audio-import-'));
+  const wav = (channels: number, mask?: number) => {
+    const extensible = mask !== undefined, fmt = Buffer.alloc(extensible ? 40 : 16);
+    fmt.writeUInt16LE(extensible ? 0xfffe : 1, 0); fmt.writeUInt16LE(channels, 2); fmt.writeUInt32LE(48000, 4);
+    fmt.writeUInt32LE(48000 * channels * 3, 8); fmt.writeUInt16LE(channels * 3, 12); fmt.writeUInt16LE(24, 14);
+    if (extensible) { fmt.writeUInt16LE(22, 16); fmt.writeUInt16LE(24, 18); fmt.writeUInt32LE(mask, 20); }
+    const chunk = (id: string, body: Buffer) => { const h = Buffer.alloc(8); h.write(id, 0, 'latin1'); h.writeUInt32LE(body.length, 4); return Buffer.concat([h, body]); };
+    const body = Buffer.concat([Buffer.from('WAVE', 'latin1'), chunk('fmt ', fmt), chunk('data', Buffer.alloc(channels * 3))]);
+    const riff = Buffer.alloc(8); riff.write('RIFF', 0, 'latin1'); riff.writeUInt32LE(body.length, 4);
+    return Buffer.concat([riff, body]);
+  };
+  try {
+    const bare = join(dir, 'stem_712.wav'), laid = join(dir, 'stem_51.wav'), stereo = join(dir, 'music.wav');
+    await writeFile(bare, wav(10)); await writeFile(laid, wav(6, 0x3f)); await writeFile(stereo, wav(2));
+    const f = new Fixture(); const s = new ProToolsService(f, { permissions: ['export'], catalog: passthroughCatalog() });
+    const run = (audio_data: Row) => s.execute('media_command', { expected_session_path: sessionPath, action: 'import_data', params: { import_type: 'IType_Audio', audio_data } });
+    const base = { file_list: [bare, laid, stereo], audio_operations: 'AOperations_CopyAudio', audio_destination: 'MDestination_NewTrack', audio_location: 'MLocation_SessionStart' };
+    await assert.rejects(run(base), error => { assert.match((error as Error).message, /audio_data\.location_data: missing/); assert.match((error as Error).message, /SLType_Start/); return true; });
+    await assert.rejects(run({ ...base, file_list: ['relative.wav'], location_data: {} }), /not an absolute path/);
+    assert.equal(f.genericCalls.length, 0);
+    const result = await run({ ...base, location_data: { location_type: 'SLType_Start', location: { location: '0', time_type: 'TLType_Samples' } } });
+    assert.equal(f.genericCalls.length, 1);
+    const notes = result.import_notes as string[];
+    assert.equal(notes.length, 1);
+    assert.match(notes[0] ?? '', /stem_712\.wav has 10 channels/);
+    assert.match(notes[0] ?? '', /stem_712\.A1…A10/);
+    await run({ ...base, audio_destination: 'MDestination_ClipList', file_list: [stereo] }).then(r => assert.equal(r.import_notes, undefined));
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
 test('session-data import lists every missing field at once and sends nothing', async () => {
   const { mkdtemp, writeFile, rm } = await import('node:fs/promises'); const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
   const dir = await mkdtemp(join(tmpdir(), 'pt-import-'));

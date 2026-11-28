@@ -87,3 +87,65 @@ export async function trackDataPresets(root = path.join(homedir(), 'Documents', 
   }
   return found.sort();
 }
+
+const isAudioImport = (type: unknown) => type === 'IType_Audio' || type === 'Audio' || type === 2;
+const toNewTrack = (destination: unknown) => destination === 'MDestination_NewTrack' || destination === 'MD_NewTrack' || destination === 3;
+const LOCATION_DATA_EXAMPLE = '{"location_type":"SLType_Start","location":{"location":"0","time_type":"TLType_Samples"}}';
+
+/**
+ * Problems with an Import (IType_Audio) request found before sending. Observed on Pro Tools 26.11: importing to new
+ * tracks without audio_data.location_data fails with "Missing required parameter", though the descriptor marks no field required.
+ */
+export function importAudioProblems(params: Row): string[] {
+  if (!isAudioImport(params.import_type)) return [];
+  if (params.audio_data === undefined) return ['audio_data: missing (file_list, audio_operations, audio_destination, audio_location, location_data)'];
+  const data = rec(params.audio_data);
+  const problems: string[] = [];
+  if (!Array.isArray(data.file_list) || data.file_list.length === 0) problems.push('audio_data.file_list: missing (absolute paths of the files to import)');
+  else for (const file of data.file_list) if (typeof file !== 'string' || !path.isAbsolute(file)) problems.push(`audio_data.file_list: ${JSON.stringify(file)} is not an absolute path`);
+  if (toNewTrack(data.audio_destination) && data.location_data === undefined) {
+    problems.push(`audio_data.location_data: missing (required when importing to new tracks), e.g. ${LOCATION_DATA_EXAMPLE}`);
+  }
+  return problems;
+}
+
+/** Channel count and channel mask (0 when absent or not WAVE_FORMAT_EXTENSIBLE) from a RIFF/RF64 WAV header; null when unreadable. */
+async function wavLayout(file: string): Promise<{ channels: number; mask: number } | null> {
+  const handle = await open(file, 'r').catch(() => null);
+  if (!handle) return null;
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(4096), 0, 4096, 0);
+    const head = buffer.subarray(0, bytesRead);
+    if (head.length < 12 || !['RIFF', 'RF64'].includes(head.toString('latin1', 0, 4)) || head.toString('latin1', 8, 12) !== 'WAVE') return null;
+    for (let offset = 12; offset + 8 <= head.length;) {
+      const id = head.toString('latin1', offset, offset + 4), size = head.readUInt32LE(offset + 4);
+      if (id === 'fmt ') {
+        if (offset + 8 + 16 > head.length) return null;
+        const tag = head.readUInt16LE(offset + 8), channels = head.readUInt16LE(offset + 10);
+        const mask = tag === 0xfffe && size >= 24 && offset + 8 + 24 <= head.length ? head.readUInt32LE(offset + 8 + 20) : 0;
+        return { channels, mask };
+      }
+      offset += 8 + size + (size % 2);
+    }
+    return null;
+  } finally { await handle.close(); }
+}
+
+/**
+ * Notes for an audio import of WAV files with more than two channels and no channel layout. Observed on Pro Tools 26.11:
+ * such a 10-channel file came in as ten mono tracks named FILE.A1…FILE.A10.
+ */
+export async function importAudioNotes(params: Row): Promise<string[]> {
+  if (!isAudioImport(params.import_type)) return [];
+  const files = rec(params.audio_data).file_list;
+  if (!Array.isArray(files)) return [];
+  const notes: string[] = [];
+  for (const file of files) {
+    if (typeof file !== 'string' || !/\.wav$/i.test(file)) continue;
+    const layout = await wavLayout(file);
+    if (!layout || layout.channels <= 2 || layout.mask !== 0) continue;
+    notes.push(`${path.basename(file)} has ${layout.channels} channels and no channel layout: Pro Tools imports it as one mono track per channel `
+      + `(${path.basename(file, path.extname(file))}.A1…A${layout.channels}). Keep them as separate tracks and rename them by channel unless the user asked for a multichannel track.`);
+  }
+  return notes;
+}
