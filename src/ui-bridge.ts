@@ -12,6 +12,7 @@ export interface UiGateway {
 export interface UiBridgeLocation { binary: string; launcher: string | null }
 
 const executable = (path: string): boolean => { try { accessSync(path, constants.X_OK); return true; } catch { return false; } };
+const mutations = new Set(['invoke', 'adjust', 'requestPermission', 'fader', 'ramp', 'switch', 'bank', 'vpot']);
 
 /**
  * Find the Accessibility helper. PT_MCP_UI_BRIDGE overrides the default build output.
@@ -59,15 +60,20 @@ export class UiBridge implements UiGateway {
     });
     // Helper diagnostics can contain session and track names; they are not logged.
     child.stderr.on('data', () => {});
-    const failed = (): void => {
-      if (this.child !== child) return;
-      this.child = null; this.buffer = '';
-      for (const waiting of this.pending.values()) { clearTimeout(waiting.timer); waiting.reject(new Error('The UI helper stopped before answering; the outcome of a pending action is unknown')); }
-      this.pending.clear();
-    };
-    child.on('error', failed); child.on('exit', failed);
+    child.on('error', () => this.failed(child));
+    child.on('close', () => this.failed(child));
     child.stdin.on('error', () => {});
     return child;
+  }
+
+  private failed(child: ChildProcessWithoutNullStreams): void {
+    if (this.child !== child) return;
+    this.child = null; this.buffer = '';
+    for (const waiting of this.pending.values()) {
+      clearTimeout(waiting.timer);
+      waiting.reject(new Error('The native helper stopped before answering; the outcome of a pending action is unknown'));
+    }
+    this.pending.clear();
   }
 
   request(op: string, fields: Row = {}, timeoutMs = 5000): Promise<Row> {
@@ -75,15 +81,20 @@ export class UiBridge implements UiGateway {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(op === 'invoke' || op === 'adjust' ? 'The UI helper did not answer in time; the action may have been performed. Inspect Pro Tools before sending anything else.' : 'The UI helper did not answer in time'));
+        reject(new Error(mutations.has(op) ? 'The native helper did not answer in time; the action may have been performed. Inspect Pro Tools before sending anything else.' : 'The native helper did not answer in time'));
       }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       child.stdin.write(JSON.stringify({ id, op, ...fields }) + '\n', error => {
         if (!error) return;
-        clearTimeout(timer); this.pending.delete(id); reject(new Error('The UI helper is not accepting requests'));
+        clearTimeout(timer); this.pending.delete(id); reject(new Error('The native helper is not accepting requests'));
       });
     });
   }
 
-  close(): void { const child = this.child; this.child = null; child?.kill(); }
+  close(): void {
+    const child = this.child;
+    if (!child) return;
+    this.failed(child);
+    child.kill();
+  }
 }

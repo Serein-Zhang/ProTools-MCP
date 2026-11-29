@@ -1,4 +1,7 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { ProToolsService, type CatalogAccess } from '../src/service.js';
 import { PtslCommandError, type PtslGateway, type PtslResult } from '../src/ptsl.js';
@@ -505,22 +508,29 @@ test('empty final clip page ignores obsolete page count; repeated IDs fail visib
     if (command === 'GetClipList') (result.body.pagination_response as Row).total = 500;
     return result;
   };
-  assert.equal((await new ProToolsService(f).execute('get_clip_list')).source_total, 500);
+  assert.equal((await new ProToolsService(f).execute('get_clip_list', { query: 'absent' })).source_total, 500);
   f.request = async (command, body) => {
     const result = await base(command, body);
     if (command === 'GetClipList') { result.body.clip_list = f.clips; (result.body.pagination_response as Row).total = 500; }
     return result;
   };
-  await assert.rejects(new ProToolsService(f).execute('get_clip_list'), /repeated item IDs/);
+  await assert.rejects(new ProToolsService(f).execute('get_clip_list', { query: 'absent' }), /repeated item IDs/);
 });
 
-test('clip safety cap reports incomplete and unknown filtered total honestly', async () => {
-  const f = new Fixture(); f.pageSizeTotal = true;
+test('unfiltered and filtered callers can page past 10,000 clips with page-size-only host totals', async () => {
+  const f = new Fixture();
+  f.pageSizeTotal = true;
   f.clips = Array.from({ length: 10001 }, (_, i) => ({ clip_id: String(i), clip_full_name: 'A' }));
-  const result = await new ProToolsService(f).execute('get_clip_list', { query: 'A', limit: 1 });
-  assert.equal(result.complete, false); assert.equal(result.total, null); assert.equal(result.source_total, null);
-  assert.equal(result.loaded_count, 10000); assert.equal(result.has_more, true);
-  assert.equal((result.warnings as Row[])[0]!.code, 'READ_LIMIT');
+  const service = new ProToolsService(f);
+  const first = await service.execute('get_clip_list', { limit: 1 });
+  assert.deepEqual([first.loaded_count, first.has_more, first.next_offset, first.total], [2, true, 1, null]);
+  assert.deepEqual(f.calls.filter(call => call.command === 'GetClipList').map(call => call.body.pagination_request), [{ offset: 0, limit: 2 }]);
+  for (const query of [undefined, 'A']) {
+    const page = await service.execute('get_clip_list', { query, offset: 9999, limit: 1 });
+    assert.deepEqual([page.next_offset, page.has_more, (page.clips as Row[])[0]?.clip_id], [10000, true, '9999']);
+    const last = await service.execute('get_clip_list', { query, offset: page.next_offset, limit: 1 });
+    assert.deepEqual([last.next_offset, last.has_more, last.total, (last.clips as Row[])[0]?.clip_id], [null, false, 10001, '10000']);
+  }
 });
 
 test('native conversion preserves huge sample strings and validates returned unit', async () => {
@@ -748,6 +758,10 @@ test('session info returns the working context in one call and can be reduced to
     timeline_selection: { in_sample: '48000', out_sample: '96000', in_timecode: '01:00:01:00', out_timecode: '01:00:02:00', play_start_sample: '0' },
     selected_tracks: [{ id: '2', name: 'Foley' }], selected_track_count: 1, track_count: 2, marker_count: 2 });
   assert.deepEqual([(info.session as Row).path, info.timecode_rate], [sessionPath, 'STCRate_Fps24']);
+  for (const command of ['GetSessionTimeCodeRate', 'GetSessionSampleRate', 'GetSessionStartTime']) {
+    assert.equal(f.calls.filter(call => call.command === command).length, 1);
+  }
+  assert.equal(f.calls.filter(call => call.command === 'GetSessionName').length, 2, 'initial identity and final guard');
   const before = f.calls.length;
   const bare = await s.execute('get_session_info', { context: false });
   assert.equal(Object.hasOwn(bare, 'context'), false);
@@ -973,39 +987,50 @@ test('generic OpenSession over an open session is refused because Pro Tools woul
   assert.equal(f.genericCalls.length, 0);
 });
 
-test('open that outlasts the PTSL deadline is confirmed by polling the session path', async () => {
+async function readableTarget(t: TestContext): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'pt-load-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const target = join(dir, 'Main.ptx');
+  await writeFile(target, 'fixture');
+  return target;
+}
+
+test('open that outlasts the PTSL deadline is confirmed by polling the session path', async t => {
+  const target = await readableTarget(t);
   const f = new Fixture(); f.name = ''; f.path = ''; const host = fakeHost(); const base = f.request.bind(f);
   let loading = 0;
   f.request = async (command, body) => {
-    if (command === 'GetSessionName' && loading > 0) { if (--loading === 0) { f.name = 'Main'; f.path = '/Sessions/Main.ptx'; } throw deadline('RegisterConnection'); }
+    if (command === 'GetSessionName' && loading > 0) { if (--loading === 0) { f.name = 'Main'; f.path = target; } throw deadline('RegisterConnection'); }
     return base(command, body);
   };
   f.genericHook = command => { if (command.name === 'OpenSession') { loading = 3; host.t += 15_000; throw deadline('OpenSession'); } };
   const s = new ProToolsService(f, { permissions: ['session'], catalog: passthroughCatalog(), host });
-  const result = await s.execute('session_command', { expected_session_path: null, action: 'open', params: { session_path: '/Sessions/Main.ptx' } });
+  const result = await s.execute('session_command', { expected_session_path: null, action: 'open', params: { session_path: target } });
   assert.equal(result.verified, true); assert.equal(result.response, null); assert.equal(result.previous_session, null);
-  assert.deepEqual(result.session_after, { name: 'Main', path: '/Sessions/Main.ptx' });
+  assert.deepEqual(result.session_after, { name: 'Main', path: target });
   assert.equal(result.waited_seconds, 24);
   assert.match(String(result.verification_note), /confirmed by polling/);
 });
 
-test('open blocked by the PACE activation window stops early, blocks changes, and get_session_info settles it', async () => {
+test('open blocked by the PACE activation window stops early, blocks changes, and get_session_info settles it', async t => {
+  const target = await readableTarget(t);
   const f = new Fixture(); f.name = ''; f.path = ''; const host = fakeHost(['/usr/sbin/cfprefsd']); const base = f.request.bind(f);
   let loading = false;
   f.request = async (command, body) => { if (command === 'GetSessionName' && loading) throw deadline('RegisterConnection'); return base(command, body); };
   f.genericHook = command => { if (command.name === 'OpenSession') { loading = true; host.processes_ = ['/Library/Frameworks/PACEEdenExperience.framework/Versions/A/Resources/Software Activation.app/Contents/MacOS/Software Activation']; throw deadline('OpenSession'); } };
   const s = new ProToolsService(f, { permissions: ['session', 'markers'], catalog: passthroughCatalog(), host });
-  await assert.rejects(s.execute('session_command', { expected_session_path: null, action: 'open', params: { session_path: '/Sessions/Main.ptx' } }),
+  await assert.rejects(s.execute('session_command', { expected_session_path: null, action: 'open', params: { session_path: target } }),
     /Main\.ptx is not open after 0 s\. The PACE\/iLok "Software Activation" window is open.*Do not send open again.*get_session_info/);
-  await assert.rejects(s.execute('get_session_info'), /deadline exceeded\. Pro Tools is probably still opening \/Sessions\/Main\.ptx/);
-  loading = false; f.name = 'Main'; f.path = '/Sessions/Main.ptx';
-  await assert.rejects(s.execute('create_marker', { expected_session_path: '/Sessions/Main.ptx', name: 'A', start_time: '01:00:00:00' }), /may still be opening \/Sessions\/Main\.ptx/);
+  await assert.rejects(s.execute('get_session_info'), /deadline exceeded\. Pro Tools is probably still opening .*Main\.ptx/);
+  loading = false; f.name = 'Main'; f.path = target;
+  await assert.rejects(s.execute('create_marker', { expected_session_path: target, name: 'A', start_time: '01:00:00:00' }), /may still be opening .*Main\.ptx/);
   const info = await s.execute('get_session_info', { context: false });
-  assert.deepEqual(info.pending_open, { path: '/Sessions/Main.ptx', status: 'opened' });
+  assert.deepEqual(info.pending_open, { path: target, status: 'opened' });
   assert.equal((await s.execute('get_session_info', { context: false })).pending_open, undefined);
 });
 
-test('open that runs out of time reports the Pro Tools dialog; a closed dialog with no session releases the block', async () => {
+test('open that runs out of time reports the Pro Tools dialog; a closed dialog with no session releases the block', async t => {
+  const target = await readableTarget(t);
   const f = new Fixture(); f.name = ''; f.path = ''; const host = fakeHost(); const base = f.request.bind(f);
   let loading = false;
   f.request = async (command, body) => { if (command === 'GetSessionName' && loading) throw deadline('RegisterConnection'); return base(command, body); };
@@ -1013,7 +1038,7 @@ test('open that runs out of time reports the Pro Tools dialog; a closed dialog w
   let dialog: { modal: boolean | null; titles: string[] | null } = { modal: true, titles: ['Missing Files'] };
   const ui = { dialogs: async () => ({ ...dialog, running: true }) } as unknown as UiTools;
   const s = new ProToolsService(f, { permissions: ['session'], catalog: passthroughCatalog(), host, ui });
-  await assert.rejects(s.execute('session_command', { expected_session_path: null, action: 'open', params: { session_path: '/Sessions/Main.ptx' }, wait_seconds: 30 }),
+  await assert.rejects(s.execute('session_command', { expected_session_path: null, action: 'open', params: { session_path: target }, wait_seconds: 30 }),
     /not open after 30 s\. Pro Tools shows a dialog \(Missing Files\); loading waits until it is answered/);
   loading = false;
   const blocked = await s.execute('get_session_info');
@@ -1103,4 +1128,50 @@ test('session-data import lists every missing field at once and sends nothing', 
     await run(complete(preset));
     assert.equal(f.genericCalls.length, 1);
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('marker labels preserve a subframe session start and writes accept SDK timing aliases', async () => {
+  const f = new Fixture();
+  f.rate = 'STCR_Fps24';
+  f.pull = 'SRP_None';
+  const base = f.request.bind(f);
+  f.request = async (command, body) => {
+    const result = await base(command, body);
+    if (command === 'GetSessionStartTime') result.body.session_start_time = '01:00:00:00.50';
+    if (command === 'GetSessionSampleRate') result.body.sample_rate = 'SR_48000';
+    return result;
+  };
+  const s = new ProToolsService(f, { permissions: ['markers'] });
+  await s.execute('create_marker', { expected_session_path: sessionPath, name: 'Start', number: 1, start_time: '01:00:00:00.50' });
+  const markers = await s.execute('get_markers', { fields: ['start_time', 'start_timecode'] });
+  assert.deepEqual(markers.markers, [{ start_time: '0', start_timecode: '01:00:00:00.50' }]);
+});
+
+test('cancelling a write during preflight suppresses the first mutation; after dispatch readback still completes', async () => {
+  const f = new Fixture();
+  const service = new ProToolsService(f, { permissions: ['transport'] });
+  for (const stopAt of ['GetTransportArmed', 'TogglePlayState']) {
+    const controller = new AbortController();
+    f.hook = command => { if (command === stopAt) controller.abort(); };
+    const request = service.execute('play', { expected_session_path: sessionPath }, controller.signal);
+    if (stopAt === 'TogglePlayState') assert.equal((await request).changed, true);
+    else {
+      await assert.rejects(request, { name: 'AbortError' });
+      assert.equal(f.calls.some(call => call.command === 'TogglePlayState'), false);
+    }
+  }
+});
+
+test('a full snapshot at the safety limit distinguishes exactly 10,000 rows from overflow', async () => {
+  const f = new Fixture();
+  f.pageSizeTotal = true;
+  f.markers = Array.from({ length: 10000 }, (_, number) => ({ number }));
+  const service = new ProToolsService(f);
+  const exact = await service.execute('get_session_info');
+  assert.equal((exact.context as Row).marker_count, 10000);
+  assert.ok(!(exact.warnings as Row[]).some(warning => warning.code === 'READ_LIMIT'));
+  f.markers.push({ number: 10000 });
+  const overflow = await service.execute('get_session_info');
+  assert.equal((overflow.context as Row).marker_count, 10001);
+  assert.ok((overflow.warnings as Row[]).some(warning => warning.code === 'READ_LIMIT'));
 });

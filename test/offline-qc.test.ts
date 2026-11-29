@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findTool, parseAstats, parseEbur128, parseSilence, qcAudioFiles, samplesToTimecode } from '../src/offline/qc.js';
@@ -19,6 +19,28 @@ function make(name: string, source: string, ...options: string[]): string {
 }
 const tone = (amplitude: number, seconds: number): string => `aevalsrc=${amplitude}*sin(2*PI*1000*t):s=48000:d=${seconds}`;
 const finding = (file: Row, code: string): Row | undefined => (file.findings as Row[]).find(f => f.code === code);
+const noFfprobe = { PT_MCP_FFPROBE: join(dir, 'no-ffprobe') };
+
+function waveChunk(id: string, body: Buffer, declaredSize = body.length): Buffer {
+  const header = Buffer.alloc(8);
+  header.write(id, 0, 4, 'latin1'); header.writeUInt32LE(declaredSize, 4);
+  return Buffer.concat([header, body, Buffer.alloc(body.length % 2)]);
+}
+function waveFormat({ tag = 1, channels = 1, blockAlign = 2, bits = 16, length = 16 } = {}): Buffer {
+  const fmt = Buffer.alloc(length);
+  fmt.writeUInt16LE(tag, 0); fmt.writeUInt16LE(channels, 2);
+  fmt.writeUInt32LE(48000, 4); fmt.writeUInt32LE(48000 * blockAlign, 8);
+  fmt.writeUInt16LE(blockAlign, 12); fmt.writeUInt16LE(bits, 14);
+  return waveChunk('fmt ', fmt);
+}
+function writeWave(name: string, chunks: Buffer[], riffSize?: number): string {
+  const head = Buffer.alloc(12);
+  head.write('RIFF', 0); head.write('WAVE', 8);
+  head.writeUInt32LE(riffSize ?? chunks.reduce((size, chunk) => size + chunk.length, 4), 4);
+  const path = join(dir, name);
+  writeFileSync(path, Buffer.concat([head, ...chunks]));
+  return path;
+}
 
 test('parsers read ffmpeg summaries and tolerate -inf and unterminated silence', () => {
   const log = '[Parsed_astats_0 @ 0x1] Channel: 1\n[Parsed_astats_0 @ 0x1] DC offset: -0.012000\n[Parsed_astats_0 @ 0x1] Peak level dB: -1.5\n' +
@@ -42,6 +64,120 @@ test('argument and specification errors are reported before any file is read', a
   await assert.rejects(qcAudioFiles({ paths: [dir], overwrite: true }), /Unknown argument/);
   await assert.rejects(qcAudioFiles({ paths: [dir] }, undefined, { PT_MCP_FFMPEG: join(dir, 'no-ffmpeg') }), /ffmpeg was not found/);
   await assert.rejects(qcAudioFiles({ paths: [join(dir, 'empty-nothing')], analysis: 'metadata' }), /ENOENT/);
+});
+
+test('WAVE structure rejects truncated RIFF, chunk payloads, metadata and PCM sample frames', async () => {
+  const fmt = waveFormat(), data = waveChunk('data', Buffer.alloc(4));
+  await assert.rejects(readWavInfo(writeWave('truncated-riff.wav', [fmt, data], 100)), /RIFF size extends/);
+  await assert.rejects(readWavInfo(writeWave('truncated-data.wav', [fmt, waveChunk('data', Buffer.alloc(4), 400)])), /Truncated WAVE data chunk/);
+  await assert.rejects(readWavInfo(writeWave('truncated-fmt.wav', [waveChunk('fmt ', fmt.subarray(8), 0xFFFF_FFFE), data])), /Truncated WAVE fmt chunk/);
+  await assert.rejects(readWavInfo(writeWave('truncated-unknown.wav', [fmt, data, waveChunk('JUNK', Buffer.alloc(2), 100)])), /Truncated WAVE JUNK chunk/);
+  await assert.rejects(readWavInfo(writeWave('partial-pcm.wav', [fmt, waveChunk('data', Buffer.alloc(3))])), /partial PCM/);
+  const report = await qcAudioFiles({ paths: [join(dir, 'truncated-data.wav')], analysis: 'metadata' }, undefined, noFfprobe);
+  const [bad] = report.files as Row[];
+  assert.equal(bad!.verdict, 'fail');
+  assert.ok(finding(bad!, 'WAV_STRUCTURE_ERROR'));
+});
+
+test('WAVE reads only the format prefix and gets compressed lengths from decoded frame counts', async t => {
+  const largeFmt = writeWave('large-fmt.wav', [waveFormat({ length: 64 * 1024 }), waveChunk('data', Buffer.alloc(4))]);
+  const alloc = Buffer.alloc;
+  t.mock.method(Buffer, 'alloc', (length: number) => {
+    assert.ok(length <= 40, `allocated ${length} bytes while reading the fmt prefix`);
+    return alloc(length);
+  });
+  assert.equal((await readWavInfo(largeFmt)).sample_frames, '2');
+  t.mock.restoreAll();
+
+  const fmt = waveFormat({ tag: 17, channels: 2, blockAlign: 256, bits: 4, length: 20 });
+  const data = waveChunk('data', Buffer.alloc(512));
+  const fact = Buffer.alloc(4);
+  fact.writeUInt32LE(48000);
+  const compressed = await readWavInfo(writeWave('adpcm-fact.wav', [fmt, waveChunk('fact', fact), data]));
+  assert.deepEqual([compressed.format, compressed.channels, compressed.sample_frames, compressed.duration_seconds], ['other', 2, '48000', 1]);
+  const unknown = writeWave('adpcm-no-fact.wav', [fmt, data]);
+  assert.deepEqual([...(await readWavInfo(unknown)).chunks], ['fmt ', 'data']);
+  assert.equal((await readWavInfo(unknown)).sample_frames, null);
+  const result = await qcAudioFiles({ paths: [unknown], analysis: 'metadata', spec: { expect_same_length: true } }, undefined, noFfprobe);
+  const [file] = result.files as Row[];
+  assert.deepEqual([(file!.format as Row).duration_seconds, file!.verdict, finding(file!, 'DURATION_UNAVAILABLE')?.severity], [null, 'warn', 'warn']);
+  assert.equal(finding(file!, 'LENGTH_MISMATCH'), undefined);
+});
+
+test('RF64 uses ds64 sizes and a 64-bit decoded sample count, including overflow-sized auxiliary chunks', async () => {
+  const head = Buffer.alloc(12);
+  head.write('RF64', 0); head.writeUInt32LE(0xFFFF_FFFF, 4); head.write('WAVE', 8);
+  const ds64 = Buffer.alloc(40);
+  const data = waveChunk('data', Buffer.alloc(6), 0xFFFF_FFFF);
+  const aux = waveChunk('JUNK', Buffer.alloc(2), 0xFFFF_FFFF);
+  const fmt = waveFormat({ tag: 17, blockAlign: 3, bits: 4, length: 20 });
+  ds64.writeBigUInt64LE(BigInt(12 + 8 + ds64.length + fmt.length + aux.length + data.length - 8));
+  ds64.writeBigUInt64LE(6n, 8); ds64.writeBigUInt64LE(0x1_0000_0001n, 16);
+  ds64.writeUInt32LE(1, 24); ds64.write('JUNK', 28); ds64.writeBigUInt64LE(2n, 32);
+  const path = join(dir, 'compressed-rf64.wav');
+  const whole = Buffer.concat([head, waveChunk('ds64', ds64), fmt, aux, data]);
+  writeFileSync(path, whole);
+  const info = await readWavInfo(path);
+  assert.deepEqual([info.container, info.data_bytes, info.sample_frames, info.chunks], ['RF64', '6', '4294967297', ['ds64', 'fmt ', 'JUNK', 'data']]);
+  writeFileSync(path, whole.subarray(0, -1));
+  await assert.rejects(readWavInfo(path), /RIFF size extends/);
+});
+
+test('QC does not pass missing metadata, unmet analysis requirements or absent ffmpeg measurements', async () => {
+  const wav = writeWave('metadata-mode.wav', [waveFormat({ bits: 24, blockAlign: 3 }), waveChunk('data', Buffer.alloc(6))]);
+  const unavailable = join(dir, 'unprobed.flac');
+  writeFileSync(unavailable, 'placeholder');
+  const meta = await qcAudioFiles({ paths: [unavailable, wav], analysis: 'metadata', spec: { preset: 'netflix' } }, undefined, noFfprobe);
+  const [unprobed, measured] = meta.files as Row[];
+  assert.deepEqual([unprobed!.verdict, measured!.verdict], ['warn', 'warn']);
+  assert.ok(finding(unprobed!, 'METADATA_UNAVAILABLE'));
+  assert.ok(finding(unprobed!, 'SAMPLE_RATE_UNAVAILABLE'));
+  assert.ok(finding(measured!, 'LOUDNESS_UNMEASURABLE'));
+  assert.ok(finding(measured!, 'TRUE_PEAK_UNAVAILABLE'));
+  assert.equal(finding(measured!, 'BIT_DEPTH_UNAVAILABLE'), undefined);
+
+  const execEnv = { ...noFfprobe, PT_MCP_FFMPEG: process.execPath };
+  const empty = await qcAudioFiles({ paths: [wav], spec: { true_peak_max_dbtp: -2 } }, async () => ({ stdout: '', stderr: '' }), execEnv);
+  const [noMetrics] = empty.files as Row[];
+  assert.equal(noMetrics!.verdict, 'warn');
+  assert.ok(finding(noMetrics!, 'TRUE_PEAK_UNAVAILABLE'));
+  assert.ok(finding(noMetrics!, 'SAMPLE_PEAK_UNAVAILABLE'));
+  assert.equal(finding(noMetrics!, 'SILENT_FILE'), undefined);
+  const log = '[Parsed_astats_0 @ 0x1] DC offset: 0\n[Parsed_astats_0 @ 0x1] Overall\n' +
+    '[Parsed_astats_0 @ 0x1] Peak level dB: -20\n[Parsed_astats_0 @ 0x1] RMS level dB: -24\n[Parsed_astats_0 @ 0x1] Peak count: 2\n' +
+    '[Parsed_ebur128_2 @ 0x3] Summary:\n I: -27.0 LUFS\n LRA: 0.0 LU\n Peak: -20.0 dBFS\n';
+  const netflix = await qcAudioFiles({ paths: [wav], spec: { preset: 'netflix' } }, async () => ({ stdout: '', stderr: log }), execEnv);
+  assert.equal(finding((netflix.files as Row[])[0]!, 'DIALOGUE_LOUDNESS_UNAVAILABLE')?.severity, 'warn');
+});
+
+test('QC recursive discovery skips symbolic-link cycles and leaves no new half reports after a collision', async () => {
+  const root = join(dir, 'recursive');
+  mkdirSync(root); mkdirSync(join(root, 'child'));
+  const wav = writeWave('recursive-tone.wav', [waveFormat(), waveChunk('data', Buffer.alloc(4))]);
+  symlinkSync(wav, join(root, 'child', 'tone.wav'));
+  symlinkSync(root, join(root, 'child', 'parent'), 'dir');
+  symlinkSync('self', join(root, 'self'));
+  const result = await qcAudioFiles({ paths: [root], analysis: 'metadata', recursive: true }, undefined, noFfprobe);
+  assert.deepEqual((result.files as Row[]).map(file => file.name), ['tone.wav']);
+
+  const reportPath = join(root, 'collision.md'), jsonPath = join(root, 'collision.json');
+  const args = { paths: [wav], analysis: 'metadata', report_path: reportPath };
+  writeFileSync(jsonPath, 'existing JSON');
+  await assert.rejects(qcAudioFiles(args, undefined, noFfprobe), /EEXIST/);
+  assert.equal(existsSync(reportPath), false);
+  assert.equal(readFileSync(jsonPath, 'utf8'), 'existing JSON');
+  rmSync(jsonPath);
+  writeFileSync(reportPath, 'existing Markdown');
+  await assert.rejects(qcAudioFiles(args, undefined, noFfprobe), /EEXIST/);
+  assert.equal(existsSync(jsonPath), false);
+  assert.equal(readFileSync(reportPath, 'utf8'), 'existing Markdown');
+  assert.deepEqual(readdirSync(root).sort(), ['child', 'collision.md', 'self']);
+  rmSync(reportPath);
+  const concurrent = await Promise.allSettled([qcAudioFiles(args, undefined, noFfprobe), qcAudioFiles(args, undefined, noFfprobe)]);
+  assert.equal(concurrent.filter(write => write.status === 'fulfilled').length, 1);
+  assert.equal(concurrent.filter(write => write.status === 'rejected' && /EEXIST/.test(String(write.reason))).length, 1);
+  assert.equal(JSON.parse(readFileSync(jsonPath, 'utf8')).summary.files, 1);
+  assert.match(readFileSync(reportPath, 'utf8'), /\| recursive-tone\.wav \| pass \|/);
 });
 
 test('a WAVE header is read without touching audio data and rejects non-WAVE input', live, async () => {
@@ -69,6 +205,18 @@ test('known tones measure at their designed loudness and peak, and the specifica
   assert.equal(finding(b!, 'TRUE_PEAK_OVER')?.severity, 'fail');
   assert.deepEqual(result.summary, { files: 2, pass: 1, warn: 0, fail: 1, truncated: false });
   assert.equal(result.source_files_modified, false);
+});
+
+test('ffmpeg defaults do not count as measured integrated loudness or LRA for short clips', live, async () => {
+  const path = make('too-short.wav', tone(0.1, 0.01), '-c:a', 'pcm_s16le');
+  const report = await qcAudioFiles({ paths: [path], spec: { integrated_lufs_target: -70, integrated_lufs_tolerance: 0 } });
+  const [file] = report.files as Row[];
+  const { integrated_lufs, true_peak_dbtp, loudness_range_lu } = file!.loudness as Row;
+  assert.equal(integrated_lufs, null);
+  assert.equal(loudness_range_lu, null);
+  assert.ok(Math.abs((true_peak_dbtp as number) + 20) <= 0.2);
+  assert.equal(file!.verdict, 'warn');
+  assert.ok(finding(file!, 'LOUDNESS_UNMEASURABLE'));
 });
 
 test('format, clipping, silence, timestamp and length problems each produce their own finding', live, async () => {

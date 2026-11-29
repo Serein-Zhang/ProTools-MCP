@@ -26,6 +26,7 @@ export const TRACK_HEIGHTS = ['THeight_Micro', 'THeight_Mini', 'THeight_Small', 
   'THeight_Jumbo', 'THeight_Extreme', 'THeight_FitToWindow'] as const;
 
 const obj = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
+const tracksById = (tracks: Row[]): Map<unknown, Row> => new Map(tracks.map(track => [track.id, track]));
 function text(value: unknown, name: string, max = 256): string {
   if (typeof value !== 'string' || !value.trim() || value.includes('\0') || value.length > max) throw new Error(`Invalid ${name}`);
   return value;
@@ -113,10 +114,10 @@ export class TrackTools {
     await this.context.requireStopped();
   }
 
-  private assertSurvivors(before: Row[], after: Row[], deleted = new Set<string>()): void {
+  private assertSurvivors(before: Row[], after: ReadonlyMap<unknown, Row>, deleted?: ReadonlySet<string>): void {
     for (const old of before) {
-      if (deleted.has(String(old.id))) continue;
-      const actual = after.find(t => t.id === old.id);
+      if (deleted?.has(String(old.id))) continue;
+      const actual = after.get(old.id);
       if (!actual || actual.name !== old.name) throw new Error(`Collateral track identity change detected for ID ${String(old.id)}; inspect Pro Tools`);
     }
   }
@@ -134,7 +135,7 @@ export class TrackTools {
       track_type: type, track_format: format, track_timebase: timebase, insertion_point_position: 'TIPoint_Last' });
     await this.context.assertIdentity();
     const after = await this.snapshot();
-    this.assertSurvivors(before, after);
+    this.assertSurvivors(before, tracksById(after));
     const previousIds = new Set(before.map(t => t.id));
     const created = after.filter(t => !previousIds.has(t.id));
     let mismatch = created.length !== count || after.length !== before.length + count;
@@ -163,15 +164,20 @@ export class TrackTools {
     for (const key of ['keep_alternate_playlists', 'coalesce_automation']) if (typeof args[key] !== 'boolean') throw new Error(`${key} must be an explicit boolean`);
     await this.context.requireStopped();
     const before = await this.snapshot();
-    ids.forEach((id, i) => { if (this.target(before, id).name !== names[i]) throw new Error(`Expected track name does not match ID ${id}; no deletion sent`); });
+    const beforeById = tracksById(before);
+    ids.forEach((id, i) => {
+      const track = beforeById.get(id);
+      if (!track) throw new Error(`Track ID ${id} does not exist`);
+      if (track.name !== names[i]) throw new Error(`Expected track name does not match ID ${id}; no deletion sent`);
+    });
     await this.preflight(before);
     const response = await this.context.request('DeleteTracks', { track_ids: ids,
       delete_track_behavior_options: { keep_folder_members: true, keep_alternate_playlists: args.keep_alternate_playlists, coalesce_automation: args.coalesce_automation } });
     await this.context.assertIdentity();
     const after = await this.snapshot();
-    const removed = new Set(ids);
-    this.assertSurvivors(before, after, removed);
-    const remaining = ids.filter(id => after.some(t => t.id === id));
+    const byId = tracksById(after);
+    this.assertSurvivors(before, byId, new Set(ids));
+    const remaining = ids.filter(id => byId.has(id));
     if (remaining.length || after.length !== before.length - ids.length || response.success_count !== ids.length) {
       throw new Error(`Track deletion was partial or unverified; remaining requested IDs: ${JSON.stringify(remaining)}. No automatic retry was attempted.`);
     }
@@ -202,13 +208,14 @@ export class TrackTools {
     const command = field === 'height' ? 'SetTrackHeight' : field === 'timebase' ? 'SetTrackTimebase' : 'SetTrackColor';
     const response = await this.context.request(command, { track_ids: [id], [field === 'color_index' ? 'color_index' : field]: value });
     await this.context.assertIdentity();
-    const after = await this.snapshot(); this.assertSurvivors(before, after);
+    const after = await this.snapshot(), byId = tracksById(after);
+    this.assertSurvivors(before, byId);
     const actual = this.target(after, id);
     if (after.length !== before.length || !matches(actual) || response.success_count !== 1) throw new Error('Track property readback did not match; inspect Pro Tools before retrying');
     const otherBefore = { ...target }; const otherAfter = { ...actual };
     delete otherBefore[key]; delete otherAfter[key];
     if (!isDeepStrictEqual(otherBefore, otherAfter)) throw new Error(`Collateral changes detected in other properties of track ID ${id}; no automatic rollback was attempted`);
-    const collateral = before.filter(t => t.id !== id && !isDeepStrictEqual(t, after.find(a => a.id === t.id))).map(t => t.id);
+    const collateral = before.filter(t => t.id !== id && !isDeepStrictEqual(t, byId.get(t.id))).map(t => t.id);
     if (collateral.length) throw new Error(`Collateral changes detected on other track IDs ${JSON.stringify(collateral)}; no automatic rollback was attempted`);
     return { changed: true, track: actual, property: field, value, response, verified: true,
       verification_scope: 'Target property and other track snapshots; content affected by a timebase change is not independently inspected.' };
@@ -234,7 +241,13 @@ export class TrackTools {
     for (const track of tracks) {
       const type = canonical(track.type, 'type') ?? track.type;
       if (NO_MAIN_OUTPUT_TYPES.has(String(type))) continue;
-      try { for (const id of (await this.readOutputs(String(track.id))).ids) users.set(id, [...users.get(id) ?? [], track]); }
+      try {
+        for (const id of (await this.readOutputs(String(track.id))).ids) {
+          const list = users.get(id);
+          if (list) list.push(track);
+          else users.set(id, [track]);
+        }
+      }
       catch (error) { skipped.push({ track_id: track.id, track_name: track.name, reason: 'read_failed', message: String(error instanceof Error ? error.message : error).slice(0, 200) }); }
     }
     return { users, skipped };
@@ -242,10 +255,10 @@ export class TrackTools {
 
   /** PTSL cannot read a routing folder's input bus. When every track that outputs to a signal path sits
    * directly in the same routing folder, that path is most likely the folder's input bus. */
-  private folderInput(users: Row[], tracks: Row[]): Row | null {
-    const parents = new Set(users.map(t => String(t.parent_folder_id ?? '')));
-    if (parents.size !== 1) return null;
-    const folder = tracks.find(t => t.id === [...parents][0]);
+  private folderInput(users: Row[], tracks: ReadonlyMap<unknown, Row>): Row | null {
+    const parent = String(users[0]?.parent_folder_id ?? '');
+    if (!parent || users.some(t => String(t.parent_folder_id ?? '') !== parent)) return null;
+    const folder = tracks.get(parent);
     return folder && canonical(folder.type, 'type') === 'TType_RoutingFolder' ? { track_id: folder.id, track_name: folder.name } : null;
   }
 
@@ -263,8 +276,9 @@ export class TrackTools {
     await this.context.assertIdentity();
     const after = await this.snapshot();
     if (!isDeepStrictEqual(after.map(t => [t.id, t.name, t.parent_folder_id]), before.map(t => [t.id, t.name, t.parent_folder_id]))) throw new Error('Tracks changed while reading signal paths; retry the read');
+    const byId = tracksById(before);
     const inUse = [...users].map(([signalpath_id, list]) => ({ signalpath_id, track_count: list.length,
-      tracks: list.slice(0, 10).map(t => ({ track_id: t.id, track_name: t.name })), likely_folder_input: this.folderInput(list, before) }));
+      tracks: list.slice(0, 10).map(t => ({ track_id: t.id, track_name: t.name })), likely_folder_input: this.folderInput(list, byId) }));
     return { names, ...(Object.keys(nameErrors).length ? { name_errors: nameErrors } : {}), in_use: inUse, ...(skipped.length ? { skipped } : {}), verified: true,
       note: 'PTSL exposes signal-path names (names, from the export source list) and IDs (track outputs) separately and gives no mapping between them. likely_folder_input is an inference: every track using that ID sits directly in that routing folder. Unused buses have no ID here.' };
   }
@@ -272,17 +286,19 @@ export class TrackTools {
   /** Reports where new tracks send their output. Pro Tools picks it, and it can be another folder's bus. */
   private async defaultRouting(created: Row[], existing: Row[]): Promise<Row> {
     try {
-      const outputs: Row[] = [];
+      const outputs: Array<{ track_id: unknown; track_name: unknown; signalpath_ids: string[] }> = [];
       for (const track of created) {
         if (NO_MAIN_OUTPUT_TYPES.has(String(canonical(track.type, 'type')))) continue;
         outputs.push({ track_id: track.id, track_name: track.name, signalpath_ids: (await this.readOutputs(String(track.id))).ids });
       }
       const warnings: string[] = [];
-      if (outputs.some(o => (o.signalpath_ids as string[]).length)) {
+      if (outputs.some(o => o.signalpath_ids.length) && existing.some(t => canonical(t.type, 'type') === 'TType_RoutingFolder')) {
         const { users } = await this.outputUsage(existing);
-        for (const output of outputs) for (const id of output.signalpath_ids as string[]) {
-          const folder = users.has(id) ? this.folderInput(users.get(id)!, existing) : null;
-          const createdTrack = created.find(t => t.id === output.track_id)!;
+        const existingById = tracksById(existing), createdById = tracksById(created);
+        const inferredFolders = new Map([...users].map(([id, list]) => [id, this.folderInput(list, existingById)]));
+        for (const output of outputs) for (const id of output.signalpath_ids) {
+          const folder = inferredFolders.get(id);
+          const createdTrack = createdById.get(output.track_id)!;
           if (folder && folder.track_id !== createdTrack.parent_folder_id) warnings.push(`"${String(output.track_name)}" outputs to ${id}, which the members of routing folder "${String(folder.track_name)}" also use (likely that folder's input bus)${canonical(createdTrack.type, 'type') === 'TType_RoutingFolder' ? '; a routing folder feeding another folder\'s bus can form a feedback loop' : ''}. Set its output with set_track_outputs.`);
         }
       }
@@ -299,10 +315,10 @@ export class TrackTools {
   private async batchOutputs(args: Row): Promise<Row> {
     if (args.track_id !== undefined) throw new Error('Give either track_id or track_ids, not both');
     const ids = strings(args.track_ids, 'track_ids', 1, 256);
-    const before = await this.snapshot();
+    const before = await this.snapshot(), byId = tracksById(before), requestedIds = new Set(ids);
     const tracks: Row[] = []; const skipped: Row[] = [];
     for (const id of ids) {
-      const track = before.find(t => t.id === id);
+      const track = byId.get(id);
       if (!track) { skipped.push({ track_id: id, reason: 'not_found' }); continue; }
       const type = canonical(track.type, 'type') ?? track.type;
       if (NO_MAIN_OUTPUT_TYPES.has(String(type))) { skipped.push({ track_id: id, track_name: track.name, type, reason: 'no_output_section' }); continue; }
@@ -311,7 +327,7 @@ export class TrackTools {
     }
     await this.context.assertIdentity();
     const after = await this.snapshot();
-    const identity = (rows: Row[]) => rows.filter(t => ids.includes(String(t.id))).map(t => [t.id, t.name, t.type]);
+    const identity = (rows: Row[]) => rows.filter(t => requestedIds.has(String(t.id))).map(t => [t.id, t.name, t.type]);
     if (!isDeepStrictEqual(identity(after), identity(before))) throw new Error('Tracks changed while reading output assignments; retry the read');
     return { tracks, skipped, verified: true,
       verification_scope: 'One host read per track; track IDs, names and types unchanged across the read. Signal-path IDs do not verify physical routing or sound.' };
@@ -321,7 +337,7 @@ export class TrackTools {
     await this.context.requireStopped();
     await this.context.request('SetTrackInactiveState', { track_ids: [id], enabled: inactive });
     await this.context.assertIdentity();
-    const after = await this.snapshot(); this.assertSurvivors(before, after);
+    const after = await this.snapshot(); this.assertSurvivors(before, tracksById(after));
     if (after.length !== before.length || inactiveState(this.target(after, id)) !== inactive) {
       throw new Error(`Track ${inactive ? 'deactivation' : 'activation'} readback did not match for ID ${id}; inspect Pro Tools`);
     }
@@ -381,7 +397,7 @@ export class TrackTools {
     await this.context.assertIdentity();
     let actual = await this.readOutputs(id), readbacks = 1;
     for (; !isDeepStrictEqual(actual.ids, desired) && readbacks < READBACK_ATTEMPTS; readbacks++) { await this.sleep(READBACK_DELAY_MS); actual = await this.readOutputs(id); }
-    const after = await this.snapshot(); this.assertSurvivors(before, after);
+    const after = await this.snapshot(); this.assertSurvivors(before, tracksById(after));
     if (after.length !== before.length || !isDeepStrictEqual(actual.ids, desired) || action === 'clear' && response.success_count !== 1) throw new Error(`Track output readback did not match after ${readbacks} reads over ${((readbacks - 1) * READBACK_DELAY_MS / 1000).toFixed(1)} s (now ${JSON.stringify(actual.ids)}); inspect Pro Tools before retrying`);
     return { changed: true, track_id: id, track_name: target.name, signalpath_ids: actual.ids,
       native_response: actual.raw, response, verified: true, readback_attempts: readbacks,

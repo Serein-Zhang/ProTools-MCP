@@ -102,6 +102,82 @@ test('reused source material is matched to the nearest earlier use and flagged, 
   assert.match((result.warnings as string[]).join(' '), /speed change/);
 });
 
+test('parallel tracks and overlapping events retain their own matched, added and removed ranges', () => {
+  const before = `001 SHARED A C 00:00:00:00 00:00:04:00 01:00:00:00 01:00:04:00
+002 SHARED A2 C 00:00:00:00 00:00:04:00 01:00:00:00 01:00:04:00
+003 OLD A C 00:00:00:00 00:00:04:00 01:00:00:00 01:00:04:00
+004 LOST A3 C 00:00:00:00 00:00:04:00 01:00:00:00 01:00:04:00`;
+  const after = `001 SHARED A C 00:00:00:00 00:00:04:00 01:00:00:00 01:00:04:00
+002 SHARED A2 C 00:00:00:00 00:00:04:00 01:00:00:00 01:00:04:00
+003 NEW A2 C 00:00:00:00 00:00:04:00 01:00:00:00 01:00:04:00
+004 LOST A4 C 00:00:00:00 00:00:04:00 01:00:00:00 01:00:04:00`;
+  const result = compareEdl(parseEdl(before, '24'), parseEdl(after, '24'));
+  assert.equal(result.track, 'all');
+  assert.deepEqual((result.regions as Row[]).map(region => [region.track, region.action, region.ambiguous]), [['A', 'keep', false], ['A2', 'keep', false]]);
+  assert.deepEqual((result.removed as Row[]).map(item => [item.track, item.old_event, item.source]), [['A', '003', 'OLD'], ['A3', '004', 'LOST']]);
+  assert.deepEqual((result.new_material as Row[]).map(item => [item.track, item.new_event, item.source]), [['A2', '003', 'NEW'], ['A4', '004', 'LOST']]);
+});
+
+test('neighboring source ranges are unambiguous and only truly competing stretches are flagged', () => {
+  const before = `001 LOOP V C 00:00:00:00 00:00:04:00 01:00:00:00 01:00:04:00
+002 LOOP V C 00:00:04:00 00:00:08:00 01:00:04:00 01:00:08:00`;
+  const after = '001 LOOP V C 00:00:00:00 00:00:08:00 01:00:00:00 01:00:08:00';
+  const compare = (old: string): Row => compareEdl(parseEdl(old, '24'), parseEdl(after, '24'));
+  const adjacent = compare(before);
+  assert.deepEqual([(adjacent.summary as Row).matched_segments, (adjacent.summary as Row).ambiguous_segments], [2, 0]);
+  assert.equal((adjacent.regions as Row[]).length, 1);
+  assert.equal((adjacent.regions as Row[])[0]!.ambiguous, false);
+
+  const overlapping = compare(before.replace('00:00:04:00 00:00:08:00 01:00:04:00', '00:00:02:00 00:00:06:00 01:00:04:00'));
+  assert.deepEqual([(overlapping.summary as Row).matched_segments, (overlapping.summary as Row).ambiguous_segments], [3, 1]);
+  assert.deepEqual((overlapping.regions as Row[]).map(region => [region.ambiguous, (region.offset as Row).frames]), [[true, 0], [false, -48]]);
+  assert.deepEqual((overlapping.removed as Row[]).map(item => [(item.old as Row).in, (item.old as Row).out]),
+    [[{ frames: 86496, timecode: '01:00:04:00' }, { frames: 86544, timecode: '01:00:06:00' }]]);
+});
+
+test('speed-change comparisons withhold the retimed event and only the opposite source overlap', () => {
+  const retimed = parseEdl('001 LOOP A C 00:00:02:00 00:00:06:00 01:00:20:00 01:00:22:00\nM2 LOOP +48.0 00:00:02:00', '24');
+  const normal = parseEdl('001 LOOP A C 00:00:00:00 00:00:08:00 01:00:00:00 01:00:08:00', '24');
+  for (const [before, after, rangesKey, side] of [[retimed, normal, 'new_material', 'new'], [normal, retimed, 'removed', 'old']] as const) {
+    const result = compareEdl(before, after);
+    assert.deepEqual([(result.summary as Row).matched_segments, (result.summary as Row).speed_change_events_skipped], [0, 1]);
+    assert.deepEqual((result[rangesKey] as Row[]).map(item => [((item[side] as Row).in as Row).timecode, ((item[side] as Row).out as Row).timecode]),
+      [['01:00:00:00', '01:00:02:00'], ['01:00:06:00', '01:00:08:00']]);
+    assert.deepEqual(result[side === 'new' ? 'removed' : 'new_material'], []);
+    assert.match((result.warnings as string[]).join(' '), /overlapping a speed-changed event/);
+  }
+});
+
+test('mixed DF and NDF cuts share zero for frame math and retain their own labels', () => {
+  const ndf = 'FCM: NON-DROP FRAME\n001 AX V C 00:59:56:12 01:00:06:12 00:59:56:12 01:00:06:12';
+  const df = 'FCM: DROP FRAME\n001 AX V C 01:00:00:00 01:00:10:00 01:00:00:00 01:00:10:00';
+  const result = compareEdl(parseEdl(ndf, '29.97'), parseEdl(df, '29.97'), { sample_rate: 48000 });
+  assert.deepEqual([result.drop_frame, result.old_drop_frame, result.new_drop_frame], [true, false, true]);
+  const summary = result.summary as Row;
+  assert.deepEqual([summary.unchanged_regions, (summary.old_end as Row).timecode, (summary.new_end as Row).timecode, (summary.programme_length_change as Row).frames],
+    [1, '01:00:06:12', '01:00:10;00', 0]);
+  const region = (result.regions as Row[])[0]!;
+  assert.deepEqual([(region.offset as Row).frames, ((region.old as Row).in as Row).timecode, ((region.new as Row).in as Row).timecode], [0, '00:59:56:12', '01:00:00;00']);
+  assert.match((result.warnings as string[]).join(' '), /shared zero timecode/);
+
+  const inferred = parseEdl(df.split('\n')[1] + '\n002 AX V C 01:00:10;00 01:00:20;00 01:00:10;00 01:00:20;00', '29.97');
+  assert.deepEqual([inferred.drop_frame, inferred.events[0]!.record_in_frames], [true, 107892]);
+  assert.throws(() => parseEdl(ndf + '\nFCM: DROP FRAME', '29.97'), /mixed drop-frame and non-drop-frame FCM/);
+  assert.throws(() => parseEdl(ndf.replace('00:59:56:12', '00:59:56;12'), '29.97'), /conflict with the non-drop-frame FCM/);
+});
+
+test('a long same-source comparison covers each event independently', () => {
+  const count = 4000;
+  const rows = Array.from({ length: count }, (_, index) => [
+    String(index + 1).padStart(3, '0'), 'SAME V C',
+    ...[index, index + 1, index + 24, index + 25].map(frame => framesToTimecode(frame, '24', false)),
+  ].join(' ')).join('\n');
+  const old = parseEdl(rows, '24');
+  const result = compareEdl(old, old);
+  const summary = result.summary as Row;
+  assert.deepEqual([summary.matched_segments, summary.unchanged_regions, summary.removed_ranges, summary.new_ranges, summary.ambiguous_segments], [count, 1, 0, 0, 0]);
+});
+
 test('file tools validate paths and frame rate, and paginate events', async () => {
   const oldPath = join(dir, 'v1.edl'), newPath = join(dir, 'v2.edl');
   writeFileSync(oldPath, oldCut); writeFileSync(newPath, newCut);

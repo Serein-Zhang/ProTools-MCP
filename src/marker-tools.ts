@@ -1,5 +1,5 @@
 import type { PtslGateway } from './ptsl.js';
-import { frameRate, parseTimecode, sampleRate, timecodeToSamples } from './timecode.js';
+import { frameRate, noAudioPull, parseTimecode, sampleRate, timecodeToSamples } from './timecode.js';
 
 type Row = Record<string, unknown>;
 type CommandName = Parameters<PtslGateway['request']>[0];
@@ -64,7 +64,7 @@ export class MarkerTools {
     }
     if (existing && existing.color_index !== undefined) body.color_index = existing.color_index;
     let expectedSample: string | undefined;
-    let timing: { rate: string; origin: string; sampleRate: unknown } | undefined;
+    let timing: { rate: string; origin: string; sampleRate: bigint } | undefined;
     if (args.start_time !== undefined || operation === 'create_marker') {
       const rate = frameRate((await this.context.request('GetSessionTimeCodeRate')).current_setting);
       const start = parseTimecode(args.start_time, rate).text;
@@ -72,9 +72,9 @@ export class MarkerTools {
       const rawSampleRate = (await this.context.request('GetSessionSampleRate')).sample_rate;
       const samples = sampleRate(rawSampleRate);
       const pull = (await this.context.request('GetSessionAudioRatePullSettings')).current_setting;
-      if (pull !== 'SRPull_None') throw new Error('Marker position writes require no audio rate pull; this configuration is not supported');
+      if (!noAudioPull(pull)) throw new Error('Marker position writes require no audio rate pull; this configuration is not supported');
       expectedSample = timecodeToSamples(start, origin, rate, samples);
-      timing = { rate: rate.name, origin, sampleRate: rawSampleRate };
+      timing = { rate: rate.name, origin, sampleRate: samples };
       body.start_time = start; body.end_time = start;
     }
     if (operation === 'create_marker') Object.assign(body, { time_properties: 'TProperties_Marker', reference: 'MLReference_Absolute',
@@ -86,10 +86,10 @@ export class MarkerTools {
     const selectionBefore = await this.context.selection('TLType_Samples');
     await this.context.assertIdentity();
     await this.assertMarkerUnchanged(number, existing);
-    if (timing && ((await this.context.request('GetSessionTimeCodeRate')).current_setting !== timing.rate ||
+    if (timing && (frameRate((await this.context.request('GetSessionTimeCodeRate')).current_setting).name !== timing.rate ||
         (await this.context.request('GetSessionStartTime')).session_start_time !== timing.origin ||
-        (await this.context.request('GetSessionSampleRate')).sample_rate !== timing.sampleRate ||
-        (await this.context.request('GetSessionAudioRatePullSettings')).current_setting !== 'SRPull_None')) {
+        sampleRate((await this.context.request('GetSessionSampleRate')).sample_rate) !== timing.sampleRate ||
+        !noAudioPull((await this.context.request('GetSessionAudioRatePullSettings')).current_setting))) {
       throw new Error('Session timing changed during marker preflight; no marker command sent');
     }
     await this.context.request(operation === 'create_marker' ? 'CreateMemoryLocation' : 'EditMemoryLocation', body);
@@ -111,7 +111,7 @@ export class MarkerTools {
             if (requested === undefined && existing[key] !== marker[key]) mismatch = true;
           }
         } else {
-          if (!this.isMainRulerMarker(marker) || marker.reference !== 'MLReference_Absolute' || marker.time_properties !== 'TProperties_Marker') mismatch = true;
+          if (!this.isMainRulerMarker(marker) || !['MLReference_Absolute', 'MLR_Absolute'].includes(String(marker.reference)) || !['TProperties_Marker', 'TP_Marker'].includes(String(marker.time_properties))) mismatch = true;
           const general = rec(marker.general_properties);
           for (const key of ['zoom_settings', 'pre_post_roll_times', 'track_visibility', 'track_heights', 'group_enables', 'window_configuration']) {
             if (general[key] !== false) mismatch = true;

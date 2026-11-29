@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { readdir, stat } from 'node:fs/promises';
+import { constants, type BigIntStats } from 'node:fs';
+import { open, readdir, realpath, stat } from 'node:fs/promises';
 import type { PtslCatalog } from './catalog.js';
 import { PtslCommandError, type PtslResult } from './ptsl.js';
 import { commandPolicy, type Permission } from './policy.js';
@@ -54,29 +55,119 @@ function validPath(v: unknown): string {
   return p;
 }
 
-/** Lists files an export or bounce wrote: names starting with file_name in location_info.directory,
- * modified since the command started, with WAV format and duration when the header is readable. */
-export async function exportedFiles(params: Row, startedAt: number): Promise<Row> {
-  const directory = rec(params.location_info).directory, prefix = params.file_name;
+interface ExportDestination { directory: string; prefix: string }
+type ExportSnapshot = { destination: ExportDestination; files: Map<string, BigIntStats> } | { reason: string };
+
+function errorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error); }
+
+async function regularFileStat(file: string): Promise<BigIntStats | undefined> {
+  try {
+    const info = await stat(file, { bigint: true });
+    return info.isFile() ? info : undefined;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+}
+
+async function snapshotOutput({ directory, prefix }: ExportDestination): Promise<Map<string, BigIntStats>> {
+  const files = new Map<string, BigIntStats>();
+  for (const name of (await readdir(directory)).filter(name => name.startsWith(prefix)).sort()) {
+    const info = await regularFileStat(path.join(directory, name));
+    if (info) files.set(name, info);
+  }
+  return files;
+}
+
+async function exportSnapshot(params: Row, bouncing: boolean): Promise<ExportSnapshot> {
+  const prefixField = bouncing ? 'file_name_prefix' : 'file_name';
+  const directory = rec(params.location_info).directory, prefix = params[prefixField];
   if (typeof directory !== 'string' || !directory || typeof prefix !== 'string' || !prefix) {
-    return { checked: false, reason: 'params.location_info.directory and params.file_name are needed to find the output; inspect the destination yourself.' };
+    return { reason: `params.location_info.directory and params.${prefixField} are needed to compare destination files.` };
   }
-  let names: string[];
-  try { names = await readdir(directory); }
-  catch (error) { return { checked: false, directory, reason: `Destination folder could not be listed: ${error instanceof Error ? error.message : String(error)}` }; }
-  const files: Row[] = [];
-  for (const name of names.filter(n => n.startsWith(prefix)).sort()) {
-    const file = path.join(directory, name), info = await stat(file).catch(() => null);
-    if (!info?.isFile() || info.mtimeMs < startedAt - 5000) continue;
-    let audio: Row | null = null;
-    if (/\.(wav|bwf)$/i.test(name)) {
-      try { const wav = await readWavInfo(file); audio = { channels: wav.channels, sample_rate: wav.sample_rate, bit_depth: wav.bit_depth, duration_seconds: wav.duration_seconds }; }
-      catch (error) { audio = { error: error instanceof Error ? error.message : String(error) }; }
+  const destination = { directory, prefix };
+  try { return { destination, files: await snapshotOutput(destination) }; }
+  catch (error) { return { reason: `Could not read the destination before export: ${errorMessage(error)}` }; }
+}
+
+function outputChanged(before: BigIntStats | undefined, after: BigIntStats): boolean {
+  return !before || before.dev !== after.dev || before.ino !== after.ino || before.size !== after.size ||
+    before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs;
+}
+
+async function describeOutput(file: string, info: BigIntStats): Promise<Row> {
+  const name = path.basename(file), result: Row = { name, bytes: Number(info.size) };
+  if (/\.(wav|bwf)$/i.test(name)) {
+    try {
+      const wav = await readWavInfo(file);
+      result.audio = { channels: wav.channels, sample_rate: wav.sample_rate, bit_depth: wav.bit_depth, duration_seconds: wav.duration_seconds };
+    } catch (error) { result.audio = { error: errorMessage(error) }; }
+  }
+  return result;
+}
+
+/** BounceTrack returns exact paths; inspect those even where no before snapshot was possible. */
+async function reportedBounceFiles(paths: unknown[], before: ExportSnapshot): Promise<Row> {
+  const files: Row[] = [], unreadable: Row[] = [];
+  for (const file of new Set(paths)) {
+    if (typeof file !== 'string' || !path.isAbsolute(file) || file.includes('\0')) {
+      unreadable.push({ path: file, reason: 'Expected an absolute file path' });
+      continue;
     }
-    files.push({ name, bytes: info.size, ...(audio ? { audio } : {}) });
+    try {
+      const info = await regularFileStat(file);
+      if (!info) { unreadable.push({ path: file, reason: 'No regular file at the reported path' }); continue; }
+      const name = path.basename(file);
+      const observed = 'destination' in before && name.startsWith(before.destination.prefix) &&
+        samePath(path.dirname(path.resolve(file)), path.resolve(before.destination.directory));
+      files.push({ ...await describeOutput(file, info), path: file, changed_since_start: observed ? outputChanged(before.files.get(name), info) : null });
+    } catch (error) { unreadable.push({ path: file, reason: errorMessage(error) }); }
   }
-  return { checked: true, directory, file_name_prefix: prefix, files,
-    note: files.length ? 'Files written since the command started. Compare channels and duration with what you exported; nothing was listened to.' : 'No new file starting with file_name was found in the destination folder.' };
+  return { checked: unreadable.length === 0, source: 'response.file_paths', files,
+    ...(unreadable.length ? { unreadable_file_paths: unreadable } : {}),
+    note: 'Files inspected at the paths Pro Tools reported. A null changed_since_start means the file was outside the pre-bounce snapshot. WAV metadata comes from file headers.' };
+}
+
+async function exportedFiles(before: ExportSnapshot, reportedPaths: unknown): Promise<Row> {
+  if (Array.isArray(reportedPaths) && reportedPaths.length) return reportedBounceFiles(reportedPaths, before);
+  if ('reason' in before) return { checked: false, reason: before.reason };
+  const { directory, prefix } = before.destination;
+  const destination = { directory, file_name_prefix: prefix };
+  try {
+    const files: Row[] = [];
+    for (const [name, info] of await snapshotOutput(before.destination)) {
+      if (outputChanged(before.files.get(name), info)) files.push(await describeOutput(path.join(directory, name), info));
+    }
+    return { checked: true, ...destination, files,
+      note: files.length ? 'Matching files created or changed between destination reads. WAV metadata comes from file headers.' : 'No matching files were created or changed between destination reads.' };
+  } catch (error) { return { checked: false, ...destination, reason: `Could not read the destination after export: ${errorMessage(error)}` }; }
+}
+
+type SessionFileIdentity = Pick<BigIntStats, 'dev' | 'ino'>;
+
+async function sameSessionFile(current: string, target: string, targetInfo?: SessionFileIdentity): Promise<boolean> {
+  if (samePath(current, target)) return true;
+  const [currentInfo, expectedInfo] = await Promise.all([
+    regularFileStat(current).catch(() => undefined),
+    targetInfo ?? regularFileStat(target).catch(() => undefined),
+  ]);
+  if (currentInfo?.ino && expectedInfo?.ino) return currentInfo.dev === expectedInfo.dev && currentInfo.ino === expectedInfo.ino;
+  const [currentPath, targetPath] = await Promise.all([
+    realpath(current).catch(() => undefined),
+    realpath(target).catch(() => undefined),
+  ]);
+  return currentPath !== undefined && targetPath !== undefined && samePath(currentPath, targetPath);
+}
+
+async function readableSessionFile(target: string): Promise<SessionFileIdentity> {
+  try {
+    if (!(await stat(target)).isFile()) throw new Error('Path is not a regular file');
+    const handle = await open(target, constants.O_RDONLY | constants.O_NONBLOCK);
+    try {
+      const info = await handle.stat({ bigint: true });
+      if (!info.isFile()) throw new Error('Path is not a regular file');
+      return { dev: info.dev, ino: info.ino };
+    } finally { await handle.close(); }
+  } catch (error) { throw new Error(`params.session_path must identify a readable regular .ptx file: ${errorMessage(error)}`, { cause: error }); }
 }
 
 export class WorkflowTools {
@@ -86,36 +177,34 @@ export class WorkflowTools {
     const command = workflowCommand(tool, args.action), policy = commandPolicy(command);
     if (!this.context.hasPermission(policy.permission as Permission)) throw new Error(`Permission denied: ${policy.permission}`);
     this.context.assertNoPendingWrite();
-    let params = args.params ?? {};
-    if (tool === 'history_command') {
-      params = { levels: int(args.levels, 1, 1, 100, 'levels') };
-    }
-    this.context.requireCatalog().validateRequest(command, params as Row);
+    const params = this.context.requireCatalog().validateRequest(command, tool === 'history_command'
+      ? { levels: int(args.levels, 1, 1, 100, 'levels') } : args.params ?? {});
     const opening = tool === 'session_command' && args.action === 'open';
     if (args.save_current !== undefined && (!opening || typeof args.save_current !== 'boolean')) throw new Error('save_current is a boolean for session_command open only');
     // Offline exports and bounces run as long as the material; PTSL answers only when they finish,
     // so they wait up to an hour by default instead of the 10 s used for every other command.
     // Opening a session blocks PTSL while it loads (30 s to minutes), so open waits up to 10 minutes.
-    const long = tool === 'media_command' && (args.action === 'export_mix' || args.action === 'bounce_track');
+    const bouncing = command === 'BounceTrack';
+    const long = command === 'ExportMix' || bouncing;
     if (args.wait_seconds !== undefined && tool !== 'media_command' && !opening) throw new Error('wait_seconds applies to media_command and session_command open only');
     const waitSeconds = args.wait_seconds === undefined ? (long ? 3600 : opening ? 600 : undefined) : int(args.wait_seconds, 0, 10, 14400, 'wait_seconds');
     if (tool === 'media_command' && args.action === 'import_data') {
-      const problems = await importSessionProblems(rec(params));
+      const problems = await importSessionProblems(params);
       if (problems.length) {
         const presets = await trackDataPresets();
         throw new Error(`Import of session data is incomplete; Pro Tools would report these one per attempt:\n- ${problems.join('\n- ')}\n${TRACK_DATA_PRESET_HELP}`
           + (presets.length ? `\nTrack data presets found: ${presets.join(', ')}` : '\nNo track data preset was found under ~/Documents/Pro Tools/Pro Tools Presets.'));
       }
-      const audioProblems = importAudioProblems(rec(params));
+      const audioProblems = importAudioProblems(params);
       if (audioProblems.length) throw new Error(`Audio import is incomplete; nothing was sent:\n- ${audioProblems.join('\n- ')}`);
     }
-    const importNotes = tool === 'media_command' && args.action === 'import_data' ? await importAudioNotes(rec(params)) : [];
+    const importNotes = command === 'Import' ? await importAudioNotes(params) : [];
     // Creation/opening can operate from an explicitly confirmed no-session state.
     if (args.expected_session_path !== null) { validPath(args.expected_session_path); await this.context.requireStopped(); }
-    if (opening) return this.openSession(args, rec(params), waitSeconds! * 1000);
+    if (opening) return this.openSession(args, params, waitSeconds! * 1000);
     const closing = tool === 'session_command' && args.action === 'close' && typeof args.expected_session_path === 'string';
     const filesBefore = closing ? await sessionFiles(args.expected_session_path as string) : undefined;
-    const startedAt = Date.now();
+    const outputBefore = long ? await exportSnapshot(params, bouncing) : undefined;
     let result: Row;
     try { result = await this.context.executeCommand({ command, params, expected_session_path: args.expected_session_path }, waitSeconds === undefined ? undefined : waitSeconds * 1000); }
     catch (error) {
@@ -124,7 +213,8 @@ export class WorkflowTools {
       }
       throw error;
     }
-    return { ...result, action: args.action, workflow: tool, ...(importNotes.length ? { import_notes: importNotes } : {}), ...(long ? { output_check: await exportedFiles(rec(params), startedAt) } : {}),
+    const reportedPaths = bouncing ? rec(rec(result.response).body).file_paths : undefined;
+    return { ...result, action: args.action, workflow: tool, ...(importNotes.length ? { import_notes: importNotes } : {}), ...(outputBefore ? { output_check: await exportedFiles(outputBefore, reportedPaths) } : {}),
       ...(filesBefore ? { disk_check: { ...sessionWrites(filesBefore, await sessionFiles(filesBefore.file)), note: 'file_modified compares the .ptx modification time before and after; ptx_written lists .ptx files created or rewritten beside it.' } } : {}) };
   }
 
@@ -137,7 +227,7 @@ export class WorkflowTools {
    */
   async openSession(args: Row, params: Row, waitMs: number): Promise<Row> {
     const target = params.session_path;
-    if (typeof target !== 'string' || !path.isAbsolute(target) || !target.toLowerCase().endsWith('.ptx')) throw new Error('params.session_path must be the absolute path of the .ptx to open');
+    if (typeof target !== 'string' || !path.isAbsolute(target) || !target.toLowerCase().endsWith('.ptx') || target.includes('\0')) throw new Error('params.session_path must be the absolute path of the .ptx to open');
     if (this.context.hasConfiguredPath()) throw new Error('No-session writes are disabled by the server fixed session restriction');
     if (!this.context.hasKnownCommandTransport()) throw new Error('This PTSL connection does not support validated catalog commands');
     const host = this.context.host, started = host.now(), saveCurrent = args.save_current === true;
@@ -145,7 +235,9 @@ export class WorkflowTools {
     if (args.expected_session_path === null && before !== null) throw new Error('expected_session_path:null requires no open session; a saved session is currently open');
     if (args.expected_session_path !== null && before === null) throw new Error('No session is open; pass expected_session_path:null to open one');
     if (before && before.path !== args.expected_session_path) throw new Error('Expected session does not match the currently open session');
-    if (before && samePath(before.path, target)) throw new Error(`${target} is already open; nothing was sent`);
+    const descriptor = this.context.requireCatalog().getCommand('OpenSession');
+    const targetInfo = await readableSessionFile(target);
+    if (before && await sameSessionFile(before.path, target, targetInfo)) throw new Error(`${target} is already open; nothing was sent`);
     let previous: Row | null = null;
     if (before) {
       const files = await sessionFiles(before.path);
@@ -154,10 +246,9 @@ export class WorkflowTools {
       previous = { ...before, closed: true, save_requested: saveCurrent, ...sessionWrites(files, await sessionFiles(before.path)) };
     }
     const closedNote = () => !previous ? '' : ` The previous session ${String(previous.path)} was closed${previous.file_modified === true ? ' and its file was rewritten' : previous.file_modified === false ? ' without writing its file' : ''}.`;
-    const catalog = this.context.requireCatalog(), descriptor = catalog.getCommand('OpenSession'), body = catalog.validateRequest('OpenSession', params);
     let response: Row | null = null;
     try {
-      const answer = await this.context.requestKnownCommand({ id: descriptor.id, name: descriptor.name, effect: 'session' }, body, { timeoutMs: Math.min(waitMs, 15_000) });
+      const answer = await this.context.requestKnownCommand({ id: descriptor.id, name: descriptor.name, effect: 'session' }, params, { timeoutMs: Math.min(waitMs, 15_000) });
       this.context.pushWarnings(answer.warnings);
       response = { header: answer.header, body: answer.body };
     } catch (error) {
@@ -179,7 +270,7 @@ export class WorkflowTools {
       await host.sleep(3000);
     }
     const waited = Math.round((host.now() - started) / 1000);
-    if (opened && !samePath(opened.path, target)) throw new Error(`Pro Tools opened ${opened.path}, not ${target}.${closedNote()} Inspect Pro Tools before anything else.`);
+    if (opened && !(await sameSessionFile(opened.path, target))) throw new Error(`Pro Tools opened ${opened.path}, not ${target}.${closedNote()} Inspect Pro Tools before anything else.`);
     if (!opened) {
       this.context.setPendingOpen(target);
       const seen = (pace ? ' The PACE/iLok "Software Activation" window is open: loading waits until it is dismissed, and it is a separate process the Pro Tools UI tools cannot see.' : '')
@@ -189,7 +280,7 @@ export class WorkflowTools {
     }
     return { action: 'open', workflow: 'session_command', session_before: before, previous_session: previous, session_after: opened,
       response, waited_seconds: waited, verified: true,
-      verification_note: `The open session path matches params.session_path.${response ? '' : ' OpenSession itself did not answer within 15 s; the open was confirmed by polling the session path.'} Choices made in dialogs while loading (missing files) are not reported.`,
+      verification_note: `The open session refers to the file at params.session_path.${response ? '' : ' OpenSession itself did not answer within 15 s; the open was confirmed by polling the session path.'} Choices made in dialogs while loading (missing files) are not reported.`,
       warnings: this.context.getWarnings() };
   }
 
@@ -207,6 +298,6 @@ export class WorkflowTools {
       return { path: openPath, status: 'not_open', note: 'No session is open and Pro Tools is answering: the open ended without loading (cancelled or failed). It is safe to open again.' };
     }
     this.context.clearPendingWrite();
-    return samePath(current.path, openPath) ? { path: openPath, status: 'opened' } : { path: openPath, status: 'other_session_open', note: `${current.path} is open instead.` };
+    return await sameSessionFile(current.path, openPath) ? { path: openPath, status: 'opened' } : { path: openPath, status: 'other_session_open', note: `${current.path} is open instead.` };
   }
 }

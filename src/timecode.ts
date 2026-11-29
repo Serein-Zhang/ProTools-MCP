@@ -11,9 +11,10 @@ export function frameRate(value: unknown): FrameRate {
     STCRate_Fps48: [48, 48, 1], STCRate_Fps50: [50, 50, 1],
     STCRate_Fps5994: [60, 60000, 1001], STCRate_Fps60: [60, 60, 1],
   };
-  const r = rates[value];
+  const name = value.replace(/^STCR_/, 'STCRate_');
+  const r = Object.hasOwn(rates, name) ? rates[name] : undefined;
   if (!r) throw new Error(`Unsupported session timecode rate: ${value}`);
-  return { nominal: r[0], numerator: BigInt(r[1]), denominator: BigInt(r[2]), name: value };
+  return { nominal: r[0], numerator: BigInt(r[1]), denominator: BigInt(r[2]), name };
 }
 
 export function parseTimecode(value: unknown, rate: FrameRate): { text: string; hundredthFrames: bigint } {
@@ -27,10 +28,15 @@ export function parseTimecode(value: unknown, rate: FrameRate): { text: string; 
 }
 
 export function sampleRate(value: unknown): bigint {
-  if (typeof value !== 'string' || !/^SRate_(44100|48000|88200|96000|176400|192000)$/.test(value)) {
+  const match = typeof value === 'string' && /^(?:SRate|SR)_(44100|48000|88200|96000|176400|192000)$/.exec(value);
+  if (!match) {
     throw new Error(`Unsupported session sample rate: ${String(value)}`);
   }
-  return BigInt(value.slice(6));
+  return BigInt(match[1]!);
+}
+
+export function noAudioPull(value: unknown): boolean {
+  return value === 'SRPull_None' || value === 'SRP_None';
 }
 
 /**

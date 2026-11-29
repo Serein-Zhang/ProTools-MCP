@@ -346,6 +346,7 @@ test('create reports default outputs and warns when they land on another folder 
   // Plain tracks on the main output get no warning; a failing read never undoes a verified create.
   const g = new Fixture(); const plain = await new TrackTools(g).execute('create_tracks', createArgs);
   assert.equal(plain.routing_warnings, undefined); assert.equal((plain.default_outputs as Row[]).length, 2);
+  assert.deepEqual(g.calls.filter(c => c.command === 'GetTrackMainOutputAssignments').map(c => c.params.track_ids), [['created-0'], ['created-1']]);
   const h = new Fixture(); h.afterRequest = (command, _params, result) => { if (command === 'CreateNewTracks') delete h.routes[(result.created_track_ids as string[])[0]!]; };
   const failed = await new TrackTools(h).execute('create_tracks', createArgs);
   assert.equal(failed.verified, true); assert.equal(failed.default_outputs, null); assert.match(String(failed.routing_note), /could not be read/);

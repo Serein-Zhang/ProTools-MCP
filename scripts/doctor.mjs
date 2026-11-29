@@ -123,8 +123,8 @@ export async function runDoctor({ root = projectRoot, env = process.env, offline
   if (modern && !missing.length && built && envValid) {
     try {
       const validate = adapters.config ?? (async (root, effective) => {
-        const [{ loadConfig }, { PtslClient }] = await Promise.all([load(root, 'config.js'), load(root, 'ptsl.js')]);
-        const value = loadConfig(effective);
+        const [{ loadConfig, permissionNames }, { PtslClient }] = await Promise.all([load(root, 'config.js'), load(root, 'ptsl.js')]);
+        const value = loadConfig({ PT_MCP_PERMISSIONS: permissionNames.join(','), ...effective });
         // Constructor validates the loopback address and proto without making a connection.
         const gateway = new PtslClient(value); gateway.close(); return value;
       });

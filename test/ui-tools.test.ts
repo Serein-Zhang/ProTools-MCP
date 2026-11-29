@@ -4,6 +4,10 @@ import { UiTools, type UiCommand, type UiContext } from '../src/ui-tools.js';
 import type { UiGateway } from '../src/ui-bridge.js';
 import { ProToolsService } from '../src/service.js';
 import type { PtslGateway, PtslResult } from '../src/ptsl.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { createServer } from '../src/server.js';
+import { loadConfig } from '../src/config.js';
 
 type Row = Record<string, unknown>;
 const token = 'a'.repeat(64), trackToken = 'b'.repeat(64), counterToken = 'c'.repeat(64);
@@ -20,10 +24,11 @@ class FakeUi implements UiGateway {
       window_mix: { available: true, state: true, targetWindowId: 77 }, audiosuite_render: { available: true, state: null }, save: { available: false, reason: 'menu_item_disabled', state: null } },
     controls: { selected_fader: { available: true, value: -6 }, clip_gain: { available: true, value: 0 }, horizontal_zoom: { available: true }, selected_pan: { available: false, reason: 'no_pan_control' } } };
   reply: Row = { ok: true, delivered: true, verified: true, outcome: 'done' };
+  permissionReply: Row = { ok: true, trusted: false };
   async request(op: string, fields: Row = {}): Promise<Row> {
     this.sent.push({ op, fields });
     if (op === 'snapshot') return { id: '1', ok: true, state: structuredClone(this.state) };
-    if (op === 'requestPermission') return { id: '1', ok: true, trusted: false };
+    if (op === 'requestPermission') return { id: '1', ...this.permissionReply };
     return { id: '1', ...this.reply, state: { leaked: 'never returned' } };
   }
   close(): void {}
@@ -81,9 +86,18 @@ test('an invoke binds to the observed process, document and window state and is 
   ui.reply = { ok: false, delivered: false, verified: false, error: 'menu_item_disabled' };
   const failed = await tools.execute('ui_invoke', { command: 'clip_mute' }, c);
   assert.deepEqual([failed.ok, failed.error, failed.verified], [false, 'menu_item_disabled', false]);
-  assert.match(String(failed.note), /Nothing was retried/);
+  assert.match(String(failed.note), /did not deliver/);
   assert.deepEqual(failed.helper_state, { frontmost: null, dialog_open: null, text_field_focused: null, session_open: null, document_identified: false });
   assert.equal(ui.actions.length, 6);
+});
+
+test('cancellation stops the first UI action after its preflight, including the permission prompt', async () => {
+  const ui = new FakeUi(); const tools = new UiTools(ui, catalog);
+  const c = { ...context(), beginWrite: () => { throw new Error('cancelled before dispatch'); } };
+  await assert.rejects(tools.execute('ui_invoke', { command: 'automation_touch' }, c), /cancelled before dispatch/);
+  await assert.rejects(tools.execute('ui_adjust', { control: 'clip_gain', ticks: 2 }, c), /cancelled before dispatch/);
+  await assert.rejects(tools.execute('ui_request_permission', {}, c), /cancelled before dispatch/);
+  assert.equal(ui.actions.length, 0);
 });
 
 test('unsafe interface states stop an action before anything is sent', async () => {
@@ -127,6 +141,37 @@ class SessionGateway implements PtslGateway {
     return { body, header: { status: 3 }, warnings: [] };
   }
 }
+
+test('MCP preserves unknown UI delivery and marks a native refusal as an error', async () => {
+  const ui = new FakeUi();
+  const cfg = loadConfig({ PT_MCP_PERMISSIONS: 'editing' });
+  const service = new ProToolsService(new SessionGateway(), { ...cfg, ui: new UiTools(ui, catalog) });
+  const server = createServer(service, cfg);
+  const client = new Client({ name: 'ui-outcome-test', version: '1' });
+  const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport); await client.connect(clientTransport);
+  try {
+    const args = { command: 'audiosuite_render', confirm_audio_processing: true, expected_session_path: '/Sessions/S.ptx' };
+    ui.reply = { ok: false, delivered: null, verified: false, outcome: 'audio_suite_button_press_unknown' };
+    const refused = await client.callTool({ name: 'ui_invoke', arguments: args });
+    const details = refused.structuredContent as Row;
+    assert.equal(refused.isError, true);
+    assert.deepEqual([details.ok, details.delivered, details.verified, details.outcome, Object.hasOwn(details, 'audio_processing')],
+      [false, null, false, 'audio_suite_button_press_unknown', false]);
+    assert.match(String(details.note), /could not confirm delivery/);
+
+    ui.reply = { ok: true, delivered: null, verified: true, outcome: 'state_changed' };
+    const observed = await client.callTool({ name: 'ui_invoke', arguments: { command: 'clip_mute', expected_session_path: args.expected_session_path } });
+    assert.notEqual(observed.isError, true);
+    assert.equal((observed.structuredContent as Row).delivered, null);
+    assert.equal((observed.structuredContent as Row).verified, true);
+
+    ui.permissionReply = { ok: false, error: 'permission_prohibited' };
+    const permission = await client.callTool({ name: 'ui_request_permission', arguments: {} });
+    assert.equal(permission.isError, true);
+    assert.equal((permission.structuredContent as Row).error, 'permission_prohibited');
+  } finally { await client.close(); await server.close(); }
+});
 
 test('the service applies permission and exact session path before any UI action, and explains a missing helper', async () => {
   const ui = new FakeUi(); const tools = new UiTools(ui, catalog);
@@ -186,4 +231,13 @@ test('a false clip-gain selection stop is finished once when PTSL shows the same
   const partial = await new UiTools(moved, catalog).execute('ui_adjust', { control: 'clip_gain', ticks: 8 }, ctx2);
   assert.equal(moved.actions.length, 1);
   assert.deepEqual([partial.ok, partial.stepsCompleted, partial.estimated_change_db, partial.remaining_ticks], [false, 5, 2.5, 3]);
+});
+
+test('a clip-gain continuation preserves unknown delivery when its first step stopped before delivery', async () => {
+  const ui = new SequencedUi();
+  ui.replies = [{ ok: false, delivered: false, stepsCompleted: 0, outcome: 'clip_gain_selection_changed' },
+    { ok: false, delivered: null, outcome: 'unknown' }];
+  const ctx = Object.assign(context(), { editSelection: async () => ({ in: '0', out: '48000' }) });
+  const result = await new UiTools(ui, catalog).execute('ui_adjust', { control: 'clip_gain', ticks: 2 }, ctx);
+  assert.deepEqual([result.ok, result.delivered, ui.actions.length], [false, null, 2]);
 });

@@ -4,7 +4,7 @@ import { normalizeTaskStatus, PtslCommandError, type PtslGateway, type PtslResul
 import { COMMANDS } from './commands.js';
 import type { PtslCatalog } from './catalog.js';
 import { commandPolicy, type Permission } from './policy.js';
-import { frameRate, parseTimecode, sampleRate, samplesToTimecode } from './timecode.js';
+import { frameRate, noAudioPull, parseTimecode, sampleRate, samplesToTimecode } from './timecode.js';
 import { TrackTools } from './track-tools.js';
 import { SettingsTools, settingsToolNames } from './settings-tools.js';
 import { EditTools, explicit } from './edit-tools.js';
@@ -23,6 +23,8 @@ export interface ServiceOptions { permissions?: Permission[]; expectedSessionPat
 type Row = Record<string, unknown>;
 type CommandName = Parameters<PtslGateway['request']>[0];
 interface Identity { name: string; path: string }
+interface SessionTiming { timecode_rate: unknown; start_time: unknown; sample_rate: unknown }
+type ListCommand = 'GetTrackList' | 'GetMemoryLocations' | 'GetClipList';
 interface Page { rows: Row[]; complete: boolean; total: number | null }
 const permissionFor: Record<string, Permission> = {
   set_timeline_selection: 'navigation', create_marker: 'markers', edit_marker: 'markers',
@@ -49,6 +51,9 @@ function int(v: unknown, fallback: number, min: number, max: number, label: stri
   if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < min || n > max) throw new Error(`Invalid ${label}`);
   return n;
 }
+function matchesQuery(r: Row, query: string): boolean {
+  return [r.name, r.comments, r.track_name, r.clip_full_name, r.clip_root_name, r.source_file, r.manufacturer].some(v => typeof v === 'string' && v.toLocaleLowerCase().includes(query));
+}
 function same(a: Identity, b: Identity): boolean { return a.name === b.name && a.path === b.path; }
 function validPath(v: unknown): string {
   const p = str(v, 'expected_session_path');
@@ -65,6 +70,7 @@ export class ProToolsService {
   private readonly ui?: UiTools;
   private readonly hui?: HuiTools;
   private warnings: unknown[] = [];
+  private preflightSignal?: AbortSignal;
   private lastIdentity?: Identity;
   private pendingWrite?: { command: string; taskId?: string; openPath?: string };
   private readonly host: HostProbe;
@@ -78,8 +84,10 @@ export class ProToolsService {
     this.host = options.host ?? systemHost;
   }
 
-  execute(toolName: string, args: Row = {}): Promise<Row> {
+  execute(toolName: string, args: Row = {}, signal?: AbortSignal): Promise<Row> {
     const result = this.queue.then(async () => {
+      signal?.throwIfAborted();
+      this.preflightSignal = signal;
       this.lastIdentity = undefined;
       try { return await this.run(toolName, args); }
       catch (error) {
@@ -91,15 +99,22 @@ export class ProToolsService {
           error.message += ` Pro Tools is probably still opening ${opening} (or waiting on a dialog); PTSL does not answer until it finishes. Call get_session_info again later.`;
         }
         throw error;
-      }
+      } finally { this.preflightSignal = undefined; }
     });
     this.queue = result.catch(() => undefined);
     return result;
   }
 
+  // Once the host receives the first write, finish its readback and any required cleanup.
+  private beginWrite(): void {
+    this.preflightSignal?.throwIfAborted();
+    this.preflightSignal = undefined;
+  }
+
   private async request(command: CommandName, body: Row = {}): Promise<Row> {
     const write = COMMANDS[command].effect !== 'read';
-    if (write) this.assertNoPendingWrite();
+    this.preflightSignal?.throwIfAborted();
+    if (write) { this.assertNoPendingWrite(); this.beginWrite(); }
     try {
       const result: PtslResult = await this.gateway.request(command, body);
       this.warnings.push(...result.warnings);
@@ -168,6 +183,7 @@ export class ProToolsService {
     const expected = permission ? validPath(args.expected_session_path) : undefined;
     if (expected && this.configuredPath && expected !== this.configuredPath) throw new Error('Expected session does not match the server session restriction');
     let openReport: Row | undefined;
+    let initialSession: Identity | undefined;
     if (toolName === 'get_session_info') {
       // With no session open this is still a valid answer (session: null), not an error.
       const current = await this.identityOrNone();
@@ -176,8 +192,9 @@ export class ProToolsService {
         return { session: null, ptsl: await this.request('GetPTSLVersion'), host: await this.request('HostReadyCheck'), permissions: [...this.permissions],
           ...(openReport ? { pending_open: openReport } : {}), note: 'No session is open in Pro Tools.', warnings: this.warnings };
       }
+      initialSession = this.lastIdentity = current;
     }
-    const session = await this.identity();
+    const session = initialSession ?? await this.identity();
     if (expected && session.path !== expected) throw new Error('Expected session does not match the currently open session');
     let result: Row;
     const context = {
@@ -205,23 +222,22 @@ export class ProToolsService {
       case 'select_tracks': case 'set_timeline_range': case 'rename_clip': case 'edit_timeline': case 'spot_clips':
         result = await new EditTools(context).execute(toolName, args); break;
       case 'get_session_info': {
+        const timing = await this.sessionTiming();
         result = { ptsl: await this.request('GetPTSLVersion'), host: await this.request('HostReadyCheck'),
-          sample_rate: (await this.request('GetSessionSampleRate')).sample_rate,
-          timecode_rate: (await this.request('GetSessionTimeCodeRate')).current_setting,
-          start_time: (await this.request('GetSessionStartTime')).session_start_time,
+          ...timing,
           length: (await this.request('GetSessionLength')).session_length,
           permissions: [...this.permissions], ...(openReport ? { pending_open: openReport } : {}),
-          ...(args.context === false ? {} : { context: await this.sessionContext() }) };
+          ...(args.context === false ? {} : { context: await this.sessionContext(timing) }) };
         break;
       }
-      case 'get_track_list': result = this.paginate(await this.collect('GetTrackList', 'track_list'), args, 'tracks'); break;
-      case 'get_clip_list': result = { ...this.paginate(await this.collect('GetClipList', 'clip_list'), args, 'clips'), scope: 'session clip list, including unused clips; not timeline placement' }; break;
+      case 'get_track_list': result = await this.listPage('GetTrackList', 'track_list', args, 'tracks'); break;
+      case 'get_clip_list': result = { ...await this.listPage('GetClipList', 'clip_list', args, 'clips'), scope: 'session clip list, including unused clips; not timeline placement' }; break;
       case 'convert_time': result = await this.convertTime(args); break;
       case 'set_track_state': result = await new TrackStateTools(this.trackStateContext(session)).setTrackState(args); break;
       case 'rename_track': result = await new TrackStateTools(this.trackStateContext(session)).renameTrack(args); break;
       case 'get_markers': {
         const time = await this.timeBase();
-        result = { ...this.paginate(await this.collect('GetMemoryLocations', 'memory_locations'), args, 'markers',
+        result = { ...await this.listPage('GetMemoryLocations', 'memory_locations', args, 'markers',
           row => ({ ...row, start_timecode: time.timecode(row.start_time), end_timecode: time.timecode(row.end_time) })),
           time_unit: 'samples_from_session_start', ...(time.note ? { timecode_note: time.note } : {}) };
         break;
@@ -275,8 +291,8 @@ export class ProToolsService {
     return this.hui;
   }
 
-  private uiContext(session?: Identity): { transport(): Promise<{ state: string; record_armed: boolean }>; assertIdentity(): Promise<void>; editSelection(): Promise<unknown> } {
-    return { transport: async () => await this.transport() as { state: string; record_armed: boolean },
+  private uiContext(session?: Identity): { beginWrite(): void; transport(): Promise<{ state: string; record_armed: boolean }>; assertIdentity(): Promise<void>; editSelection(): Promise<unknown> } {
+    return { beginWrite: () => this.beginWrite(), transport: async () => await this.transport() as { state: string; record_armed: boolean },
       assertIdentity: async () => { if (session) await this.assertIdentity(session); },
       editSelection: async () => {
         const selection = await this.requestNative('GetEditSelection', { location_type: 'TLType_Samples' });
@@ -298,6 +314,7 @@ export class ProToolsService {
     if (write && !this.permissions.has(policy.permission as Permission)) throw new Error(`Permission denied: ${policy.permission}`);
     if (write) this.assertNoPendingWrite();
     if (!this.gateway.requestKnownCommand) throw new Error('Catalog command transport unavailable');
+    if (write) this.beginWrite();
     try {
       const result = await this.gateway.requestKnownCommand({ id: command.id, name: command.name, effect: policy.permission }, params);
       this.warnings.push(...result.warnings); return result.body;
@@ -312,7 +329,7 @@ export class ProToolsService {
       requireStopped: () => this.requireStopped(),
       requireCatalog: () => this.requireCatalog(),
       hasKnownCommandTransport: () => Boolean(this.gateway.requestKnownCommand),
-      requestKnownCommand: (command, body, options) => this.gateway.requestKnownCommand!(command, body, options),
+      requestKnownCommand: (command, body, options) => { this.beginWrite(); return this.gateway.requestKnownCommand!(command, body, options); },
       executeCommand: (args, timeoutMs) => this.executeCommand(args, timeoutMs),
       identityOrNone: () => this.identityOrNone(),
       rememberPendingWrite: (error, write, command) => this.rememberPendingWrite(error, write, command),
@@ -386,6 +403,7 @@ export class ProToolsService {
       await this.assertIdentity(before!);
     }
     let response: PtslResult;
+    if (write) this.beginWrite();
     try { response = await this.gateway.requestKnownCommand({ id: command.id, name: command.name, effect: policy.permission }, params, ...(timeoutMs === undefined ? [] : [{ timeoutMs }])); }
     catch (error) { this.rememberPendingWrite(error, write, command.name); throw error; }
     this.warnings.push(...response.warnings);
@@ -439,7 +457,7 @@ export class ProToolsService {
     const from = str(args.from_type, 'from_type') as keyof typeof timeTypes;
     const to = str(args.to_type, 'to_type') as keyof typeof timeTypes;
     if (!Object.hasOwn(timeTypes, from) || !Object.hasOwn(timeTypes, to)) throw new Error('Unsupported timeline time type');
-    const rate = from === 'timecode' || to === 'timecode' ? (await this.request('GetSessionTimeCodeRate')).current_setting : undefined;
+    const rate = from === 'timecode' || to === 'timecode' ? frameRate((await this.request('GetSessionTimeCodeRate')).current_setting) : undefined;
     const normalizeLocation = (value: unknown, type: keyof typeof timeTypes): string => {
       // JSON numbers are accepted only when exact. Do not round sample/tick values.
       if (typeof value === 'number') {
@@ -456,7 +474,7 @@ export class ProToolsService {
       if (type === 'timecode') {
         // Validate label ranges at the live session rate. Native conversion owns
         // the arithmetic; unsupported rates fail visibly instead of assuming 30.
-        parseTimecode(location, frameRate(rate));
+        parseTimecode(location, rate!);
       }
       if (type === 'min_secs' && !/^-?\d+:[0-5]\d(?:\.\d+)?$/.test(location)) throw new Error('Invalid minutes/seconds location');
       if (type === 'bars_beats' && !/^-?\d+\|\d+\|\d+$/.test(location)) throw new Error('Invalid bars/beats location');
@@ -469,7 +487,7 @@ export class ProToolsService {
     const enumNumber: Record<keyof typeof timeTypes, number> = { samples: 1, ticks: 2, frames: 3, min_secs: 4, timecode: 5, bars_beats: 6, feet_frames: 7, seconds: 8 };
     if (converted.time_type !== timeTypes[to] && converted.time_type !== enumNumber[to]) throw new Error('Native time conversion returned a missing or mismatched time unit');
     const output = normalizeLocation(converted.location, to);
-    if (rate !== undefined && (await this.request('GetSessionTimeCodeRate')).current_setting !== rate) throw new Error('Session timecode rate changed during conversion');
+    if (rate && frameRate((await this.request('GetSessionTimeCodeRate')).current_setting).name !== rate.name) throw new Error('Session timecode rate changed during conversion');
     return { input: { location, time_type: timeTypes[from] }, converted_location: { location: output, time_type: timeTypes[to] },
       normalized: output !== converted.location || converted.time_type !== timeTypes[to], native_response: response, verified: false,
       verification_note: 'Pro Tools performed the conversion. converted_location normalizes ruler padding and numeric representation; native_response preserves the original. Format and time unit were validated; arithmetic has not been independently verified.' };
@@ -498,12 +516,11 @@ export class ProToolsService {
     };
   }
 
-  private async collect(command: 'GetTrackList' | 'GetMemoryLocations' | 'GetClipList', key: string): Promise<Page> {
-    const rows: Row[] = [];
+  /** PTSL versions report either the overall size or the current batch size as total. */
+  private async *listBatches(command: ListCommand, key: string, start = 0, batch = 500) {
     let expectedTotal: number | null = null;
     const seenIds = new Set<string>();
-    const batch = 500;
-    for (let offset = 0; offset < 10000;) {
+    for (let offset = start; ; offset += batch) {
       const body = await this.request(command, { pagination_request: { offset, limit: batch } });
       let raw = body[key];
       if (command === 'GetClipList') {
@@ -532,34 +549,84 @@ export class ProToolsService {
       for (const row of page) {
         const id = command === 'GetClipList' ? row.clip_id ?? row.id : command === 'GetMemoryLocations' ? row.number : row.id;
         if (typeof id === 'string' || typeof id === 'number') {
-          const key = String(id);
-          if (seenIds.has(key)) throw new Error('PTSL returned repeated item IDs while paging; refusing duplicated or stale results');
-          seenIds.add(key);
+          const item = String(id);
+          if (seenIds.has(item)) throw new Error('PTSL returned repeated item IDs while paging; refusing duplicated or stale results');
+          seenIds.add(item);
         }
       }
-      rows.push(...page);
-      if (expectedTotal !== null && rows.length > expectedTotal) throw new Error('PTSL pagination count does not match its declared total');
-      if (page.length < batch) {
-        if (expectedTotal !== null && rows.length < expectedTotal) throw new Error('PTSL returned an empty page before its declared total');
-        return { rows, complete: true, total: rows.length };
-      }
-      offset += page.length;
+      const end = offset + page.length;
+      if (expectedTotal !== null && end > expectedTotal && page.length > 0) throw new Error('PTSL pagination count does not match its declared total');
+      const short = page.length < batch;
+      if (short && expectedTotal !== null && end < expectedTotal) throw new Error('PTSL returned an empty page before its declared total');
+      const eof = short || end === expectedTotal;
+      // An empty page requested beyond EOF does not reveal where the list ended.
+      const reachedEnd = eof && (page.length > 0 || offset !== start || start === 0);
+      const totalRows = expectedTotal ?? (reachedEnd ? end : null);
+      yield { rows: page, total: totalRows, eof, sourceOffset: offset };
+      if (eof) return;
     }
-    this.warnings.push({ code: 'READ_LIMIT', message: 'Read stopped at 10,000 rows; filtered totals may be partial' });
-    return { rows, complete: false, total: expectedTotal };
+  }
+
+  private async collect(command: ListCommand, key: string): Promise<Page> {
+    const rows: Row[] = [];
+    for await (const batch of this.listBatches(command, key)) {
+      // A full 10,000th row may be the final row on hosts reporting per-page counts.
+      // One more read distinguishes exactly 10,000 rows from a truncated write preflight.
+      if (rows.length < 10_000) rows.push(...batch.rows);
+      if (batch.eof && batch.total === rows.length) return { rows, complete: true, total: rows.length };
+      if (rows.length === 10_000 && ((batch.total !== null && batch.total > rows.length) || batch.sourceOffset >= rows.length)) {
+        this.warnings.push({ code: 'READ_LIMIT', message: 'Full snapshot stopped at 10,000 rows' });
+        return { rows, complete: false, total: batch.total };
+      }
+    }
+    throw new Error('PTSL returned no list response');
+  }
+
+  private async listPage(command: ListCommand, sourceKey: string, args: Row, key: string, decorate?: (row: Row) => Row): Promise<Row> {
+    const offset = int(args.offset, 0, 0, 2147483647, 'offset'), limit = int(args.limit, 50, 1, 500, 'limit');
+    const fields = fieldList(args.fields);
+    const query = args.query === undefined ? '' : str(args.query, 'query', true).toLocaleLowerCase();
+    const rows: Row[] = [];
+    let matched = 0, loaded = 0;
+    // Host offsets apply directly to unfiltered lists. Filtered offsets count matching rows.
+    for await (const batch of this.listBatches(command, sourceKey, query ? 0 : offset, query ? 500 : Math.min(limit + 1, 500))) {
+      loaded += batch.rows.length;
+      for (const row of batch.rows) {
+        if (query && !matchesQuery(row, query)) continue;
+        if ((!query || matched >= offset) && rows.length < limit) rows.push(row);
+        matched++;
+      }
+      const end = offset + rows.length;
+      const total = query ? (batch.eof ? matched : null) : batch.total;
+      const hasMore = total !== null ? end < total : matched > (query ? offset : 0) + limit;
+      if (batch.eof || hasMore && rows.length === limit) {
+        return { ...this.projectRows(rows, key, fields, decorate), total, source_total: batch.total, loaded_count: loaded,
+          offset, limit, next_offset: hasMore ? end : null, complete: total !== null, has_more: hasMore };
+      }
+    }
+    throw new Error('PTSL returned no list response');
+  }
+
+  private async sessionTiming(): Promise<SessionTiming> {
+    return {
+      timecode_rate: (await this.request('GetSessionTimeCodeRate')).current_setting,
+      start_time: (await this.request('GetSessionStartTime')).session_start_time,
+      sample_rate: (await this.request('GetSessionSampleRate')).sample_rate,
+    };
   }
 
   /**
    * Session-relative samples to timecode labels, computed locally so list rows cost no extra host calls.
    * When the session timing cannot be converted exactly, labels are null and `note` says why.
    */
-  private async timeBase(): Promise<{ timecode(samples: unknown): string | null; note?: string }> {
+  private async timeBase(timing?: SessionTiming): Promise<{ timecode(samples: unknown): string | null; note?: string }> {
     try {
-      const rate = frameRate((await this.request('GetSessionTimeCodeRate')).current_setting);
-      const origin = str((await this.request('GetSessionStartTime')).session_start_time, 'session start time').replace(/\.\d+$/, '');
-      const samplesPerSecond = sampleRate((await this.request('GetSessionSampleRate')).sample_rate);
+      const current = timing ?? await this.sessionTiming();
+      const rate = frameRate(current.timecode_rate);
+      const origin = str(current.start_time, 'session start time');
+      const samplesPerSecond = sampleRate(current.sample_rate);
       const pull = (await this.request('GetSessionAudioRatePullSettings')).current_setting;
-      if (pull !== 'SRPull_None' && pull !== 'SRP_None') return { timecode: () => null, note: 'Timecode labels are omitted: the session uses an audio pull rate.' };
+      if (!noAudioPull(pull)) return { timecode: () => null, note: 'Timecode labels are omitted: the session uses an audio pull rate.' };
       parseTimecode(origin, rate);
       return { timecode: samples => typeof samples === 'string' && /^\d{1,19}$/.test(samples) ? samplesToTimecode(BigInt(samples), origin, rate, samplesPerSecond) : null };
     } catch (error) {
@@ -568,8 +635,8 @@ export class ProToolsService {
   }
 
   /** What an agent needs before acting, in the same call that confirms the session. */
-  private async sessionContext(): Promise<Row> {
-    const time = await this.timeBase(), transport = await this.transport(), selection = await this.selection('TLType_Samples');
+  private async sessionContext(timing: SessionTiming): Promise<Row> {
+    const time = await this.timeBase(timing), transport = await this.transport(), selection = await this.selection('TLType_Samples');
     const tracks = await this.collect('GetTrackList', 'track_list'), markers = await this.collect('GetMemoryLocations', 'memory_locations');
     let selected: Row[] | null;
     try { selected = tracks.rows.filter(track => explicit(rec(track.track_attributes).is_selected)).map(track => ({ id: track.id, name: track.name })); }
@@ -578,7 +645,7 @@ export class ProToolsService {
       timeline_selection: { in_sample: selection.in_time, out_sample: selection.out_time, in_timecode: time.timecode(selection.in_time), out_timecode: time.timecode(selection.out_time),
         play_start_sample: selection.play_start_marker_time },
       // A select-all would otherwise dominate the reply; the full set is in get_edit_selection.
-      selected_tracks: selected?.slice(0, 25) ?? null, selected_track_count: selected?.length ?? null, track_count: tracks.complete ? tracks.rows.length : null, marker_count: markers.complete ? markers.rows.length : null,
+      selected_tracks: selected?.slice(0, 25) ?? null, selected_track_count: tracks.complete ? selected?.length ?? null : null, track_count: tracks.total, marker_count: markers.total,
       ...(time.note ? { timecode_note: time.note } : {}) };
   }
 
@@ -587,19 +654,22 @@ export class ProToolsService {
     const limit = int(args.limit, 50, 1, 500, 'limit');
     const fields = fieldList(args.fields);
     const query = args.query === undefined ? '' : str(args.query, 'query', true).toLocaleLowerCase();
-    const rows = query ? page.rows.filter(r => [r.name, r.comments, r.track_name, r.clip_full_name, r.clip_root_name, r.source_file, r.manufacturer].some(v => typeof v === 'string' && v.toLocaleLowerCase().includes(query))) : page.rows;
+    const rows = query ? page.rows.filter(r => matchesQuery(r, query)) : page.rows;
     const hasMore = offset + limit < rows.length;
-    let slice = rows.slice(offset, offset + limit);
+    return { ...this.projectRows(rows.slice(offset, offset + limit), key, fields, decorate), total: page.complete ? rows.length : null,
+      source_total: page.total, loaded_count: page.rows.length, offset, limit, next_offset: hasMore ? offset + limit : null, complete: page.complete,
+      has_more: hasMore };
+  }
+
+  private projectRows(slice: Row[], key: string, fields?: string[], decorate?: (row: Row) => Row): Row {
     if (decorate) slice = slice.map(decorate);
     let unknown: string[] = [];
     if (fields) {
-      const wanted = fields as string[];
+      const wanted = fields;
       unknown = slice.length ? wanted.filter(field => !slice.some(row => pickField(row, field).found)) : [];
       slice = slice.map(row => Object.fromEntries(wanted.flatMap(field => { const hit = pickField(row, field); return hit.found ? [[field, hit.value]] : []; })));
     }
-    return { [key]: slice, total: page.complete ? rows.length : null,
-      source_total: page.total, loaded_count: page.rows.length, offset, limit, next_offset: hasMore ? offset + limit : null, complete: page.complete,
-      has_more: hasMore || !page.complete, ...(unknown.length ? { unknown_fields: unknown } : {}) };
+    return { [key]: slice, ...(unknown.length ? { unknown_fields: unknown } : {}) };
   }
 
   private async selection(locationType = 'TLType_TimeCode'): Promise<Row> {
@@ -648,7 +718,7 @@ export class ProToolsService {
     const origin = parseTimecode((await this.request('GetSessionStartTime')).session_start_time, rate);
     if (start.hundredthFrames < origin.hundredthFrames) throw new Error('start_time precedes the session start');
     await this.assertIdentity(session);
-    if ((await this.request('GetSessionTimeCodeRate')).current_setting !== rate.name) throw new Error('Session frame rate changed during preflight');
+    if (frameRate((await this.request('GetSessionTimeCodeRate')).current_setting).name !== rate.name) throw new Error('Session frame rate changed during preflight');
     await this.request('SetTimelineSelection', { in_time: start.text, out_time: end.text,
       play_start_marker_time: start.text, location_type: 'TLType_TimeCode', propagate_to_satellites: 'TBool_False' });
     await this.assertIdentity(session);

@@ -1,5 +1,8 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { PtslCatalog, type CatalogData, type CatalogField } from '../src/catalog.js';
 import { ProToolsService, type Permission } from '../src/service.js';
 import { PtslCommandError, type PtslGateway, type PtslResult } from '../src/ptsl.js';
@@ -8,22 +11,49 @@ type Row = Record<string, unknown>;
 type Command = Parameters<PtslGateway['request']>[0];
 type NativeCommand = { id: number; name: string; effect: string };
 const sessionPath = '/Sessions/Integration.ptx';
-const openedPath = '/Sessions/Opened.ptx';
+
+async function fixtureDirectory(t: TestContext): Promise<string> {
+  const directory = await mkdtemp(join(tmpdir(), 'protools-workflow-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  return directory;
+}
+
+async function fixtureSession(t: TestContext): Promise<string> {
+  const file = join(await fixtureDirectory(t), 'Opened.ptx');
+  await writeFile(file, 'mock session file');
+  return file;
+}
 
 // An intentionally small portable schema fixture. This exercises real catalog
 // validation in the service adapter without depending on the ignored SDK dump.
 function catalog(): PtslCatalog {
+  const location = { name: 'location_info', jsonName: 'locationInfo', type: 'message', typeName: 'fixture.Location' };
   const fields: Record<string, Array<Omit<CatalogField, 'number'>>> = {
-    SaveSession: [], OpenSession: [{ name: 'session_path', type: 'string' }], CreateSession: [{ name: 'session_name', type: 'string' }], CloseSession: [],
-    ExportMix: [{ name: 'file_name', type: 'string' }], ImportAudioToClipList: [{ name: 'file_list', type: 'string', repeated: true }],
+    SaveSession: [], OpenSession: [{ name: 'session_path', jsonName: 'sessionPath', type: 'string' }], CreateSession: [{ name: 'session_name', type: 'string' }], CloseSession: [],
+    ExportMix: [{ name: 'file_name', jsonName: 'fileName', type: 'string' }, location],
+    BounceTrack: [{ name: 'file_name_prefix', jsonName: 'fileNamePrefix', type: 'string' }, location],
+    ImportAudioToClipList: [{ name: 'file_list', type: 'string', repeated: true }],
+    Import: [
+      { name: 'import_type', jsonName: 'importType', type: 'enum', typeName: 'fixture.ImportType' },
+      { name: 'audio_data', jsonName: 'audioData', type: 'message', typeName: 'fixture.AudioData' },
+    ],
     Undo: [{ name: 'levels', type: 'int32' }], Redo: [{ name: 'levels', type: 'int32' }],
     GetTrackMainOutputAssignments: [{ name: 'track_ids', type: 'string', repeated: true }],
     SetTrackMainOutputAssignments: [{ name: 'track_ids', type: 'string', repeated: true }, { name: 'signalpath_ids', type: 'string', repeated: true }],
     ClearTrackMainOutputAssignments: [{ name: 'track_ids', type: 'string', repeated: true }],
     SetTrackHeight: [{ name: 'track_ids', type: 'string', repeated: true }, { name: 'height', type: 'enum', typeName: 'fixture.Height' }],
   };
-  const data: CatalogData = { schemaVersion: 1, package: 'fixture', source: { kind: 'synthetic-integration-test' }, commands: [], messages: {},
-    enums: { 'fixture.Height': { name: 'fixture.Height', values: [{ name: 'THeight_Small', number: 3 }, { name: 'THeight_Mini', number: 2 }] } } };
+  const data: CatalogData = { schemaVersion: 1, package: 'fixture', source: { kind: 'synthetic-integration-test' }, commands: [], messages: {
+    'fixture.Location': { name: 'fixture.Location', fields: [{ number: 4, name: 'directory', type: 'string' }] },
+    'fixture.AudioData': { name: 'fixture.AudioData', fields: [
+      { number: 1, name: 'file_list', jsonName: 'fileList', type: 'string', repeated: true },
+      { number: 2, name: 'audio_destination', jsonName: 'audioDestination', type: 'enum', typeName: 'fixture.Destination' },
+    ] },
+  }, enums: {
+    'fixture.Height': { name: 'fixture.Height', values: [{ name: 'THeight_Small', number: 3 }, { name: 'THeight_Mini', number: 2 }] },
+    'fixture.ImportType': { name: 'fixture.ImportType', values: [{ name: 'IType_Session', number: 1 }, { name: 'IType_Audio', number: 2 }] },
+    'fixture.Destination': { name: 'fixture.Destination', values: [{ name: 'MDestination_NewTrack', number: 3 }, { name: 'MDestination_ClipList', number: 4 }] },
+  } };
   Object.entries(fields).forEach(([name, fieldList], index) => {
     const requestType = `fixture.${name}Request`;
     data.commands.push({ name, id: 100 + index, aliases: [`CId_${name}`], requestType, evidence: 'descriptor-only' });
@@ -41,14 +71,21 @@ class Gateway implements PtslGateway {
   task: Row = { task_id: 'pending-native', status: 'TStatus_WaitingForUserInput', progress: 0 };
   typed: Array<{ command: Command; params: Row }> = [];
   native: Array<{ command: NativeCommand; params: Row }> = [];
-  onNative?: (command: NativeCommand, params: Row) => void;
+  onNative?: (command: NativeCommand, params: Row) => void | Promise<void>;
   onTyped?: (command: Command, params: Row) => void;
+  bounceFilePaths: string[] = [];
+  canonicalOpenPath?: string;
   async request(command: Command, params: Row = {}): Promise<PtslResult> {
     this.typed.push({ command, params }); this.onTyped?.(command, params);
     let body: Row;
     switch (command) {
       case 'GetSessionName': body = { session_name: this.name }; break;
       case 'GetSessionPath': body = { session_path: { path: this.path } }; break;
+      case 'GetSessionTimeCodeRate': body = { current_setting: 'STCRate_Fps24' }; break;
+      case 'GetSessionStartTime': body = { session_start_time: '01:00:00:00' }; break;
+      case 'GetSessionSampleRate': body = { sample_rate: 'SRate_48000' }; break;
+      case 'GetSessionLength': body = { session_length: '00:01:00:00' }; break;
+      case 'GetPTSLVersion': body = { version: 'fixture' }; break;
       case 'HostReadyCheck': body = { is_host_ready: this.hostReady }; break;
       case 'GetTransportState': body = { current_setting: this.playing ? 'TState_TransportPlaying' : 'TState_TransportStopped' }; break;
       case 'GetTransportArmed': body = { is_transport_armed: this.armed }; break;
@@ -59,12 +96,13 @@ class Gateway implements PtslGateway {
     return { body, header: { status: 3 }, warnings: [] };
   }
   async requestKnownCommand(command: NativeCommand, params: Row = {}): Promise<PtslResult> {
-    this.native.push({ command, params }); this.onNative?.(command, params);
+    this.native.push({ command, params }); await this.onNative?.(command, params);
     let body: Row = {};
     switch (command.name) {
-      case 'OpenSession': this.name = 'Opened'; this.path = String(params.session_path ?? openedPath); break;
-      case 'CreateSession': this.name = String(params.session_name ?? 'Opened'); this.path = openedPath; break;
+      case 'OpenSession': this.name = 'Opened'; this.path = this.canonicalOpenPath ?? String(params.session_path); break;
+      case 'CreateSession': this.name = String(params.session_name ?? 'Opened'); this.path = '/Sessions/Created.ptx'; break;
       case 'CloseSession': this.name = ''; this.path = ''; break;
+      case 'BounceTrack': body = { file_paths: this.bounceFilePaths }; break;
       case 'GetTrackMainOutputAssignments': body = { signalpath_ids: [...this.routes] }; break;
       case 'SetTrackMainOutputAssignments': this.routes = [...params.signalpath_ids as string[]]; break;
       case 'ClearTrackMainOutputAssignments': this.routes = ['']; body = { success_count: 1 }; break;
@@ -109,21 +147,24 @@ test('workflow schema validation precedes RPC and maps bounded history arguments
   assert.equal(gateway.native.at(-1)!.command.name, 'ExportMix'); assert.equal(gateway.native.at(-1)!.command.effect, 'export'); assert.equal(exported.verified, false);
 });
 
-test('workflow close and explicit-null open serialize while preserving no-session restrictions', async () => {
+test('workflow close and explicit-null open serialize while preserving no-session restrictions', async t => {
+  const openedPath = await fixtureSession(t);
   const gateway = new Gateway(); const service = new ProToolsService(gateway, { catalog: catalog(), permissions: ['session'] });
   const [closed, opened] = await Promise.all([
     service.execute('session_command', { action: 'close', expected_session_path: sessionPath }),
-    service.execute('session_command', { action: 'open', expected_session_path: null, params: { session_path: openedPath } }),
+    service.execute('session_command', { action: 'open', expected_session_path: null, params: { sessionPath: openedPath } }),
   ]);
   assert.equal(closed.session_after, null); assert.equal(opened.session_before, null);
   assert.deepEqual(opened.session_after, { name: 'Opened', path: openedPath }); assert.equal(opened.verified, true);
   assert.deepEqual(gateway.native.map(c => c.command.name), ['CloseSession', 'OpenSession']);
+  assert.deepEqual(gateway.native[1]!.params, { session_path: openedPath });
   await assert.rejects(service.execute('session_command', { action: 'open', expected_session_path: null, params: { session_path: openedPath } }), /requires no open session/);
   await assert.rejects(service.execute('session_command', { action: 'save', expected_session_path: null }), /null expected_session_path/);
   assert.equal(gateway.native.length, 2);
 });
 
-test('workflow null opening matches generic fail-closed behavior for fixed paths and uncertain host state', async () => {
+test('workflow null opening matches generic fail-closed behavior for fixed paths and uncertain host state', async t => {
+  const openedPath = await fixtureSession(t);
   for (const tool of ['session_command', 'execute_command']) {
     for (const scenario of ['fixed', 'not-ready', 'unsaved', 'offline']) {
       const gateway = new Gateway(); gateway.name = ''; gateway.path = '';
@@ -174,7 +215,8 @@ test('dedicated requestNative pending outcome blocks queued generic writes but a
   assert.deepEqual(gateway.native.filter(c => c.command.effect !== 'read').map(c => c.command.name), ['ClearTrackMainOutputAssignments', 'SaveSession']);
 });
 
-test('pending workflow opening from no session also blocks dedicated writes until task status releases it', async () => {
+test('pending workflow opening from no session also blocks dedicated writes until task status releases it', async t => {
+  const openedPath = await fixtureSession(t);
   const gateway = new Gateway(); gateway.name = ''; gateway.path = '';
   const service = new ProToolsService(gateway, { catalog: catalog(), permissions: ['session', 'navigation'] as Permission[] });
   gateway.onNative = command => { if (command.name === 'OpenSession') throw new PtslCommandError('Opening', { command: 'OpenSession', outcome: 'pending', header: { task_id: 'pending-native', status: 2 } }); };
@@ -188,4 +230,110 @@ test('pending workflow opening from no session also blocks dedicated writes unti
   assert.equal((result.session_after as Row).path, openedPath);
   assert.equal((await service.execute('set_track_properties', { track_id: 'track-1', height: 'THeight_Mini', expected_session_path: openedPath })).verified, true);
   assert.equal(gateway.native.filter(c => c.command.name === 'OpenSession').length, 2, 'Second open is an explicit new request after terminal failure, never automatic replay');
+});
+
+test('open fails on a missing target or a .ptx directory before closing the current session', async t => {
+  const directory = await fixtureDirectory(t);
+  const invalidDirectory = join(directory, 'Directory.ptx');
+  await mkdir(invalidDirectory);
+  const gateway = new Gateway();
+  const service = new ProToolsService(gateway, { catalog: catalog(), permissions: ['session'] });
+  for (const sessionPathToOpen of [join(directory, 'Missing.ptx'), invalidDirectory]) {
+    await assert.rejects(service.execute('session_command', { action: 'open', expected_session_path: sessionPath,
+      params: { sessionPath: sessionPathToOpen }, save_current: true }), /readable regular \.ptx file/);
+  }
+  assert.equal(gateway.path, sessionPath);
+  assert.deepEqual(gateway.native, []);
+});
+
+test('open refuses aliases of the current session and still requires the exact current path', async t => {
+  const current = await fixtureSession(t);
+  const directory = dirname(current), alias = join(directory, 'Alias.ptx');
+  await symlink(current, alias);
+  const gateway = new Gateway();
+  gateway.path = current;
+  const service = new ProToolsService(gateway, { catalog: catalog(), permissions: ['session'] });
+  for (const target of [alias, `${directory}/./Opened.ptx`]) {
+    await assert.rejects(service.execute('session_command', { action: 'open', expected_session_path: current,
+      params: { session_path: target } }), /already open; nothing was sent/);
+  }
+  await assert.rejects(service.execute('session_command', { action: 'open', expected_session_path: alias,
+    params: { session_path: current } }), /Expected session does not match the currently open session/);
+  assert.equal(gateway.path, current);
+  assert.equal(gateway.native.length, 0);
+});
+
+test('open and pending open accept the canonical host path for a new session requested by symlink', async t => {
+  const target = await fixtureSession(t), alias = join(dirname(target), 'Alias.ptx');
+  await symlink(target, alias);
+  const args = { action: 'open', expected_session_path: null, params: { session_path: alias } };
+  const gateway = new Gateway();
+  gateway.name = ''; gateway.path = ''; gateway.canonicalOpenPath = target;
+  const options = { catalog: catalog(), permissions: ['session'] as Permission[] };
+  const first = await new ProToolsService(gateway, options).execute('session_command', args);
+  assert.equal(first.verified, true);
+  assert.deepEqual(first.session_after, { name: 'Opened', path: target });
+  assert.deepEqual(gateway.native[0]!.params, { session_path: alias });
+
+  gateway.name = ''; gateway.path = '';
+  let time = 0, loading = false;
+  const host = { now: () => time, sleep: async (ms: number) => { time += ms; }, processes: async () => [] };
+  gateway.onTyped = command => { if (command === 'GetSessionName' && loading) throw new Error('Still loading'); };
+  gateway.onNative = command => {
+    if (command.name !== 'OpenSession') return;
+    loading = true;
+    throw new PtslCommandError('PTSL OpenSession: deadline exceeded', { command: 'OpenSession', outcome: 'unknown' });
+  };
+  const pending = new ProToolsService(gateway, { ...options, host });
+  await assert.rejects(pending.execute('session_command', { ...args, wait_seconds: 10 }), /is not open after/);
+  gateway.name = 'Opened'; gateway.path = target; loading = false;
+  const settled = await pending.execute('get_session_info', { context: false });
+  assert.deepEqual(settled.pending_open, { path: alias, status: 'opened' });
+  assert.equal((await pending.execute('get_session_info', { context: false })).pending_open, undefined);
+});
+
+test('import workflows check normalized camelCase fields and send only canonical descriptor names', async () => {
+  const gateway = new Gateway();
+  const service = new ProToolsService(gateway, { catalog: catalog(), permissions: ['export'] });
+  const args = { action: 'import_data', expected_session_path: sessionPath };
+  await assert.rejects(service.execute('media_command', { ...args, params: { importType: 'IType_Session' } }), /session_path: missing/);
+  await assert.rejects(service.execute('media_command', { ...args, params: { importType: 2,
+    audioData: { fileList: ['/Source.wav'], audioDestination: 3 } } }), /audio_data\.location_data: missing/);
+  assert.equal(gateway.native.length, 0);
+  await service.execute('media_command', { ...args, params: { importType: 'IType_Audio',
+    audioData: { fileList: ['/Source.wav'], audioDestination: 'MDestination_ClipList' } } });
+  assert.deepEqual(gateway.native[0]!.params, { import_type: 'IType_Audio',
+    audio_data: { file_list: ['/Source.wav'], audio_destination: 'MDestination_ClipList' } });
+});
+
+test('export and bounce compare destination files before and after, using exact bounce paths when reported', async t => {
+  const directory = await fixtureDirectory(t);
+  const gateway = new Gateway();
+  const service = new ProToolsService(gateway, { catalog: catalog(), permissions: ['export'] });
+  const stale = join(directory, 'Render_unchanged.aif'), rewritten = join(directory, 'Render_rewritten.aif');
+  const fresh = join(directory, 'Render_new.aif'), outsidePrefix = join(directory, 'Other.aif');
+  await writeFile(stale, 'stale and recently modified');
+  await writeFile(rewritten, 'old');
+  gateway.onNative = async () => { await writeFile(rewritten, 'rewritten'); await writeFile(fresh, 'new'); };
+  const common = { expected_session_path: sessionPath };
+  const mixed = await service.execute('media_command', { ...common, action: 'export_mix', params: { fileName: 'Render', locationInfo: { directory } } });
+  assert.deepEqual((mixed.output_check as Row).files, [{ name: 'Render_new.aif', bytes: 3 }, { name: 'Render_rewritten.aif', bytes: 9 }]);
+
+  gateway.onNative = async () => { await writeFile(rewritten, 'bounced'); await writeFile(outsidePrefix, 'bounced'); };
+  gateway.bounceFilePaths = [rewritten, stale, outsidePrefix, join(directory, 'Missing.aif')];
+  const bounce = { ...common, action: 'bounce_track', params: { fileNamePrefix: 'Render', locationInfo: { directory } } };
+  const reported = (await service.execute('media_command', bounce)).output_check as Row;
+  assert.deepEqual(reported.files, [
+    { name: 'Render_rewritten.aif', bytes: 7, path: rewritten, changed_since_start: true },
+    { name: 'Render_unchanged.aif', bytes: 27, path: stale, changed_since_start: false },
+    { name: 'Other.aif', bytes: 7, path: outsidePrefix, changed_since_start: null },
+  ]);
+  assert.equal(reported.checked, false);
+  assert.equal((reported.unreadable_file_paths as Row[])[0]!.path, join(directory, 'Missing.aif'));
+
+  // Older hosts can omit paths. Use the request prefix and a before snapshot in that case.
+  gateway.bounceFilePaths = [];
+  gateway.onNative = async () => { await writeFile(rewritten, 'bounced again'); };
+  const scanned = (await service.execute('media_command', bounce)).output_check as Row;
+  assert.deepEqual(scanned.files, [{ name: 'Render_rewritten.aif', bytes: 13 }]);
 });

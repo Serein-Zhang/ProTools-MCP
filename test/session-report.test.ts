@@ -13,21 +13,23 @@ test('the export request is string-only and never names an output path', () => {
   }
 });
 
-test('exported track labels resolve by exact name or by a format suffix on a non-mono track only', () => {
+test('exported track labels resolve only when exact and format-suffix interpretations identify one track', () => {
   const tracks = [
     { id: 'a', name: 'DX', format: 'TFormat_Mono' }, { id: 'b', name: 'AMB', format: 'TFormat_7_1_2' },
     { id: 'c', name: 'BGM', format: 'TFormat_Stereo' }, { id: 'd', name: 'BGM (立体声)', format: 'TFormat_Mono' },
-    { id: 'e', name: 'Mono', format: 'TFormat_Mono' }, { id: 'f', name: 'Twin', format: 'TFormat_Stereo' }, { id: 'g', name: 'Twin', format: 'TFormat_Stereo' },
+    { id: 'e', name: 'Mono', format: 1 }, { id: 'f', name: 'Twin', format: 'TFormat_Stereo' }, { id: 'g', name: 'Twin', format: 'TFormat_Stereo' },
   ];
   const result = matchExportedTracks(['DX', 'AMB (7.1.2)', 'BGM (立体声)', 'Mono (单声道)', 'Twin', 'Missing', 'AMB (7.1.2) extra'], tracks);
   assert.equal(result.get('DX')?.id, 'a');
   assert.equal(result.get('AMB (7.1.2)')?.id, 'b');
-  // An exact name wins over the suffix reading of another track.
-  assert.equal(result.get('BGM (立体声)')?.id, 'd');
+  assert.equal(result.get('BGM (立体声)'), null);
   assert.equal(result.get('Mono (单声道)'), null);
   assert.equal(result.get('Twin'), null);
   assert.equal(result.get('Missing'), null);
   assert.equal(result.get('AMB (7.1.2) extra'), null);
+  assert.deepEqual([...matchExportedTracks(['AMB', 'AMB (7.1.2)', 'DX', 'DX'], tracks)], [
+    ['AMB', null], ['AMB (7.1.2)', null], ['DX', null],
+  ]);
 });
 
 const clip = (name: string, kind: TimelineClip['kind'] = 'clip'): TimelineClip =>

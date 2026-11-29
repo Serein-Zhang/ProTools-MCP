@@ -40,6 +40,11 @@ function active(v: unknown): boolean {
   throw new Error('Unknown edit selection attribute; refusing to infer targets');
 }
 function sorted(v: string[]): string[] { return [...v].sort(); }
+function countsBy(rows: Row[], key: string): Map<unknown, number> {
+  const counts = new Map<unknown, number>();
+  for (const row of rows) counts.set(row[key], (counts.get(row[key]) ?? 0) + 1);
+  return counts;
+}
 interface CollapsedFolder { track_id: string; track_name: string; folder_id: string; folder_name: string }
 /**
  * Closed folders (is_open false) above each track, following parent_folder_id. Pro Tools selects such a
@@ -95,13 +100,15 @@ export class EditTools {
     if (!['replace', 'add', 'subtract'].includes(mode)) throw new Error('Unknown track selection mode');
     await this.preflight();
     const before = await this.ctx.tracks();
+    const byId = new Map(before.map(t => [t.id, t])), nameCounts = countsBy(before, 'name');
+    const idCounts = countsBy(before, 'id'), requested = new Set(targetIds);
     const targets = targetIds.map(id => {
-      const target = before.find(t => t.id === id);
-      if (!target || before.filter(t => t.name === target.name).length !== 1) throw new Error('Missing track ID or ambiguous track name');
+      const target = byId.get(id);
+      if (!target || idCounts.get(id) !== 1 || nameCounts.get(target.name) !== 1) throw new Error('Missing or ambiguous track ID or track name');
       return target;
     });
     const old = before.filter(t => explicit(attr(t).is_selected)).map(t => String(t.id));
-    const expected = mode === 'replace' ? targetIds : mode === 'add' ? [...new Set([...old, ...targetIds])] : old.filter(id => !targetIds.includes(id));
+    const expected = mode === 'replace' ? targetIds : mode === 'add' ? [...new Set([...old, ...targetIds])] : old.filter(id => !requested.has(id));
     await this.preflight();
     if (!isDeepStrictEqual(await this.ctx.tracks(), before)) throw new Error('Tracks changed before selection; no command sent');
     if (!isDeepStrictEqual(sorted(old), sorted(expected))) await this.ctx.request('SelectTracksByName', {
@@ -152,16 +159,18 @@ export class EditTools {
     const id = str(args.clip_id, 'clip_id'), expected = str(args.expected_name, 'expected_name'), name = str(args.new_name, 'new_name');
     if (name.length > 128) throw new Error('Clip name exceeds 128 characters');
     await this.preflight();
-    const before = await this.ctx.clips(), target = before.find(c => c.clip_id === id);
+    const before = await this.ctx.clips(), beforeById = new Map(before.map(c => [c.clip_id, c])), target = beforeById.get(id);
+    if (beforeById.size !== before.length) throw new Error('Clip ID/name missing, changed or ambiguous');
     if (!target || target.clip_full_name !== expected || before.filter(c => c.clip_full_name === expected).length !== 1) throw new Error('Clip ID/name missing, changed or ambiguous');
     if (before.some(c => c.clip_id !== id && c.clip_full_name === name)) throw new Error('Clip name already exists');
     if (name === expected) return { changed: false, clip: target, verified: true };
     await this.preflight();
     if (!isDeepStrictEqual(await this.ctx.clips(), before)) throw new Error('Clip list changed before rename; no command sent');
     await this.ctx.request('RenameTargetClip', { clip_name: expected, new_name: name, rename_file: false });
-    const after = await this.ctx.clips(), actual = after.find(c => c.clip_id === id);
-    if (!actual || actual.clip_full_name !== name || !isDeepStrictEqual(sorted(before.map(c => String(c.clip_id))), sorted(after.map(c => String(c.clip_id))))) throw new Error('Clip rename identity/name readback mismatch; no automatic retry');
-    for (const c of before) if (c.clip_id !== id && !isDeepStrictEqual(c, after.find(a => a.clip_id === c.clip_id))) throw new Error('Clip rename changed other clips; inspect linked multichannel names before retrying');
+    const after = await this.ctx.clips(), afterById = new Map(after.map(c => [c.clip_id, c])), actual = afterById.get(id);
+    if (!actual || actual.clip_full_name !== name || after.length !== before.length || afterById.size !== after.length ||
+        before.some(c => !afterById.has(c.clip_id))) throw new Error('Clip rename identity/name readback mismatch; no automatic retry');
+    for (const c of before) if (c.clip_id !== id && !isDeepStrictEqual(c, afterById.get(c.clip_id))) throw new Error('Clip rename changed other clips; inspect linked multichannel names before retrying');
     const withoutNames = (c: Row) => Object.fromEntries(Object.entries(c).filter(([k]) => !['clip_full_name', 'clip_root_name'].includes(k)));
     if (!isDeepStrictEqual(withoutNames(target), withoutNames(actual))) throw new Error('Clip rename changed non-name metadata');
     return { changed: true, clip: actual, renamed_source_file: false, verified: true };
@@ -208,7 +217,8 @@ export class EditTools {
     }
     const response = await this.ctx.request(EDIT_ACTIONS[action], params);
     const after = await this.getSelection();
-    const lost = (before.track_ids as string[]).filter(id => !(after.track_ids as string[]).includes(id));
+    const selected = new Set(after.track_ids as string[]);
+    const lost = (before.track_ids as string[]).filter(id => !selected.has(id));
     if (lost.length && !(after.track_ids as string[]).length) {
       throw new Error(`${EDIT_ACTIONS[action]} was accepted, but the edit selection lost all its tracks (before ${JSON.stringify(before.track_ids)}, after none). `
         + 'Pro Tools most likely changed nothing, as it does for tracks inside a closed folder or hidden tracks. Check the timeline; nothing was retried or undone.');
@@ -226,7 +236,8 @@ export class EditTools {
     const tracks = await this.ctx.tracks(), clips = await this.ctx.clips();
     const track = tracks.find(t => t.id === trackId);
     if (!track || !['TType_Audio', 'TT_Audio', 'AudioTrack'].includes(String(track.type))) throw new Error('Destination must be a fresh audio track ID');
-    for (const id of clipIds) if (clips.filter(c => c.clip_id === id).length !== 1) throw new Error('Missing or ambiguous source clip ID');
+    const clipCounts = countsBy(clips, 'clip_id');
+    for (const id of clipIds) if (clipCounts.get(id) !== 1) throw new Error('Missing or ambiguous source clip ID');
     await this.preflight();
     if (!isDeepStrictEqual(await this.ctx.tracks(), tracks) || !isDeepStrictEqual(await this.ctx.clips(), clips)) throw new Error('Tracks or clips changed before placement');
     const response = await this.ctx.request('SpotClipsByID', { src_clips: clipIds, dst_track_id: trackId,

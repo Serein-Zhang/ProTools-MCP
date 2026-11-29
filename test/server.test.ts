@@ -111,3 +111,64 @@ test('get_server_status reports the package version and current GUI limits', asy
     await server.close();
   }
 });
+
+test('the largest advertised HUI ramp passes the MCP element limit', async () => {
+  const points = Array.from({ length: 2000 }, (_, ms) => ({ ms, value: ms }));
+  const server = createServer({ execute: async (_name, args) => ({ count: (args.points as unknown[]).length }) }, loadConfig({}));
+  const client = new Client({ name: 'test', version: '1' });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a); await client.connect(b);
+  try {
+    const result = await client.callTool({ name: 'hui_write_fader_ramp', arguments: {
+      expected_session_path: '/test.ptx', channel: 0, expected_strip_name: 'DX', while_stopped: true, points,
+    } });
+    assert.deepEqual(result.structuredContent, { count: 2000 });
+  } finally { await client.close(); await server.close(); }
+});
+
+test('MCP cancellation drops a queued playback request before the host receives it', async () => {
+  const { ProToolsService } = await import('../src/service.js');
+  const path = '/Sessions/Queued.ptx';
+  let release!: () => void, queued!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const accepted = new Promise<void>(resolve => { queued = resolve; });
+  const commands: string[] = [];
+  const service = new ProToolsService({
+    close() {},
+    async request(command) {
+      commands.push(command);
+      const bodies: Record<string, Record<string, unknown>> = {
+        GetSessionName: { session_name: 'Queued' }, GetSessionPath: { session_path: path },
+        GetTrackList: { track_list: [] }, GetTransportState: { current_setting: 'TState_TransportStopped' },
+        GetTransportArmed: { is_transport_armed: false },
+      };
+      if (command === 'GetTrackList') await hold;
+      return { header: {}, body: bodies[command] ?? {}, warnings: [] };
+    },
+  }, { permissions: ['transport'] });
+  let cancelled!: () => void;
+  const arrived = new Promise<void>(resolve => { cancelled = resolve; });
+  const server = createServer({ execute(name, args, signal) {
+    if (name === 'play') {
+      signal?.addEventListener('abort', cancelled, { once: true });
+      queued();
+    }
+    return service.execute(name, args, signal);
+  } }, loadConfig({}));
+  const client = new Client({ name: 'test', version: '1' });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a); await client.connect(b);
+  try {
+    const reading = client.callTool({ name: 'get_track_list' });
+    const controller = new AbortController();
+    const write = client.callTool({ name: 'play', arguments: { expected_session_path: path } }, undefined, { signal: controller.signal });
+    await accepted;
+    controller.abort();
+    await assert.rejects(write);
+    await arrived;
+    release();
+    await reading;
+    await client.callTool({ name: 'get_transport_state' }); // Serial queue drained.
+    assert.equal(commands.includes('TogglePlayState'), false);
+  } finally { release(); await client.close(); await server.close(); }
+});

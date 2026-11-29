@@ -142,7 +142,7 @@ npm run call -- set_timeline_range '{"expected_session_path":"/absolute/path/to/
 
 ## 权限与工程身份
 
-默认 `PT_MCP_PERMISSIONS` 为空，改变状态的工具均被拒绝。可按需要启用这些类别：
+发布启动器在未设置 `PT_MCP_PERMISSIONS` 时启用以下 11 类权限。显式设置空值 `PT_MCP_PERMISSIONS=` 可启用只读模式。
 
 ```dotenv
 PT_MCP_PERMISSIONS=navigation,markers,transport,editing,tracks,mix,routing,session,export,recording,advanced
@@ -155,7 +155,7 @@ PT_MCP_EXPECTED_SESSION_PATH=
 
 通用 `OpenSession` / `CreateSession` 及 `session_command` 的 `open` / `create` 支持明确的 `expected_session_path: null`。这只表示“当前没有打开工程”，并非通配符：服务必须取得无工程证据和正面的 HostReady 状态；任何已打开但未保存的工程、身份不明或连接失败都会阻止此分支。设置了固定工程限制时，不允许从无工程状态执行这两项写入。
 
-`session_command open` 在已有工程打开时，先按 `save_current`（默认 `false`）关闭当前工程，再打开目标：Pro Tools 自己的 OpenSession 会不经询问保存当前工程，从 Session File Backups 打开的备份还会弹“储存工程为”写出 `X.恢复.ptx`，所以通用 `execute_command OpenSession` 在有工程打开时直接拒绝。返回的 `previous_session` 用文件修改时间报告旧工程是否被写盘（`file_modified`）以及旁边新写出的 .ptx（`ptx_written`）。加载期间 PTSL 不回话：OpenSession 15 秒内没回就改为轮询工程路径，最长 `wait_seconds`（默认 600）。等不到时报错说明 PACE “Software Activation” 窗口（经 `ps` 识别，出现即停止等待）和 Pro Tools 对话框，并挡住其他写操作；处理完对话框后调 `get_session_info`，它会在 `pending_open` 里报告结果并解除阻挡。没有工程打开时 `get_session_info` 返回 `session: null`。
+`session_command open` 先确认目标是可读的普通 .ptx 文件。在已有工程打开时，按 `save_current`（默认 `false`）关闭当前工程，再打开目标：Pro Tools 自己的 OpenSession 会不经询问保存当前工程，从 Session File Backups 打开的备份还会弹“储存工程为”写出 `X.恢复.ptx`，所以通用 `execute_command OpenSession` 在有工程打开时直接拒绝。返回的 `previous_session` 用文件修改时间报告旧工程是否被写盘（`file_modified`）以及旁边新写出的 .ptx（`ptx_written`）。加载期间 PTSL 不回话：OpenSession 15 秒内没回就改为轮询工程路径，最长 `wait_seconds`（默认 600）。等不到时报错说明 PACE “Software Activation” 窗口（经 `ps` 识别，出现即停止等待）和 Pro Tools 对话框，并挡住其他写操作；处理完对话框后调 `get_session_info`，它会在 `pending_open` 里报告结果并解除阻挡。没有工程打开时 `get_session_info` 返回 `session: null`。
 
 `HostReadyCheck`、`GetPTSLVersion` 可在无工程状态下查询；专用 `get_task_status` 无需打开工程；其余通用命令需要已打开且已保存的工程。关闭、打开、创建、另存工程的通用调用返回前后身份，不会自动授予对新工程的后续操作权限。
 
@@ -163,7 +163,7 @@ PT_MCP_EXPECTED_SESSION_PATH=
 
 `delete_tracks` 会删除指定轨道及其内容，要求 IDs 与预期名称匹配，并显式指定备用 playlist 和 automation 处理；保留文件夹成员不等于保留被删除轨道的内容。`clear_track_outputs` 只清除轨道分配，不删除 signal path。输出 IDs 的读回不证明物理端口、Atmos 路径或实际声音正确。`set_session_settings`、导入导出、freeze、history 和 save 等操作也有超出界面显示的效果，各自的权限和验证范围不能互相替代。
 
-写操作超时或断连时，结果可能未知，服务器不会自动重试。错误会保留可取得的任务编号、状态、进度和宿主正文。遇到 Queued / Pending / InProgress / WaitingForUserInput，当前进程会阻止后续写入，直到 `get_task_status` 查到同一任务的 Completed 或 Failed；无编号、过期任务或坏终态不会被当作完成，也不会自动解锁。查询仍可使用。阻塞仅保存在当前进程中，重启会丢失它，因此重启不能作为宿主任务已结束的证据。先读取当前状态再决定后续动作。所有操作在**单个服务进程**内串行执行；不同 MCP 客户端启动的多个服务进程，以及用户界面操作，不共享该队列。PTSL 没有供本项目使用的跨命令事务，前后身份检查不能消除所有并发竞态。
+客户端取消仍在排队或尚未派发首个写操作的请求时，服务停止该请求。首个写操作交给宿主后，服务继续读回并完成必要的收尾。写操作超时或断连时，结果可能未知，服务器不会自动重试。错误会保留可取得的任务编号、状态、进度和宿主正文。遇到 Queued / Pending / InProgress / WaitingForUserInput，当前进程会阻止后续写入，直到 `get_task_status` 查到同一任务的 Completed 或 Failed；无编号、过期任务或坏终态不会被当作完成，也不会自动解锁。查询仍可使用。阻塞仅保存在当前进程中，重启会丢失它，因此重启不能作为宿主任务已结束的证据。先读取当前状态再决定后续动作。所有操作在**单个服务进程**内串行执行；不同 MCP 客户端启动的多个服务进程，以及用户界面操作，不共享该队列。PTSL 没有供本项目使用的跨命令事务，前后身份检查不能消除所有并发竞态。
 
 若只有 deadline/断连错误、没有宿主报告的上述运行中状态，本轮实现不会建立永久写入阻塞；这不代表写入未发生或可以安全重试，仍应先只读检查实际状态。每次 `npm run call` 都启动独立服务进程，不能利用新进程绕过对未结束任务的检查。
 

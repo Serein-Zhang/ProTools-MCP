@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,8 @@ import { promisify } from 'node:util';
 const execute = promisify(execFile);
 const root = fileURLToPath(new URL('../', import.meta.url));
 const keys = ['PT_MCP_PERMISSIONS', 'PT_MCP_EXPECTED_SESSION_PATH', 'PTSL_SERVER_ADDRESS',
-  'PTSL_TIMEOUT_MS', 'PTSL_VERSION', 'PTSL_PROTO_PATH', 'PTSL_CATALOG_PATH'] as const;
+  'PTSL_TIMEOUT_MS', 'PTSL_VERSION', 'PTSL_PROTO_PATH', 'PTSL_CATALOG_PATH',
+  'PT_MCP_UI_BRIDGE', 'PT_MCP_UI_LAUNCHER', 'PT_MCP_FFMPEG', 'PT_MCP_FFPROBE'] as const;
 async function fixture(built = true): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), 'protools-call-test-'));
   await mkdir(join(directory, 'scripts'));
@@ -35,6 +36,11 @@ server.registerTool('get_server_status', { inputSchema: {} }, async () => {
     .flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]]));
   return { content: [{ type: 'text', text: JSON.stringify(values) }], structuredContent: values };
 });
+for (const name of ['session_command', 'media_command', 'hui_write_fader_ramp', 'qc_audio_files']) {
+  server.registerTool(name, {}, async () => ({ content: [{ type: 'text', text: 'ok' }], structuredContent: { ok: true } }));
+}
+server.registerTool('ui_refused', {}, async () => ({ content: [{ type: 'text', text: 'Unknown delivery' }], structuredContent: { ok: false, delivered: null } }));
+server.registerTool('protocol_error', {}, async () => ({ isError: true, content: [{ type: 'text', text: 'MCP refusal' }] }));
 await server.connect(new StdioServerTransport());
 process.stdin.on('end', () => { void server.close(); });
 `);
@@ -60,9 +66,55 @@ test('CLI forwards supported explicit configuration, including empty read-only o
       PT_MCP_PERMISSIONS: '', PT_MCP_EXPECTED_SESSION_PATH: '/fixture/override.ptx',
       PTSL_SERVER_ADDRESS: '127.0.0.1:31417', PTSL_TIMEOUT_MS: '2500', PTSL_VERSION: '2026.5.0',
       PTSL_PROTO_PATH: '/fixture/override.proto', PTSL_CATALOG_PATH: '/fixture/override.json',
+      PT_MCP_UI_BRIDGE: '/fixture/ui', PT_MCP_UI_LAUNCHER: '/fixture/launcher', PT_MCP_FFMPEG: '/fixture/ffmpeg', PT_MCP_FFPROBE: '/fixture/ffprobe',
     };
     const result = await runCall(directory, { ...overrides, PTSL_UNSUPPORTED_TEST: 'not-forwarded', CALL_CLI_PRIVATE_TEST: 'not-forwarded' });
     assert.deepEqual(result, overrides);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('CLI exits nonzero and prints structured refusal and protocol errors as JSON', async () => {
+  const directory = await fixture();
+  try {
+    for (const [name, expected] of [['ui_refused', { ok: false, delivered: null }], ['protocol_error', [{ type: 'text', text: 'MCP refusal' }]]] as const) {
+      await assert.rejects(execute(process.execPath, ['--import', 'tsx', 'scripts/call.ts', name], {
+        cwd: directory, env: environment(), timeout: 15000,
+      }), error => {
+        const failure = error as Error & { code: number; stdout: string };
+        assert.equal(failure.code, 1);
+        assert.deepEqual(JSON.parse(failure.stdout), expected);
+        return true;
+      });
+    }
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('CLI lets long tools use their own wait budgets and preserves the normal short-tool timeout', async () => {
+  const directory = await fixture();
+  try {
+    const log = join(directory, 'timers.log'), preload = join(directory, 'timers.mjs');
+    await writeFile(preload, `import { appendFileSync } from 'node:fs';
+const timer = globalThis.setTimeout;
+globalThis.setTimeout = (handler, delay, ...args) => {
+  if (delay >= 60_000) appendFileSync(${JSON.stringify(log)}, String(delay) + '\\n');
+  return timer(handler, delay, ...args);
+};`);
+    const cases: Array<[string, Record<string, unknown>, number]> = [
+      ['get_server_status', {}, 60_000],
+      ['session_command', { action: 'open' }, 900_000],
+      ['media_command', { action: 'bounce_track' }, 3_900_000],
+      ['media_command', { action: 'export_mix', wait_seconds: 14_400 }, 14_700_000],
+      ['hui_write_fader_ramp', { points: [{ ms: 0, value: 10 }, { ms: 600_000, value: 20 }] }, 900_000],
+      ['qc_audio_files', { max_files: 2 }, 3_960_000],
+    ];
+    for (const [name, fields, expected] of cases) {
+      await writeFile(log, '');
+      await execute(process.execPath, ['--import', preload, '--import', 'tsx', 'scripts/call.ts', name, JSON.stringify(fields)], {
+        cwd: directory, env: environment(), timeout: 15000,
+      });
+      const delays = (await readFile(log, 'utf8')).trim().split('\n').map(Number);
+      assert.equal(delays.at(-1), expected, name);
+    }
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 

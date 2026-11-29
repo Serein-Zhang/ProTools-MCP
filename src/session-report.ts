@@ -18,23 +18,49 @@ export function sessionTextRequest(withLists: boolean): Row {
  * suffix form on a non-mono track. Anything not uniquely resolved maps to null.
  */
 export function matchExportedTracks(labels: readonly string[], tracks: readonly Row[]): Map<string, Row | null> {
+  const exact = new Map<string, Row | null>(), multichannel = new Map<string, Row | null>();
+  for (const track of tracks) {
+    if (typeof track.name !== 'string') continue;
+    exact.set(track.name, exact.has(track.name) ? null : track);
+    const format = track.format;
+    const isMultichannel = typeof format === 'number' ? format > 1 && format !== 35
+      : typeof format === 'string' && /^(?:TF|TFormat)_/.test(format) && !/_(?:Mono|None|Unknown)$/.test(format);
+    if (isMultichannel) multichannel.set(track.name, multichannel.has(track.name) ? null : track);
+  }
+
   const result = new Map<string, Row | null>();
+  const matchedLabels = new Map<Row, string>();
   for (const label of labels) {
-    const exact = tracks.filter(t => t.name === label);
-    const suffixed = tracks.filter(t => typeof t.name === 'string' && t.name !== label && t.format !== 'TFormat_Mono' &&
-      label.startsWith(`${t.name} (`) && label.endsWith(')'));
-    const candidates = exact.length ? exact : suffixed;
-    result.set(label, exact.length <= 1 && candidates.length === 1 ? candidates[0]! : null);
+    let candidate = exact.get(label);
+    if (label.endsWith(')')) {
+      for (let suffix = label.indexOf(' ('); suffix !== -1; suffix = label.indexOf(' (', suffix + 2)) {
+        const match = multichannel.get(label.slice(0, suffix));
+        if (match !== undefined) candidate = candidate === undefined ? match : null;
+      }
+    }
+    if (candidate) {
+      const other = matchedLabels.get(candidate);
+      if (other !== undefined) { result.set(other, null); candidate = null; }
+      else matchedLabels.set(candidate, label);
+    }
+    result.set(label, candidate ?? null);
   }
   return result;
 }
 
 interface SourceIndex { clips: Map<string, SessionClipSource[]>; files: Map<string, SessionFile[]> }
+function groupByName<T extends { name: string }>(rows: readonly T[]): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const group = groups.get(row.name);
+    if (group) group.push(row);
+    else groups.set(row.name, [row]);
+  }
+  return groups;
+}
+
 export function indexSources(report: Pick<TimelineExport, 'clip_sources' | 'files'>): SourceIndex {
-  const clips = new Map<string, SessionClipSource[]>(), files = new Map<string, SessionFile[]>();
-  for (const clip of report.clip_sources) clips.set(clip.name, [...clips.get(clip.name) ?? [], clip]);
-  for (const file of report.files) files.set(file.name, [...files.get(file.name) ?? [], file]);
-  return { clips, files };
+  return { clips: groupByName(report.clip_sources), files: groupByName(report.files) };
 }
 
 /** Clip and file names are not unique keys. A name shared by several entries is reported as ambiguous, never picked. */

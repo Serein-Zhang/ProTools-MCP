@@ -54,15 +54,31 @@ export function framesToSamples(frames: number, rate: EdlRate, sampleRate: numbe
 /** Parse a CMX3600 edit decision list. Unrecognized non-comment lines are reported, never silently dropped. */
 export function parseEdl(text: string, rate: EdlRate): Edl {
   if (!Object.hasOwn(RATES, rate)) throw new Error(`frame_rate must be one of ${Object.keys(RATES).join(', ')}`);
-  const edl: Edl = { title: null, drop_frame: false, frame_rate: rate, events: [], warnings: [] };
+  const lines = text.replace(/^﻿/, '').split(/\r?\n/).map(line => line.trim());
+  let declaredDropFrame: boolean | undefined;
+  let inferredDropFrame = false;
+  for (const [index, line] of lines.entries()) {
+    const fcm = /^FCM:\s*(.*)$/i.exec(line);
+    if (!fcm) {
+      if (!inferredDropFrame && line.includes(';') && EVENT.exec(line)?.slice(6, 10).some(tc => tc!.includes(';'))) inferredDropFrame = true;
+      continue;
+    }
+    const mode = /^(NON[- ]DROP|DROP)\s+FRAME$/i.exec(fcm[1]!.trim());
+    if (!mode) throw new Error(`EDL line ${index + 1}: unsupported FCM timecode mode`);
+    const drop = mode[1]!.toUpperCase() === 'DROP';
+    if (declaredDropFrame !== undefined && drop !== declaredDropFrame) {
+      throw new Error(`EDL line ${index + 1}: mixed drop-frame and non-drop-frame FCM declarations`);
+    }
+    declaredDropFrame = drop;
+  }
+  const drop = declaredDropFrame ?? inferredDropFrame;
+  const edl: Edl = { title: null, drop_frame: drop, frame_rate: rate, events: [], warnings: [] };
   let current: EdlEvent | undefined;
-  for (const [index, raw] of text.replace(/^﻿/, '').split(/\r?\n/).entries()) {
-    const line = raw.trim();
+  for (const [index, line] of lines.entries()) {
     if (!line) continue;
     const title = /^TITLE:\s*(.*)$/i.exec(line);
     if (title) { edl.title = title[1]!.trim(); continue; }
-    const fcm = /^FCM:\s*(.*)$/i.exec(line);
-    if (fcm) { edl.drop_frame = /^DROP/i.test(fcm[1]!.trim()); continue; }
+    if (/^FCM:/i.test(line)) continue;
     if (line.startsWith('*')) {
       const comment = line.slice(1).trim();
       if (!current) continue;
@@ -72,37 +88,144 @@ export function parseEdl(text: string, rate: EdlRate): Edl {
       if (source) current.source_file = source[1]!.trim();
       continue;
     }
-    const motion = /^M2\s+(\S+)\s+(-?[\d.]+)/i.exec(line);
-    if (motion) { if (current) current.speed_fps = Number(motion[2]); continue; }
+    const motion = /^M2\s+\S+\s+([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:\s|$)/i.exec(line);
+    if (motion && current) { current.speed_fps = Number(motion[1]); continue; }
     const m = EVENT.exec(line);
     if (!m) { edl.warnings.push(`Line ${index + 1} was not recognized and was skipped: ${line.slice(0, 80)}`); continue; }
-    const drop = edl.drop_frame || m.slice(6, 10).some(tc => tc!.includes(';'));
-    const frames = m.slice(6, 10).map(tc => timecodeToFrames(tc!, rate, drop)) as [number, number, number, number];
+    const timecodes = m.slice(6, 10) as [string, string, string, string];
+    if (!drop && timecodes.some(tc => tc.includes(';'))) {
+      throw new Error(`EDL line ${index + 1}: drop-frame labels conflict with the non-drop-frame FCM declaration`);
+    }
+    const frames = timecodes.map(tc => timecodeToFrames(tc, rate, drop)) as [number, number, number, number];
     if (frames[1] < frames[0] || frames[3] < frames[2]) throw new Error(`EDL line ${index + 1}: out point precedes in point`);
     current = { line: index + 1, event: m[1]!, reel: m[2]!, track: m[3]!.toUpperCase(), transition: m[4]!.toUpperCase(), transition_frames: m[5] === undefined ? null : Number(m[5]),
       source_in: m[6]!, source_out: m[7]!, record_in: m[8]!, record_out: m[9]!,
       source_in_frames: frames[0], source_out_frames: frames[1], record_in_frames: frames[2], record_out_frames: frames[3],
       clip_name: null, source_file: null, comments: [], speed_fps: null };
-    edl.drop_frame = drop;
     edl.events.push(current);
   }
   if (!edl.events.length) throw new Error('No CMX3600 events were found; check that the file is an EDL and not an XML or AAF export');
   return edl;
 }
 
-interface Segment { source: string; source_in: number; source_out: number; old_in: number; old_out: number; new_in: number; new_out: number; offset: number; ambiguous: boolean }
+type Span = [start: number, end: number];
+interface SourceIndex { events: EdlEvent[]; latestEnds: number[] }
+interface Match { previous: EdlEvent; start: number; end: number; ambiguous: boolean }
+interface Segment { track: string; old_in: number; old_out: number; new_in: number; new_out: number; offset: number; ambiguous: boolean }
 const sourceKey = (event: EdlEvent): string => event.clip_name ?? event.reel;
-/** Record ranges of [from, to) not covered by the given sorted ranges. */
-function gaps(from: number, to: number, covered: Array<[number, number]>): Array<[number, number]> {
-  const out: Array<[number, number]> = [];
+const sourceTrackKey = (event: EdlEvent): string => JSON.stringify([event.track, sourceKey(event)]);
+const offsetOf = (event: EdlEvent): number => event.record_in_frames - event.source_in_frames;
+const sourceEnd = (event: EdlEvent): number => event.speed_fps === null
+  ? Math.min(event.source_out_frames, event.record_out_frames - offsetOf(event)) : event.source_out_frames;
+
+/** Record ranges of [from, to) not covered by the given ranges. */
+function gaps(from: number, to: number, covered: Span[]): Span[] {
+  const out: Span[] = [];
   let cursor = from;
-  for (const [start, end] of [...covered].sort((a, b) => a[0] - b[0])) {
-    if (start > cursor) out.push([cursor, Math.min(start, to)]);
+  for (const [start, end] of covered.sort((a, b) => a[0] - b[0])) {
+    if (start > cursor) out.push([cursor, start]);
     cursor = Math.max(cursor, end);
-    if (cursor >= to) break;
   }
   if (cursor < to) out.push([cursor, to]);
-  return out.filter(([start, end]) => end > start);
+  return out;
+}
+
+function groupSources(events: EdlEvent[]): Map<string, SourceIndex> {
+  const groups = new Map<string, SourceIndex>();
+  for (const event of events) {
+    const key = sourceTrackKey(event);
+    let group = groups.get(key);
+    if (!group) { group = { events: [], latestEnds: [] }; groups.set(key, group); }
+    group.events.push(event);
+  }
+  for (const group of groups.values()) {
+    group.events.sort((a, b) => a.source_in_frames - b.source_in_frames);
+    let latestEnd = 0;
+    for (const event of group.events) {
+      latestEnd = Math.max(latestEnd, sourceEnd(event));
+      group.latestEnds.push(latestEnd);
+    }
+  }
+  return groups;
+}
+
+function overlappingSources(group: SourceIndex | undefined, event: EdlEvent): Array<Omit<Match, 'ambiguous'>> {
+  if (!group) return [];
+  const endOfEvent = sourceEnd(event);
+  const overlaps: Array<Omit<Match, 'ambiguous'>> = [];
+  let low = 0, high = group.events.length;
+  // Prefix maxima allow an early start even when a long event overlaps later events.
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (group.latestEnds[mid]! <= event.source_in_frames) low = mid + 1;
+    else high = mid;
+  }
+  for (let index = low; index < group.events.length; index++) {
+    const previous = group.events[index]!;
+    if (previous.source_in_frames >= endOfEvent) break;
+    const start = Math.max(previous.source_in_frames, event.source_in_frames), end = Math.min(sourceEnd(previous), endOfEvent);
+    if (end > start) overlaps.push({ previous, start, end });
+  }
+  return overlaps;
+}
+
+/** Split only where the chosen use or the number of competing uses changes. */
+function matchSources(group: SourceIndex | undefined, event: EdlEvent): Match[] {
+  const candidates = overlappingSources(group, event);
+  if (candidates.length <= 1) return candidates.map(candidate => ({ ...candidate, ambiguous: false }));
+  const nextOffset = offsetOf(event);
+  candidates.sort((a, b) => Math.abs(nextOffset - offsetOf(a.previous)) - Math.abs(nextOffset - offsetOf(b.previous)) || a.previous.line - b.previous.line);
+  const boundaries = candidates.flatMap(({ start, end }, rank) => [{ frame: start, rank, start: true }, { frame: end, rank, start: false }])
+    .sort((a, b) => a.frame - b.frame);
+  const active = new Set<number>();
+  const nearest: number[] = []; // Min-heap of candidate ranks, with ended ranges removed when they reach the top.
+  const matches: Match[] = [];
+  for (let index = 0; index < boundaries.length;) {
+    const frame = boundaries[index]!.frame;
+    do {
+      const edge = boundaries[index++]!;
+      if (edge.start) {
+        active.add(edge.rank);
+        let slot = nearest.length;
+        nearest.push(edge.rank);
+        while (slot > 0) {
+          const parent = Math.floor((slot - 1) / 2);
+          if (nearest[parent]! <= edge.rank) break;
+          nearest[slot] = nearest[parent]!;
+          slot = parent;
+        }
+        nearest[slot] = edge.rank;
+      } else active.delete(edge.rank);
+    } while (boundaries[index]?.frame === frame);
+    if (!active.size) continue;
+    while (!active.has(nearest[0]!)) {
+      const tail = nearest.pop()!;
+      let slot = 0;
+      while (slot * 2 + 1 < nearest.length) {
+        const left = slot * 2 + 1, right = left + 1;
+        const child = right < nearest.length && nearest[right]! < nearest[left]! ? right : left;
+        if (nearest[child]! >= tail) break;
+        nearest[slot] = nearest[child]!;
+        slot = child;
+      }
+      nearest[slot] = tail;
+    }
+    const { previous } = candidates[nearest[0]!]!;
+    const end = boundaries[index]!.frame;
+    const ambiguous = active.size > 1, last = matches.at(-1);
+    if (last?.previous === previous && last.end === frame && last.ambiguous === ambiguous) last.end = end;
+    else matches.push({ previous, start: frame, end, ambiguous });
+  }
+  return matches;
+}
+
+type Coverage = Map<EdlEvent, Span[]>;
+function cover(coverage: Coverage, event: EdlEvent, start: number, end: number): Span {
+  const span: Span = [start + offsetOf(event), end + offsetOf(event)];
+  let ranges = coverage.get(event);
+  if (!ranges) { ranges = []; coverage.set(event, ranges); }
+  ranges.push(span);
+  return span;
 }
 
 /**
@@ -118,60 +241,71 @@ export function compareEdl(oldEdl: Edl, newEdl: Edl, options: { track?: string; 
   const pick = (edl: Edl): EdlEvent[] => edl.events.filter(event => event.record_out_frames > event.record_in_frames && (track === undefined || event.track === track || (track === 'V' && event.track.startsWith('V'))));
   const oldEvents = pick(oldEdl), newEvents = pick(newEdl);
   if (!oldEvents.length || !newEvents.length) throw new Error(`No events on track ${track ?? '(any)'} in ${oldEvents.length ? 'the new' : 'the old'} EDL`);
-  const skipped = [...oldEvents, ...newEvents].filter(event => event.speed_fps !== null).length;
-  const bySource = new Map<string, EdlEvent[]>();
-  for (const event of oldEvents) if (event.speed_fps === null) bySource.set(sourceKey(event), [...bySource.get(sourceKey(event)) ?? [], event]);
+  const oldRegular = oldEvents.filter(event => event.speed_fps === null);
+  const newRegular = newEvents.filter(event => event.speed_fps === null);
+  const oldMotion = oldEvents.filter(event => event.speed_fps !== null);
+  const newMotion = newEvents.filter(event => event.speed_fps !== null);
+  const skipped = oldMotion.length + newMotion.length;
+  const bySource = groupSources(oldRegular);
+  const oldCovered: Coverage = new Map(), newCovered: Coverage = new Map();
 
   const segments: Segment[] = [];
-  for (const next of newEvents) {
-    if (next.speed_fps !== null) continue;
-    const candidates = (bySource.get(sourceKey(next)) ?? []).map(previous => {
-      const start = Math.max(previous.source_in_frames, next.source_in_frames), end = Math.min(previous.source_out_frames, next.source_out_frames);
-      return { previous, start, end };
-    }).filter(candidate => candidate.end > candidate.start);
-    // Material used more than once in the old cut: keep, for each stretch, the use that moved least.
-    const taken: Array<[number, number]> = [];
-    for (const { previous, start, end } of candidates.sort((a, b) =>
-      Math.abs((next.record_in_frames - next.source_in_frames) - (a.previous.record_in_frames - a.previous.source_in_frames)) -
-      Math.abs((next.record_in_frames - next.source_in_frames) - (b.previous.record_in_frames - b.previous.source_in_frames)))) {
-      for (const [from, to] of gaps(start, end, taken)) {
-        const oldIn = previous.record_in_frames + (from - previous.source_in_frames), newIn = next.record_in_frames + (from - next.source_in_frames);
-        segments.push({ source: sourceKey(next), source_in: from, source_out: to, old_in: oldIn, old_out: oldIn + (to - from), new_in: newIn, new_out: newIn + (to - from),
-          offset: newIn - oldIn, ambiguous: candidates.length > 1 });
-        taken.push([from, to]);
-      }
+  for (const next of newRegular) {
+    for (const { previous, start, end, ambiguous } of matchSources(bySource.get(sourceTrackKey(next)), next)) {
+      const [oldIn, oldOut] = cover(oldCovered, previous, start, end);
+      const [newIn, newOut] = cover(newCovered, next, start, end);
+      segments.push({ track: next.track, old_in: oldIn, old_out: oldOut, new_in: newIn, new_out: newOut, offset: newIn - oldIn, ambiguous });
     }
   }
-  segments.sort((a, b) => a.new_in - b.new_in || a.old_in - b.old_in);
-  // Neighbouring stretches that kept their relative position form one region to move as a block.
-  const regions: Array<{ old_in: number; old_out: number; new_in: number; new_out: number; offset: number; segments: number }> = [];
-  for (const segment of [...segments].sort((a, b) => a.old_in - b.old_in)) {
-    const last = regions.at(-1);
-    if (last && last.offset === segment.offset && segment.old_in <= last.old_out) { last.old_out = Math.max(last.old_out, segment.old_out); last.new_out = Math.max(last.new_out, segment.new_out); last.segments++; }
-    else regions.push({ old_in: segment.old_in, old_out: segment.old_out, new_in: segment.new_in, new_out: segment.new_out, offset: segment.offset, segments: 1 });
+  // Clip stretches that kept their relative position can form a region on the same track.
+  const regions: Array<Segment & { segments: number }> = [];
+  const lastRegion = new Map<string, Segment & { segments: number }>();
+  for (const segment of segments.sort((a, b) => a.old_in - b.old_in || a.new_in - b.new_in)) {
+    const last = lastRegion.get(segment.track);
+    if (last && last.offset === segment.offset && segment.old_in <= last.old_out) {
+      last.old_out = Math.max(last.old_out, segment.old_out);
+      last.new_out = Math.max(last.new_out, segment.new_out);
+      last.ambiguous ||= segment.ambiguous;
+      last.segments++;
+    } else {
+      const region = { ...segment, segments: 1 };
+      lastRegion.set(segment.track, region);
+      regions.push(region);
+    }
   }
-  const removed = oldEvents.flatMap(event => gaps(event.record_in_frames, event.record_out_frames, segments.filter(s => s.old_in < event.record_out_frames && s.old_out > event.record_in_frames).map(s => [s.old_in, s.old_out]))
-    .map(([start, end]) => ({ source: sourceKey(event), event: event.event, start, end })));
-  const added = newEvents.flatMap(event => gaps(event.record_in_frames, event.record_out_frames, segments.filter(s => s.new_in < event.record_out_frames && s.new_out > event.record_in_frames).map(s => [s.new_in, s.new_out]))
-    .map(([start, end]) => ({ source: sourceKey(event), event: event.event, start, end })));
-  const drop = oldEdl.drop_frame || newEdl.drop_frame;
-  const at = (frames: number): Row => ({ frames, timecode: framesToTimecode(frames, rate, drop), ...(options.sample_rate ? { samples_from_zero_timecode: framesToSamples(frames, rate, options.sample_rate) } : {}) });
+  let overlappingMotion = false;
+  const unmatched = (events: EdlEvent[], covered: Coverage, oppositeMotion: EdlEvent[]) => {
+    const motionBySource = groupSources(oppositeMotion);
+    return events.flatMap(event => {
+      for (const { start, end } of overlappingSources(motionBySource.get(sourceTrackKey(event)), event)) {
+        cover(covered, event, start, end);
+        overlappingMotion = true;
+      }
+      return gaps(event.record_in_frames, event.record_out_frames, covered.get(event) ?? []).map(([start, end]) => ({ event, start, end }));
+    });
+  };
+  const removed = unmatched(oldRegular, oldCovered, newMotion), added = unmatched(newRegular, newCovered, oldMotion);
+  const at = (frames: number, drop: boolean): Row => ({ frames, timecode: framesToTimecode(frames, rate, drop), ...(options.sample_rate ? { samples_from_zero_timecode: framesToSamples(frames, rate, options.sample_rate) } : {}) });
   const length = (frames: number): Row => ({ frames, ...(options.sample_rate ? { samples: framesToSamples(frames, rate, options.sample_rate) } : {}) });
-  const range = (start: number, end: number): Row => ({ in: at(start), out: at(end), length: length(end - start) });
-  const oldEnd = Math.max(...oldEvents.map(event => event.record_out_frames)), newEnd = Math.max(...newEvents.map(event => event.record_out_frames));
+  const range = (start: number, end: number, drop: boolean): Row => ({ in: at(start, drop), out: at(end, drop), length: length(end - start) });
+  const recordEnd = (events: EdlEvent[]): number => events.reduce((end, event) => Math.max(end, event.record_out_frames), 0);
+  const oldEnd = recordEnd(oldEvents), newEnd = recordEnd(newEvents);
   return {
-    frame_rate: rate, drop_frame: drop, track: track ?? 'all', old_title: oldEdl.title, new_title: newEdl.title,
+    frame_rate: rate, drop_frame: oldEdl.drop_frame || newEdl.drop_frame, old_drop_frame: oldEdl.drop_frame, new_drop_frame: newEdl.drop_frame,
+    track: track ?? 'all', old_title: oldEdl.title, new_title: newEdl.title,
     summary: { old_events: oldEvents.length, new_events: newEvents.length, matched_segments: segments.length,
       unchanged_regions: regions.filter(region => region.offset === 0).length, moved_regions: regions.filter(region => region.offset !== 0).length,
       removed_ranges: removed.length, new_ranges: added.length, ambiguous_segments: segments.filter(segment => segment.ambiguous).length,
-      speed_change_events_skipped: skipped, old_end: at(oldEnd), new_end: at(newEnd), programme_length_change: length(newEnd - oldEnd) },
-    regions: regions.map(region => ({ action: region.offset === 0 ? 'keep' : 'move', old: range(region.old_in, region.old_out), new: range(region.new_in, region.new_out), offset: length(region.offset), source_segments: region.segments })),
-    removed: removed.map(item => ({ source: item.source, old_event: item.event, old: range(item.start, item.end) })),
-    new_material: added.map(item => ({ source: item.source, new_event: item.event, new: range(item.start, item.end) })),
+      speed_change_events_skipped: skipped, old_end: at(oldEnd, oldEdl.drop_frame), new_end: at(newEnd, newEdl.drop_frame), programme_length_change: length(newEnd - oldEnd) },
+    regions: regions.map(region => ({ action: region.offset === 0 ? 'keep' : 'move', track: region.track, old: range(region.old_in, region.old_out, oldEdl.drop_frame), new: range(region.new_in, region.new_out, newEdl.drop_frame), offset: length(region.offset), source_segments: region.segments, ambiguous: region.ambiguous })),
+    removed: removed.map(item => ({ source: sourceKey(item.event), track: item.event.track, old_event: item.event.event, old: range(item.start, item.end, oldEdl.drop_frame) })),
+    new_material: added.map(item => ({ source: sourceKey(item.event), track: item.event.track, new_event: item.event.event, new: range(item.start, item.end, newEdl.drop_frame) })),
     warnings: [...oldEdl.warnings.map(warning => `old: ${warning}`), ...newEdl.warnings.map(warning => `new: ${warning}`),
+      ...(oldEdl.drop_frame !== newEdl.drop_frame ? ['The cuts use mixed timecode modes and were aligned by frame count from a shared zero timecode. Verify this reference before applying the changes.'] : []),
       ...(skipped ? [`${skipped} event(s) with a speed change were left out; conform them by hand.`] : []),
+      ...(overlappingMotion ? ['Source ranges overlapping a speed-changed event on the opposite cut were withheld from additions and removals.'] : []),
       ...(segments.some(segment => segment.ambiguous) ? ['Some source material is used more than once in the old cut; those matches chose the use that moved least and are marked ambiguous.'] : [])],
-    note: 'A change list for review. Nothing was edited. Sources are matched by clip name, or by reel name when the EDL has no clip names.',
+    note: 'A change list for review. Nothing was edited. Sources are matched within each track by clip name, or by reel name when the event has no clip name.',
   };
 }
 

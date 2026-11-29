@@ -8,6 +8,7 @@ const rec = (value: unknown): Row => value !== null && typeof value === 'object'
 export interface HuiContext {
   transport(): Promise<{ state: string; record_armed: boolean }>;
   assertIdentity(): Promise<void>;
+  beginWrite?(): void;
 }
 const SETUP = 'In Pro Tools open Setup > Peripherals > MIDI Controllers and add one controller: Type HUI, Receive From "Pro Tools MCP HUI (to Pro Tools)", Send To "Pro Tools MCP HUI (from Pro Tools)", # Ch\'s 8. The two ports exist only while this server is running.';
 
@@ -39,7 +40,7 @@ export class HuiTools {
     return rec(response.state);
   }
 
-  private strip(state: Row, args: Row): Row {
+  private assertStrip(state: Row, args: Row): void {
     const channel = args.channel;
     if (typeof channel !== 'number' || !Number.isInteger(channel) || channel < 0 || channel > 7) throw new Error('channel must be an integer from 0 to 7 (the strip position in the current bank)');
     if (state.host_connected !== true) throw new Error(`Pro Tools is not talking to the virtual HUI. ${SETUP}`);
@@ -48,55 +49,74 @@ export class HuiTools {
     if (strip.name !== args.expected_strip_name) {
       throw new Error(`Strip ${channel} shows ${JSON.stringify(strip.name ?? '')}, not the expected ${JSON.stringify(args.expected_strip_name)}; the bank may have changed. Nothing was sent.`);
     }
-    return strip;
   }
 
-  private async send(op: string, fields: Row, timeoutMs: number): Promise<Row> {
-    const response = await this.hui.request(op, fields, timeoutMs);
-    if (response.ok !== true) throw new Error(`The HUI helper refused ${op}: ${String(response.error ?? 'unknown error')}`);
+  private async send(op: string, fields: Row, state: Row, timeoutMs: number, context: HuiContext): Promise<Row> {
+    if (typeof state.bank_token !== 'string' || !state.bank_token) throw new Error('The HUI helper does not support guarded writes. Rebuild the native HUI helper.');
+    await context.assertIdentity();
+    context.beginWrite?.();
+    const response = await this.hui.request(op, { ...fields, expected_bank_token: state.bank_token }, timeoutMs);
+    if (response.ok !== true) {
+      const error = String(response.error ?? 'unknown error');
+      const progress = typeof response.sent_messages !== 'number' ? ''
+        : ` ${response.sent_messages} MIDI messages were sent before the stop. The touch or button release ${response.release_sent === true ? 'was sent' : 'could not be confirmed'}.`;
+      throw new Error(`The HUI helper stopped ${op}: ${error}.${progress}`);
+    }
     const { id: _id, ok: _ok, ...rest } = response;
     return rest;
+  }
+
+  private async readback(state: Row, args: Row, beforeRevision: unknown, control: string): Promise<unknown> {
+    if (typeof beforeRevision !== 'number') return null;
+    const after = await this.state();
+    const index = args.channel as number;
+    const strip = rec((after.strips as unknown[] | undefined)?.[index]);
+    if (after.host_connected !== true || after.bank_token !== state.bank_token || strip.name !== args.expected_strip_name) return null;
+    const feedback = rec((after.feedback as unknown[] | undefined)?.[index]);
+    const revision = control === 'fader' ? feedback.fader_revision : rec(feedback.led_revisions)[control];
+    return typeof revision === 'number' && revision > beforeRevision
+      ? (control === 'fader' ? strip.fader : rec(strip.leds)[control]) ?? null : null;
   }
 
   async execute(tool: string, args: Row, context: HuiContext): Promise<Row> {
     const state = await this.state();
     if (tool === 'hui_get_state') {
-      return { ...state, fader_unit: 'raw 14-bit HUI position, 0–16383; not decibels',
+      const { bank_token: _token, feedback: _feedback, ...surface } = state;
+      return { ...surface, fader_unit: 'raw 14-bit HUI position, 0–16383; not decibels',
         ...(state.host_connected === true ? {} : { how_to_connect: SETUP }),
         note: 'A HUI shows eight tracks at a time, with names shortened to four characters. A fader or light is null until Pro Tools has sent it.' };
     }
-    await context.assertIdentity();
     if (tool === 'hui_bank') {
       if (state.host_connected !== true) throw new Error(`Pro Tools is not talking to the virtual HUI. ${SETUP}`);
       if (args.direction !== 'left' && args.direction !== 'right') throw new Error('direction must be "left" or "right"');
       if (args.by !== undefined && args.by !== 'bank' && args.by !== 'channel') throw new Error('by must be "bank" or "channel"');
       const names = (strips: unknown): unknown[] => (strips as Row[] | undefined ?? []).map(strip => strip.name);
-      const sent = await this.send('bank', { direction: args.direction, by: args.by ?? 'bank' }, 3000);
+      const sent = await this.send('bank', { direction: args.direction, by: args.by ?? 'bank' }, state, 3000, context);
       // Pro Tools redraws the strips after a bank change; give it a moment before reading them back.
       await new Promise(resolve => setTimeout(resolve, 400));
       const after = await this.state();
-      return { ...sent, strip_names_before: names(state.strips), strip_names_after: names(after.strips), verified: JSON.stringify(names(state.strips)) !== JSON.stringify(names(after.strips)) };
+      return { ...sent, strip_names_before: names(state.strips), strip_names_after: names(after.strips), verified: after.host_connected === true && JSON.stringify(names(state.strips)) !== JSON.stringify(names(after.strips)) };
     }
-    const strip = this.strip(state, args);
+    this.assertStrip(state, args);
     const transport = await context.transport();
     if (transport.record_armed || /record/i.test(transport.state)) throw new Error('Transport is record-armed or recording; HUI mix writes are refused');
+    const target = { expected_strip_name: args.expected_strip_name };
     if (tool === 'hui_strip_switch') {
       const port = huiStripSwitches[args.switch as keyof typeof huiStripSwitches];
-      const before = rec(strip.leds)[String(args.switch)] ?? null;
-      const sent = await this.send('switch', { zone: args.channel, port, action: 'click' }, 3000);
+      const { before_value: before, before_revision: revision, ...sent } = await this.send('switch', { ...target, zone: args.channel, port, action: 'click' }, state, 3000, context);
       await new Promise(resolve => setTimeout(resolve, 300));
-      const after = rec(rec(((await this.state()).strips as unknown[])[args.channel as number]).leds)[String(args.switch)] ?? null;
-      return { ...sent, switch: args.switch, light_before: before, light_after: after, verified: before !== null && after !== null && before !== after,
+      const after = await this.readback(state, args, revision, String(args.switch));
+      return { ...sent, switch: args.switch, light_before: before ?? null, light_after: after, verified: typeof before === 'boolean' && typeof after === 'boolean' && before !== after,
         note: 'The switch toggles. verified means the strip light changed; with groups or solo modes other tracks can change too.' };
     }
     if (tool === 'hui_set_fader') {
       const value = args.value;
       if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 16383) throw new Error('value must be an integer HUI position from 0 to 16383');
-      const sent = await this.send('fader', { channel: args.channel, value, touch: true }, 3000);
+      const { before_value: before, before_revision: revision, ...sent } = await this.send('fader', { ...target, channel: args.channel, value, touch: true }, state, 3000, context);
       await new Promise(resolve => setTimeout(resolve, 300));
-      const after = rec(((await this.state()).strips as unknown[])[args.channel as number]).fader ?? null;
+      const after = await this.readback(state, args, revision, 'fader');
       // HUI faders resolve about ten bits, so Pro Tools echoes a nearby value rather than the exact one.
-      return { ...sent, fader_before: strip.fader ?? null, fader_after: after, verified: typeof after === 'number' && Math.abs(after - value) <= 32,
+      return { ...sent, fader_before: before ?? null, fader_after: after, verified: typeof after === 'number' && Math.abs(after - value) <= 32,
         note: 'With the track in an automation write mode and transport playing this writes automation; otherwise it sets the current level only.' };
     }
     if (tool === 'hui_write_fader_ramp') {
@@ -113,7 +133,7 @@ export class HuiTools {
       if (args.while_stopped !== true && !/playing/i.test(transport.state)) {
         throw new Error('Transport is not playing, so no automation would be written. Start playback with the track in Touch or Latch, or pass while_stopped:true to move the fader anyway.');
       }
-      const sent = await this.send('ramp', { channel: args.channel, points }, last + 5000);
+      const sent = await this.send('ramp', { ...target, channel: args.channel, points }, state, last + 5000, context);
       const end = await context.transport();
       return { ...sent, transport_at_start: transport.state, transport_at_end: end.state, verified: false,
         note: 'The fader was moved in real time while touched. Whether automation was recorded depends on the track automation mode and write-enables; check the volume lane or play it back. Nothing was retried.' };

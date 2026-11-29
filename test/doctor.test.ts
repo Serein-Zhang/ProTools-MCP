@@ -69,6 +69,23 @@ test('environment precedence and allowlist retain empty explicit values without 
   }
 });
 
+test('reports the launch defaults while the actual diagnostics stay read-only', async t => {
+  const f = fixture(t);
+  const configUrl = new URL('../src/config.ts', import.meta.url);
+  writeFileSync(join(f.root, 'dist/src/config.js'), `export { loadConfig, permissionNames } from ${JSON.stringify(configUrl.href)};`);
+  writeFileSync(join(f.root, 'dist/src/ptsl.js'), 'export class PtslClient { close() {} }');
+  const { config: _stub, ...adapters } = f.adapters;
+  adapters.mcp = async (...args: unknown[]) => {
+    assert.equal((args[1] as Record<string, string>).PT_MCP_PERMISSIONS, '');
+    return f.adapters.mcp(...args);
+  };
+  const defaults = await runDoctor({ ...f.options, offline: true, adapters });
+  const explicit = await runDoctor({ ...f.options, offline: true, adapters, env: { PT_MCP_PERMISSIONS: '' } });
+  assert.equal(check(defaults, 'config').details?.configured_write_categories, 11);
+  assert.equal(check(defaults, 'config').details?.diagnostic_write_categories, 0);
+  assert.equal(check(explicit, 'config').details?.configured_write_categories, 0);
+});
+
 test('missing dependencies and build are reported separately without trying configuration or host', async t => {
   const f = fixture(t);
   rmSync(join(f.root, 'dist'), { recursive: true });

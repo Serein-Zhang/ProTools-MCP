@@ -20,6 +20,8 @@ export interface UiContext {
   /** Fresh PTSL transport observation taken by the caller after its session-identity check. */
   transport(): Promise<{ state: string; record_armed: boolean }>;
   assertIdentity(): Promise<void>;
+  /** Check for cancellation immediately before the first native action. */
+  beginWrite?(): void;
   /** Fresh PTSL edit selection (samples and per-track selection flags) for comparing before and after a clip-gain nudge. */
   editSelection?(): Promise<unknown>;
 }
@@ -74,7 +76,9 @@ export class UiTools {
 
   async execute(tool: string, args: Row, context: UiContext): Promise<Row> {
     if (tool === 'ui_request_permission') {
+      context.beginWrite?.();
       const response = await this.ui.request('requestPermission', {}, 6000);
+      if (response.ok !== true) return this.outcome(response, {});
       return { trusted: response.trusted === true, note: 'macOS shows its Accessibility prompt only when permission is missing. Only the person at the computer can allow it.' };
     }
     const state = await this.snapshot();
@@ -139,9 +143,12 @@ export class UiTools {
     const seen = rec(state);
     const helperState = response.ok === true ? {} : { helper_state: { frontmost: seen.frontmost ?? null, dialog_open: seen.modal ?? null,
       text_field_focused: seen.textFocus ?? null, session_open: seen.sessionOpen ?? null, document_identified: typeof seen.sessionToken === 'string' } };
-    return { ...extra, ...result, ...helperState, delivered: response.delivered ?? false, verified: response.verified === true,
+    const delivered = typeof response.delivered === 'boolean' ? response.delivered : null;
+    return { ...extra, ...result, ...helperState, ok: response.ok === true, delivered, verified: response.verified === true,
       note: response.verified === true ? 'The helper observed the expected menu, control or window change.'
-        : 'Delivery means macOS accepted the action; it is not proof that an edit, save, export or render finished. Read the affected state before relying on it. Nothing was retried.' };
+        : delivered === null ? 'The helper could not confirm delivery. Inspect Pro Tools before repeating the action.'
+        : delivered === false ? 'The helper reported that it did not deliver the action.'
+        : 'macOS accepted the action. Read the affected state to check whether the edit, save, export or render finished.' };
   }
 
   private async invoke(state: Row, args: Row, context: UiContext): Promise<Row> {
@@ -159,9 +166,10 @@ export class UiTools {
       if (command.id === 'window_mix' && live.state) fields.expectedWindowId = live.targetWindowId;
     }
     if (AUTOMATION_MODES.has(command.id)) Object.assign(fields, await this.transportEvidence(context, false));
+    context.beginWrite?.();
     const response = await this.ui.request('invoke', { ...fields, deadline: Date.now() + 8000, requestSentAt: Date.now() }, 9000);
     return this.outcome(response, { command: command.id, label: command.label, state_before: live.state ?? null,
-      ...(effect ? { audio_processing: 'The button press was sent once. Whether processing finished, and what it produced, was not checked: compare the clip list and timeline before and after, and listen. Pro Tools Undo reverts a render on the timeline; the rendered files stay on disk.' } : {}) });
+      ...(effect && response.delivered === true ? { audio_processing: 'The button press was sent once. Whether processing finished, and what it produced, was not checked: compare the clip list and timeline before and after, and listen. Pro Tools Undo reverts a render on the timeline; the rendered files stay on disk.' } : {}) });
   }
 
   private async adjust(state: Row, args: Row, context: UiContext): Promise<Row> {
@@ -184,15 +192,17 @@ export class UiTools {
       }
     }
     const selectionBefore = control === 'clip_gain' ? await context.editSelection?.() : undefined;
+    context.beginWrite?.();
     let response = await this.ui.request('adjust', { ...fields, deadline: Date.now() + 8000 }, 9000);
     let continued: Row | undefined;
-    const first = Number(response.stepsCompleted ?? 0);
+    const first = response.stepsCompleted;
     // Observed: the first clip-gain nudge after a selection change stops part-way with
     // clip_gain_selection_changed although PTSL shows the same range and tracks. The edit window's
     // counters refresh only once the helper brings it forward, so the token taken before was stale.
     // The stop is exact (stepsCompleted keys were sent), so when PTSL confirms nothing changed the
     // remaining steps are sent once against a fresh token.
-    if (control === 'clip_gain' && response.outcome === 'clip_gain_selection_changed' && Number.isInteger(first) && first < Math.abs(ticks) && selectionBefore !== undefined) {
+    if (control === 'clip_gain' && response.outcome === 'clip_gain_selection_changed' && typeof first === 'number' && Number.isInteger(first) &&
+        first >= 0 && first < Math.abs(ticks) && response.delivered === (first > 0) && selectionBefore !== undefined) {
       const selectionAfter = await context.editSelection!();
       const fresh = await this.snapshot();
       const same = isDeepStrictEqual(selectionBefore, selectionAfter) && fresh.sessionToken === state.sessionToken && fresh.pid === state.pid &&
@@ -203,7 +213,7 @@ export class UiTools {
         const remaining = Math.sign(ticks) * (Math.abs(ticks) - first);
         const second = await this.ui.request('adjust', { ...fields, ticks: remaining, expectedEditCounterToken: fresh.editCounterToken,
           ...await this.transportEvidence(context, true), deadline: Date.now() + 8000 }, 9000);
-        response = { ...second, stepsCompleted: first + Number(second.stepsCompleted ?? 0), delivered: first > 0 || second.delivered === true };
+        response = { ...second, stepsCompleted: first + Number(second.stepsCompleted ?? 0), delivered: first > 0 ? true : second.delivered };
       }
     }
     const steps = Number(response.stepsCompleted ?? 0);
@@ -212,7 +222,7 @@ export class UiTools {
         // The helper reports the control's label here ("Clip Gain"), not a level; the clip's dB is not readable through it.
         ? { value_before: typeof live.value === 'number' ? live.value : null, estimated_change_db: Number.isInteger(steps) ? Math.sign(ticks) * steps * 0.5 : null,
           estimate_note: 'Assumes the Pro Tools default Clip Gain Nudge of 0.5 dB per step (Preferences > Editing); the clip\'s absolute gain is not read.',
-          ...(continued ? { continued_after_selection_check: continued, ...(continued.selection_unchanged ? {} : { remaining_ticks: Math.sign(ticks) * (Math.abs(ticks) - first) }) } : {}) }
+          ...(continued ? { continued_after_selection_check: continued, ...(continued.selection_unchanged ? {} : { remaining_ticks: Math.sign(ticks) * (Math.abs(ticks) - Number(first)) }) } : {}) }
         : { value_before: live.value ?? null }) });
   }
 }

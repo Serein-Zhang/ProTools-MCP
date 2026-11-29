@@ -10,6 +10,12 @@
 
 ## 记录
 
+- 2026-11-29 `main` [流程] 客户端取消排队或预检中的调用时，尚未提交的首个写操作会停止。已经派发的写入继续完成读回与收尾。原生 UI 返回 `ok:false` 时，MCP 设置 `isError`，保留部分执行信息。交付状态未知时 `delivered` 为 `null`。
+- 2026-11-29 `main` [流程] 切换工程前会检查目标 .ptx 可读，并识别指向当前工程的路径别名。导入预检接受描述符支持的字段别名。导出按目标目录前后变化核对文件，BounceTrack 优先核对宿主给出的路径。
+- 2026-11-29 `main` [流程] 轨道、剪辑和标记列表可通过 `next_offset` 翻过第 10,000 行。当前页不足以确定精确总数时，`total` 为 `null`。时间码标签保留工程起始子帧，导出轨道标签有多个候选时返回空 ID。
+- 2026-11-29 `main` [流程] HUI 写操作在原生桥核对当前分组和条带名，推子及开关用本次写入后的宿主反馈验证。升级时需重建 HUI 桥。CLI 按长任务所需时间等待，失败返回非零退出码。
+- 2026-11-29 `main` [流程] 音频 QC 对缺失的必需测量项返回警告，对截断 WAV 返回失败。压缩 WAV 的帧数和时长只在有可靠计数时返回。EDL 按轨道和素材事件比对，识别需人工复核的变速段。混合 DF/NDF 时按共同零点比较帧数，两版分别显示自己的时间码。
+
 - 2026-11-28 `main` [流程] MCP 握手新增 `instructions`，写明哪些事没有工具、只能走界面：把轨道移进文件夹（轨道菜单“移动至新文件夹...”）、外部渲染器下的杜比全景声 Object（I/O 建对象，编辑窗口“对象”列切换），以及 I/O 窗口里按 Esc 会丢掉全部改动。完整步骤见 `docs/ui-workflows.md`。`create_tracks`、`set_track_outputs`、`media_command` 的描述同步补了一句。
 - 2026-11-28 `main` [流程] `media_command import_data`（`IType_Audio`）发送前检查：导入到新轨（`MDestination_NewTrack`）时缺 `audio_data.location_data` 会直接报错并给出示例，`file_list` 必须是绝对路径。源文件里有超过 2 声道、又没写声道布局的 WAV 时，返回值带 `import_notes`：Pro Tools 会按声道拆成单声道轨，除非用户要求，否则不要合并。
 - 2026-11-27 独立成仓 [流程] 本工程从 ControlWorkbench 迁出为独立仓库，工具与参数不变。客户端改指向新位置的 `scripts/launch.mjs`；契约测试并入 `npm test`（`test/ptsl-contract.test.ts`）。

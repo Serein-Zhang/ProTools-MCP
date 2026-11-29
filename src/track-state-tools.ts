@@ -75,12 +75,20 @@ export class TrackStateTools {
 
   /** IDs of every track nested under folderId, following parent_folder_id (the parent's track ID). */
   descendants(tracks: Row[], folderId: string): Set<string> {
+    const children = new Map<string, string[]>();
+    for (const track of tracks) {
+      const parent = String(track.parent_folder_id ?? ''), id = String(track.id);
+      const list = children.get(parent);
+      if (list) list.push(id);
+      else children.set(parent, [id]);
+    }
     const found = new Set<string>();
-    for (let grew = true; grew;) {
-      grew = false;
-      for (const t of tracks) {
-        const id = String(t.id), parent = String(t.parent_folder_id ?? '');
-        if (!found.has(id) && id !== folderId && (parent === folderId || found.has(parent))) { found.add(id); grew = true; }
+    const pending = [folderId];
+    for (let i = 0; i < pending.length; i++) {
+      for (const id of children.get(pending[i]!) ?? []) {
+        if (id === folderId || found.has(id)) continue;
+        found.add(id);
+        pending.push(id);
       }
     }
     return found;
@@ -101,13 +109,13 @@ export class TrackStateTools {
   /** Other tracks may change only inside `expected` (fields Pro Tools derives from the target, on its folder
    * descendants); those are reported as a warning. Anything else, such as mute/solo carried by a group, fails. */
   verifyOtherTracks(before: Row[], after: Row[], targetId: string, expected?: { tracks: Set<string>; fields: string[]; code: string; message: string }): void {
-    const beforeIds = before.map(t => t.id).sort();
-    const afterIds = after.map(t => t.id).sort();
-    if (!isDeepStrictEqual(beforeIds, afterIds)) throw new Error('Track set changed after mutation; inspect Pro Tools before retrying');
+    const beforeIds = new Set(before.map(t => t.id)), afterById = new Map(after.map(t => [t.id, t]));
+    if (before.length !== after.length || beforeIds.size !== before.length || afterById.size !== after.length ||
+        before.some(t => !afterById.has(t.id))) throw new Error('Track set changed after mutation; inspect Pro Tools before retrying');
     const changed: Array<{ id: unknown; fields: string[] }> = []; const derived: string[] = [];
     for (const t of before) {
       if (t.id === targetId) continue;
-      const fields = this.changedFields(t, after.find(a => a.id === t.id));
+      const fields = this.changedFields(t, afterById.get(t.id));
       if (!fields.length) continue;
       if (expected?.tracks.has(String(t.id)) && fields.every(f => expected.fields.includes(f))) derived.push(String(t.id));
       else changed.push({ id: t.id, fields });
