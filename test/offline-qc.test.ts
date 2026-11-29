@@ -40,7 +40,8 @@ test('argument and specification errors are reported before any file is read', a
   await assert.rejects(qcAudioFiles({ paths: [dir], spec: { integrated_lufs_tolerance: 1 } }), /needs integrated_lufs_target/);
   await assert.rejects(qcAudioFiles({ paths: [dir], report_path: join(dir, 'report.txt') }), /\.md/);
   await assert.rejects(qcAudioFiles({ paths: [dir], overwrite: true }), /Unknown argument/);
-  await assert.rejects(qcAudioFiles({ paths: [join(dir, 'empty-nothing')] }), /ENOENT/);
+  await assert.rejects(qcAudioFiles({ paths: [dir] }, undefined, { PT_MCP_FFMPEG: join(dir, 'no-ffmpeg') }), /ffmpeg was not found/);
+  await assert.rejects(qcAudioFiles({ paths: [join(dir, 'empty-nothing')], analysis: 'metadata' }), /ENOENT/);
 });
 
 test('a WAVE header is read without touching audio data and rejects non-WAVE input', live, async () => {
