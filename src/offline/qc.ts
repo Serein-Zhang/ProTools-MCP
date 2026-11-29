@@ -27,9 +27,16 @@ const FRAME_RATES = { '23.976': [24, 24000, 1001], '24': [24, 24, 1], '25': [25,
 const AUDIO_EXTENSIONS = new Set(['.wav', '.bwf', '.aif', '.aiff', '.caf', '.flac', '.mp3', '.m4a', '.aac', '.mxf', '.mov', '.mp4']);
 const SILENCE_DB = -70, SILENCE_SECONDS = 1;
 
-export type Runner = (command: string, args: string[], timeoutMs: number) => Promise<{ stdout: string; stderr: string }>;
-const defaultRunner: Runner = (command, args, timeoutMs) => new Promise((resolve, reject) => {
-  execFile(command, args, { timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8' }, (error, stdout, stderr) => {
+export type Runner = (command: string, args: string[], timeoutMs: number, signal?: AbortSignal) => Promise<{ stdout: string; stderr: string }>;
+const defaultRunner: Runner = (command, args, timeoutMs, signal) => new Promise((resolve, reject) => {
+  try {
+    signal?.throwIfAborted();
+  } catch (error) {
+    reject(error);
+    return;
+  }
+  execFile(command, args, { timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8', ...(signal ? { signal } : {}) }, (error, stdout, stderr) => {
+    if (signal?.aborted) { reject(signal.reason instanceof Error ? signal.reason : error ?? new Error('Aborted')); return; }
     if (error) reject(new Error(`${command} failed: ${error.message.split('\n')[0]}`)); else resolve({ stdout, stderr });
   });
 });
@@ -124,9 +131,10 @@ function resolveSpec(input: unknown): QcSpec {
   return spec;
 }
 
-async function expand(paths: string[], recursive: boolean, maxFiles: number): Promise<{ files: string[]; truncated: boolean }> {
+async function expand(paths: string[], recursive: boolean, maxFiles: number, signal?: AbortSignal): Promise<{ files: string[]; truncated: boolean }> {
   const files: string[] = [];
   const visit = async (path: string, top: boolean, visited: Set<string>): Promise<void> => {
+    signal?.throwIfAborted();
     const info = await stat(path, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
       if (!top && (error.code === 'ELOOP' || error.code === 'ENOENT')) return null;
       throw error;
@@ -260,7 +268,8 @@ function positiveNumber(value: unknown): number | null {
 }
 
 /** Read-only delivery QC. Source files are never modified; the only write is an optional report. */
-export async function qcAudioFiles(args: Row, runner: Runner = defaultRunner, env: NodeJS.ProcessEnv = process.env): Promise<Row> {
+export async function qcAudioFiles(args: Row, runner: Runner = defaultRunner, env: NodeJS.ProcessEnv = process.env, signal?: AbortSignal): Promise<Row> {
+  signal?.throwIfAborted();
   const unknown = Object.keys(args).filter(key => !['paths', 'recursive', 'analysis', 'max_files', 'spec', 'report_path'].includes(key));
   if (unknown.length) throw new Error(`Unknown argument: ${unknown.join(', ')}`);
   if (!Array.isArray(args.paths) || !args.paths.length || args.paths.length > 100 || args.paths.some(p => typeof p !== 'string' || !isAbsolute(p) || p.includes('\0'))) {
@@ -275,11 +284,12 @@ export async function qcAudioFiles(args: Row, runner: Runner = defaultRunner, en
   const spec = resolveSpec(args.spec);
   const ffmpeg = findTool('ffmpeg', env), ffprobe = findTool('ffprobe', env);
   if (analysis === 'full' && !ffmpeg) throw new Error('ffmpeg was not found; install it (for example "brew install ffmpeg"), set PT_MCP_FFMPEG, or use analysis:"metadata"');
-  const { files: paths, truncated } = await expand(args.paths as string[], args.recursive === true, maxFiles);
+  const { files: paths, truncated } = await expand(args.paths as string[], args.recursive === true, maxFiles, signal);
   if (!paths.length) throw new Error('No audio files were found at the given paths');
 
   const files: Row[] = [];
   for (const path of paths) {
+    signal?.throwIfAborted();
     const file: Row = { path, name: basename(path), size_bytes: (await stat(path)).size };
     const errors: Finding[] = [];
     if (['.wav', '.bwf'].includes(extname(path).toLowerCase())) {
@@ -292,7 +302,7 @@ export async function qcAudioFiles(args: Row, runner: Runner = defaultRunner, en
     const wavFormat = file.format as Row | undefined;
     if (!errors.length && (!wavFormat || wavFormat.duration_seconds === null) && ffprobe) {
       try {
-        const probe = JSON.parse((await runner(ffprobe, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', path], 30_000)).stdout) as { streams?: Row[]; format?: Row };
+        const probe = JSON.parse((await runner(ffprobe, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', path], 30_000, signal)).stdout) as { streams?: Row[]; format?: Row };
         const audio = probe.streams?.find(stream => stream.codec_type === 'audio');
         if (!audio) errors.push({ severity: 'fail', code: 'NO_AUDIO_STREAM', message: 'ffprobe found no audio stream.' });
         else {
@@ -303,6 +313,7 @@ export async function qcAudioFiles(args: Row, runner: Runner = defaultRunner, en
             channel_layout: audio.channel_layout ?? null, duration_seconds: duration };
         }
       } catch (error) {
+        signal?.throwIfAborted();
         errors.push({ severity: wavFormat ? 'warn' : 'fail', code: wavFormat ? 'DURATION_PROBE_FAILED' : 'UNREADABLE', message: error instanceof Error ? error.message : String(error) });
       }
     }
@@ -311,7 +322,7 @@ export async function qcAudioFiles(args: Row, runner: Runner = defaultRunner, en
     if (analysis === 'full' && !errors.some(error => error.severity === 'fail')) {
       try {
         const { stderr } = await runner(ffmpeg!, ['-hide_banner', '-nostats', '-nostdin', '-v', 'info', '-xerror', '-i', path, '-map', '0:a:0',
-          '-af', `astats=metadata=0:reset=0,silencedetect=noise=${SILENCE_DB}dB:d=${SILENCE_SECONDS},ebur128=peak=true:framelog=quiet`, '-f', 'null', '-'], 30 * 60_000);
+          '-af', `astats=metadata=0:reset=0,silencedetect=noise=${SILENCE_DB}dB:d=${SILENCE_SECONDS},ebur128=peak=true:framelog=quiet`, '-f', 'null', '-'], 30 * 60_000, signal);
         const duration = ((file.format as Row | undefined)?.duration_seconds as number | null) ?? null;
         const ranges = parseSilence(stderr, duration);
         file.loudness = parseEbur128(stderr); file.levels = parseAstats(stderr);
@@ -320,7 +331,10 @@ export async function qcAudioFiles(args: Row, runner: Runner = defaultRunner, en
         const trailing = duration === null ? undefined : ranges.find(range => duration > 0 && range.end >= duration - 0.01 && range !== leading);
         file.silence = { threshold_db: SILENCE_DB, minimum_seconds: SILENCE_SECONDS, leading_seconds: leading ? leading.end - leading.start : 0,
           trailing_seconds: trailing ? trailing.end - trailing.start : 0, internal_ranges: ranges.filter(range => range !== leading && range !== trailing) };
-      } catch (error) { errors.push({ severity: 'fail', code: 'ANALYSIS_FAILED', message: error instanceof Error ? error.message : String(error) }); }
+      } catch (error) {
+        signal?.throwIfAborted();
+        errors.push({ severity: 'fail', code: 'ANALYSIS_FAILED', message: error instanceof Error ? error.message : String(error) });
+      }
     }
     file.findings = [...errors, ...evaluate(file, spec, analysis, zeroSignal)];
     files.push(file);
@@ -363,6 +377,7 @@ export async function qcAudioFiles(args: Row, runner: Runner = defaultRunner, en
     source_files_modified: false,
   };
   if (typeof reportPath === 'string') {
+    signal?.throwIfAborted();
     const outputs: [string, string] = [reportPath, reportPath.replace(/\.md$/, '.json')];
     await writeReports(outputs, report);
     report.report_files = outputs;

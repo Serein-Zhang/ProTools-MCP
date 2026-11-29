@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### 2026-11-29 · 原生桥对话框/编组只读识别、路径归一化与离线取消
+
+- 同步 `ControlWorkbench` 新版 `PTDirectBridge.swift` 并用本地证书重编 `PTUIBridge.app`：`ui_get_state` 新增 `dialog_titles`、`mix_groups` 与 `active_mix_groups`（只读编辑窗口 `EdGp` 编组列表），`session_command open` 加载受阻与 `ui_*` 弹窗拒发时可上报弹窗标题。
+- 写守卫（`expected_session_path`、`PT_MCP_EXPECTED_SESSION_PATH` 及 `doctor`）统一按 Unicode `NFC` 归一化比较中文工程路径，保持拒绝软链别名的精确路径约束；离线四项工具接入 `AbortSignal` 取消。本机 `.local/ptsl-descriptor.json` 切换至 26.11.1（168 条命令）。
+- 验证：类型检查与 292 项离线测试全部通过，离线 doctor 通过（58 个工具、168 条目录命令），原生 UI 桥自测 26/26、HUI 桥自测 14/14 通过；未在真实打开的 Pro Tools 工程上做实机复测。
+
 ### 2026-11-29 · 全仓审查修复
 
 - 修复工程切换、取消排队写入、HUI 切组和 MIDI 多包读取。UI 和 CLI 传递原生错误及交付状态，离线 doctor 报告实际启动权限。

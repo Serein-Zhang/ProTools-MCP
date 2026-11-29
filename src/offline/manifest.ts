@@ -5,13 +5,20 @@ import { extname, isAbsolute, join, relative } from 'node:path';
 import { readWavInfo } from './wav.js';
 
 type Row = Record<string, unknown>;
-const hashFile = (path: string, algorithm: string): Promise<string> => new Promise((resolve, reject) => {
+const hashFile = (path: string, algorithm: string, signal?: AbortSignal): Promise<string> => new Promise((resolve, reject) => {
+  try {
+    signal?.throwIfAborted();
+  } catch (error) {
+    reject(error);
+    return;
+  }
   const hash = createHash(algorithm);
-  createReadStream(path).on('error', reject).on('data', chunk => hash.update(chunk)).on('end', () => resolve(hash.digest('hex')));
+  createReadStream(path, signal ? { signal } : undefined).on('error', reject).on('data', chunk => hash.update(chunk)).on('end', () => resolve(hash.digest('hex')));
 });
 
 /** List a delivery folder with checksums and format facts, and compare it with a naming rule or an expected file list. Read-only apart from the optional manifest. */
-export async function deliveryManifest(args: Row): Promise<Row> {
+export async function deliveryManifest(args: Row, signal?: AbortSignal): Promise<Row> {
+  signal?.throwIfAborted();
   const unknown = Object.keys(args).filter(key => !['folder', 'recursive', 'name_pattern', 'expected_names', 'checksum', 'manifest_path', 'max_files'].includes(key));
   if (unknown.length) throw new Error(`Unknown argument: ${unknown.join(', ')}`);
   if (typeof args.folder !== 'string' || !isAbsolute(args.folder) || args.folder.includes('\0')) throw new Error('folder must be an absolute path');
@@ -32,7 +39,9 @@ export async function deliveryManifest(args: Row): Promise<Row> {
 
   const paths: string[] = [];
   const walk = async (directory: string): Promise<void> => {
+    signal?.throwIfAborted();
     for (const entry of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+      signal?.throwIfAborted();
       if (entry.name.startsWith('.')) continue;
       const path = join(directory, entry.name);
       if (entry.isDirectory()) { if (args.recursive === true) await walk(path); }
@@ -44,9 +53,10 @@ export async function deliveryManifest(args: Row): Promise<Row> {
   const truncated = paths.length > maxFiles;
   const files: Row[] = [];
   for (const path of paths.slice(0, maxFiles)) {
+    signal?.throwIfAborted();
     const name = path.slice(path.lastIndexOf('/') + 1);
     const file: Row = { name, relative_path: relative(args.folder, path), size_bytes: (await stat(path)).size };
-    if (checksum !== 'none') file[checksum as string] = await hashFile(path, checksum as string);
+    if (checksum !== 'none') file[checksum as string] = await hashFile(path, checksum as string, signal);
     if (['.wav', '.bwf'].includes(extname(name).toLowerCase())) {
       try {
         const wav = await readWavInfo(path);
@@ -70,6 +80,7 @@ export async function deliveryManifest(args: Row): Promise<Row> {
     file_count: files.length, total_bytes: files.reduce((sum, file) => sum + (file.size_bytes as number), 0), truncated,
     complete: !truncated && Object.values(checks).every(list => list.length === 0), checks, files };
   if (typeof manifestPath === 'string') {
+    signal?.throwIfAborted();
     // wx: an existing manifest is never overwritten.
     await writeFile(manifestPath, JSON.stringify(manifest, null, 2), { flag: 'wx' });
     manifest.manifest_file = manifestPath;

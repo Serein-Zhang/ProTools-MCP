@@ -130,9 +130,9 @@ export function createServer(service: ToolService, config: Config): McpServer {
       description: definition.description, inputSchema: definition.schema,
       // qc and manifest tools may write a report the caller names; they never touch source media or Pro Tools.
       annotations: { readOnlyHint: definition.name === 'parse_edl' || definition.name === 'compare_edl', destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    }, async (args: Record<string, unknown>) => {
+    }, async (args: Record<string, unknown>, extra: { signal: AbortSignal }) => {
       try {
-        const result = await executeOfflineTool(definition.name, args);
+        const result = await executeOfflineTool(definition.name, args, extra.signal);
         return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result };
       } catch (error) {
         const result = { error: error instanceof Error ? error.message : String(error), verified: false };

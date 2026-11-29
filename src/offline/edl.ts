@@ -309,18 +309,19 @@ export function compareEdl(oldEdl: Edl, newEdl: Edl, options: { track?: string; 
   };
 }
 
-async function load(path: unknown, label: string): Promise<string> {
+async function load(path: unknown, label: string, signal?: AbortSignal): Promise<string> {
+  signal?.throwIfAborted();
   if (typeof path !== 'string' || !isAbsolute(path) || path.includes('\0')) throw new Error(`${label} must be an absolute file path`);
   if ((await stat(path)).size > 16 * 1024 * 1024) throw new Error(`${label} is larger than 16 MiB; that is not a plain EDL`);
-  return readFile(path, 'utf8');
+  return readFile(path, { encoding: 'utf8', ...(signal ? { signal } : {}) });
 }
 const rateOf = (value: unknown): EdlRate => {
   if (typeof value !== 'string' || !Object.hasOwn(RATES, value)) throw new Error(`frame_rate is required: one of ${Object.keys(RATES).join(', ')}`);
   return value as EdlRate;
 };
 
-export async function parseEdlFile(args: Row): Promise<Row> {
-  const edl = parseEdl(await load(args.path, 'path'), rateOf(args.frame_rate));
+export async function parseEdlFile(args: Row, signal?: AbortSignal): Promise<Row> {
+  const edl = parseEdl(await load(args.path, 'path', signal), rateOf(args.frame_rate));
   const offset = args.offset === undefined ? 0 : args.offset as number, limit = args.limit === undefined ? 200 : args.limit as number;
   if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 1000) throw new Error('offset must be >= 0 and limit 1–1000');
   const tracks: Record<string, number> = {};
@@ -330,10 +331,10 @@ export async function parseEdlFile(args: Row): Promise<Row> {
     events: edl.events.slice(offset, offset + limit), offset, limit, has_more: offset + limit < edl.events.length, warnings: edl.warnings };
 }
 
-export async function compareEdlFiles(args: Row): Promise<Row> {
+export async function compareEdlFiles(args: Row, signal?: AbortSignal): Promise<Row> {
   const rate = rateOf(args.frame_rate);
   if (args.sample_rate !== undefined && (!Number.isInteger(args.sample_rate) || (args.sample_rate as number) < 8000 || (args.sample_rate as number) > 384000)) throw new Error('sample_rate must be an integer from 8000 to 384000');
   if (args.track !== undefined && (typeof args.track !== 'string' || !/^[A-Za-z0-9/]{1,8}$/.test(args.track))) throw new Error('track must be an EDL track label such as V, A or A2');
-  return compareEdl(parseEdl(await load(args.old_path, 'old_path'), rate), parseEdl(await load(args.new_path, 'new_path'), rate),
+  return compareEdl(parseEdl(await load(args.old_path, 'old_path', signal), rate), parseEdl(await load(args.new_path, 'new_path', signal), rate),
     { track: args.track as string | undefined, sample_rate: args.sample_rate as number | undefined });
 }

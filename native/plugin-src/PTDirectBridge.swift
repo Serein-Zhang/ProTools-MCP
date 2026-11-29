@@ -106,6 +106,33 @@ private func canonicalAutomationBaseMode(_ value: String) -> String {
     }
     return canonicalAutomationToken(joined) ?? joined
 }
+private func parseMixGroupButtonLabel(_ raw: String) -> [String: Any]? {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return nil }
+    let activePrefixes = ["Active. ", "Active ", "已激活。 ", "已激活。", "已激活 "]
+    let inactivePrefixes = ["Inactive. ", "Inactive ", "未激活。 ", "未激活。", "未激活 "]
+    var active = false
+    var body = trimmed
+    if let prefix = activePrefixes.first(where: { body.hasPrefix($0) }) {
+        active = true
+        body = String(body.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+    } else if let prefix = inactivePrefixes.first(where: { body.hasPrefix($0) }) {
+        body = String(body.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    guard !body.isEmpty else { return nil }
+    let symbol: String
+    let name: String
+    if let separator = body.range(of: " - ") {
+        symbol = String(body[..<separator.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+        name = String(body[separator.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+    } else {
+        symbol = ""
+        name = body
+    }
+    guard !name.isEmpty else { return nil }
+    let allGroup = symbol == "!" || ["<all>", "<全部>"].contains(name.lowercased())
+    return ["name": name, "symbol": symbol, "active": active, "allGroup": allGroup, "rawLabel": trimmed]
+}
 
 private struct Spec {
     let id: String
@@ -327,6 +354,9 @@ private final class Bridge {
     private var trackHeaderCacheAt: Double = 0
     private var trackHeaderCacheWindow: AXUIElement?
     private var trackHeaderCacheCount = 0
+    private var mixGroupsCache: [[String: Any]]?
+    private var mixGroupsCacheAt: Double = 0
+    private var mixGroupsCacheToken: String?
     private var lastPointerCheck: [String: Any] = [:]
     // Only a completed close visibility proof can suppress an offscreen AX
     // ghost. This never authorizes an action and is cleared on PID changes.
@@ -348,6 +378,7 @@ private final class Bridge {
             scanAt = 0; scanComplete = false; controls = [:]; controlsAt = 0
             sessionGeneration += 1; sessionIdentity = nil; sessionWindows = []; sessionWindowIDs = []
             trackHeaderCache = []; trackHeaderCacheAt = 0; trackHeaderCacheWindow = nil; trackHeaderCacheCount = 0
+            mixGroupsCache = nil; mixGroupsCacheAt = 0; mixGroupsCacheToken = nil
             closedSuiteWindowIDs = []
         }
         return application!
@@ -575,6 +606,35 @@ private final class Bridge {
         }
         return false
     }
+    private func dialogSummary(_ node: AXUIElement, subroleOverride: String? = nil, cache: SnapshotCache? = nil) -> [String: Any] {
+        var resolvedTitle = (cache?.title(node) ?? text(node, kAXTitleAttribute)).trimmingCharacters(in: .whitespacesAndNewlines)
+        if resolvedTitle.isEmpty {
+            // Cocoa alert sheets and modal prompts often leave AXTitle empty and expose the prompt in AXStaticText.
+            for child in children(node).prefix(16) where text(child, kAXRoleAttribute) == kAXStaticTextRole {
+                let candidate = label(child)
+                if !candidate.isEmpty {
+                    resolvedTitle = candidate.count > 160 ? String(candidate.prefix(160)) : candidate
+                    break
+                }
+            }
+        }
+        let subrole = subroleOverride ?? text(node, kAXSubroleAttribute)
+        return ["title": resolvedTitle, "subrole": subrole.isEmpty ? null : subrole, "modal": boolean(attr(node, kAXModalAttribute)) ?? true]
+    }
+    private func dialogs(_ ax: AXUIElement, cache: SnapshotCache? = nil) -> [[String: Any]]? {
+        guard let windows = cache?.windows ?? (attr(ax, kAXWindowsAttribute) as? [AXUIElement]) else { return nil }
+        var found: [[String: Any]] = []
+        for window in windows {
+            let subrole = text(window, kAXSubroleAttribute)
+            let isWindowDialog = boolean(attr(window, kAXModalAttribute)) == true || [kAXSystemDialogSubrole, "AXDialog"].contains(subrole)
+            if isWindowDialog { found.append(dialogSummary(window, subroleOverride: subrole, cache: cache)) }
+            if let sheets = attr(window, "AXSheets") as? [AXUIElement] {
+                for sheet in sheets.prefix(8) { found.append(dialogSummary(sheet, subroleOverride: "AXSheet")) }
+            }
+            if found.count >= 8 { break }
+        }
+        return found
+    }
     private func textFocus(_ ax: AXUIElement) -> Bool? {
         guard let focused = element(attr(ax, kAXFocusedUIElementAttribute)) else { return nil }
         return [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, "AXSearchField"].contains(text(focused, kAXRoleAttribute))
@@ -750,6 +810,38 @@ private final class Bridge {
         let digest = SHA256.hash(data: Data("\(sessionSalt):\(token):\(selectedTrackGeneration):\(name)".utf8))
         let trackToken = digest.map { String(format: "%02x", $0) }.joined()
         return SelectedTrack(name: name, row: rows[0], header: header, token: trackToken)
+    }
+    // Passive read of the Edit window's Group List table (AXIdentifier "EdGp"). Never opens menus or mutates state.
+    private func mixGroups(_ ax: AXUIElement, token: String?, cache: SnapshotCache? = nil, force: Bool = false) -> [[String: Any]]? {
+        guard let token, token != "no-session",
+              let windows = cache?.windows ?? (attr(ax, kAXWindowsAttribute) as? [AXUIElement]) else { return nil }
+        if !force, mixGroupsCacheToken == token, let cached = mixGroupsCache, now() - mixGroupsCacheAt < 2000 {
+            return cached
+        }
+        let editWindows = windows.filter { isEditWindow(cache?.title($0) ?? text($0, kAXTitleAttribute)) }
+        guard editWindows.count == 1 else { return nil }
+        let tables = children(editWindows[0]).filter { text($0, kAXIdentifierAttribute) == "EdGp" && text($0, kAXRoleAttribute) == kAXTableRole }
+        guard tables.count == 1 else { return nil }
+        let rows = children(tables[0]).filter { text($0, kAXRoleAttribute) == kAXRowRole }
+        var groups: [[String: Any]] = []
+        for row in rows.prefix(128) {
+            var buttons = children(row).filter { text($0, kAXRoleAttribute) == kAXButtonRole }
+            if buttons.isEmpty {
+                for cell in children(row).prefix(4) {
+                    buttons.append(contentsOf: children(cell).filter { text($0, kAXRoleAttribute) == kAXButtonRole })
+                }
+            }
+            for button in buttons {
+                if let parsed = parseMixGroupButtonLabel(label(button)) {
+                    groups.append(parsed)
+                    break
+                }
+            }
+        }
+        mixGroupsCache = groups
+        mixGroupsCacheAt = now()
+        mixGroupsCacheToken = token
+        return groups
     }
     private func automationTarget(_ ax: AXUIElement, track: SelectedTrack, cache: SnapshotCache? = nil) -> (AXUIElement, AXUIElement)? {
         guard let windows = cache?.windows ?? (attr(ax, kAXWindowsAttribute) as? [AXUIElement]) else { return nil }
@@ -1406,19 +1498,21 @@ private final class Bridge {
             "appHidden": app?.isHidden as Any? ?? null, "appActive": app?.isActive as Any? ?? null,
             "appActivationPolicy": app?.activationPolicy.rawValue as Any? ?? null, "appFinishedLaunching": app?.isFinishedLaunching as Any? ?? null,
             "canPostEvents": CGPreflightPostEventAccess(),
-            "modal": null, "textFocus": null, "sessionOpen": null, "sessionToken": null, "windowKind": null, "appVersion": null,
+            "modal": null, "dialogs": null, "textFocus": null, "sessionOpen": null, "sessionToken": null, "windowKind": null, "appVersion": null,
             "transport": ["playing": null, "recording": null], "backend": "macos-accessibility",
-            "menuScanComplete": false, "controls": [:], "selectedTrackToken": null, "selectedTrackName": null]
+            "menuScanComplete": false, "controls": [:], "selectedTrackToken": null, "selectedTrackName": null, "mixGroups": null]
         var commandStates: [String: Any] = [:]
         guard trusted, let app else {
             let reason = trusted ? "pro_tools_not_running" : "accessibility_permission_required"
             for spec in specs { commandStates[spec.id] = ["available": false, "state": null, "reason": reason] }
             state["commands"] = commandStates
+            state["controls"] = Dictionary(uniqueKeysWithValues: ["selected_fader", "selected_pan", "horizontal_zoom", "waveform_zoom", "clip_gain"].map { ($0, adjustmentState($0, track: nil, ready: false, reason: reason)) })
             if app == nil {
                 cachedPid = 0; cachedAppVersion = nil; application = nil
                 menuEntries = []; specTargets = [:]; closeSessionEntry = nil; windowMixEntry = nil
                 scanAt = 0; scanComplete = false; controls = [:]; controlsAt = 0
                 trackHeaderCache = []; trackHeaderCacheAt = 0; trackHeaderCacheWindow = nil; trackHeaderCacheCount = 0
+                mixGroupsCache = nil; mixGroupsCacheAt = 0; mixGroupsCacheToken = nil
             }
             return state
         }
@@ -1430,6 +1524,8 @@ private final class Bridge {
         let isModal = modal(ax, cache: cache), typing = textFocus(ax), session = sessionOpen()
         let token = sessionToken(ax, session: session, cache: cache)
         state["modal"] = isModal as Any? ?? null; state["textFocus"] = typing as Any? ?? null
+        state["dialogs"] = isModal == true ? (dialogs(ax, cache: cache) as Any? ?? null) : (isModal == false ? [] : null)
+        state["mixGroups"] = isModal == false ? (mixGroups(ax, token: token, cache: cache, force: force) as Any? ?? null) : null
         state["sessionOpen"] = session as Any? ?? null; state["menuScanComplete"] = scanComplete
         state["sessionToken"] = token as Any? ?? null
         state["sessionGeneration"] = sessionGeneration
@@ -2116,6 +2212,18 @@ private func runL10nSelfTest() -> Int32 {
             && allowedBranchPrefixes.contains(["audiosuite", "noise reduction"])
             && !allowedBranchPrefixes.contains(["edit", "copy"])
             && !allowedBranchPrefixes.contains(["file", "open recent"])),
+        ("mix_group_label_zh_all", {
+            let g = parseMixGroupButtonLabel("Active ! - <全部>")
+            return g?["name"] as? String == "<全部>" && g?["symbol"] as? String == "!" && g?["active"] as? Bool == true && g?["allGroup"] as? Bool == true
+        }()),
+        ("mix_group_label_en_inactive", {
+            let g = parseMixGroupButtonLabel("! - <ALL>")
+            return g?["name"] as? String == "<ALL>" && g?["active"] as? Bool == false && g?["allGroup"] as? Bool == true
+        }()),
+        ("mix_group_label_custom_zh", {
+            let g = parseMixGroupButtonLabel("已激活。 a - 对白")
+            return g?["name"] as? String == "对白" && g?["symbol"] as? String == "a" && g?["active"] as? Bool == true && g?["allGroup"] as? Bool == false
+        }()),
     ]
     let failed = checks.filter { !$0.1 }.map { $0.0 }
     output(["passed": failed.isEmpty, "total": checks.count, "failed": failed])

@@ -256,3 +256,36 @@ test('format, clipping, silence, timestamp and length problems each produce thei
   assert.equal((quick.files as Row[])[0]!.loudness, undefined);
   assert.equal(existsSync(join(sub, 'a-16bit.wav')), true);
 });
+
+test('cancellation aborts in-flight offline QC before remaining files or report output', async () => {
+  const wavA = join(dir, 'cancel-a.wav'), wavB = join(dir, 'cancel-b.wav');
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0); header.writeUInt32LE(36, 4); header.write('WAVEfmt ', 8);
+  header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(48000, 24); header.writeUInt32LE(96000, 28); header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34); header.write('data', 36); header.writeUInt32LE(0, 40);
+  writeFileSync(wavA, header); writeFileSync(wavB, header);
+
+  const controller = new AbortController();
+  const report = join(dir, 'cancelled-qc.md');
+  let calls = 0;
+  const fakeFfmpeg = join(dir, 'fake-ffmpeg');
+  writeFileSync(fakeFfmpeg, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  await assert.rejects(
+    qcAudioFiles(
+      { paths: [wavA, wavB], report_path: report },
+      async (_cmd, _args, _timeout, signal) => {
+        calls++;
+        controller.abort(new Error('client cancelled QC'));
+        signal?.throwIfAborted();
+        return { stdout: '', stderr: '' };
+      },
+      { PT_MCP_FFMPEG: fakeFfmpeg, PATH: '' },
+      controller.signal,
+    ),
+    /client cancelled QC/,
+  );
+  assert.equal(calls, 1);
+  assert.equal(existsSync(report), false);
+  assert.equal(existsSync(report.replace(/\.md$/, '.json')), false);
+});

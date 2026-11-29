@@ -16,6 +16,7 @@ import { MarkerTools, type MarkerContext } from './marker-tools.js';
 import { WorkflowTools, type WorkflowContext } from './workflow-tools.js';
 import { InspectionTools, fieldList, pickField, type InspectionContext } from './inspection-tools.js';
 import { TrackStateTools, trackState, type TrackStateContext } from './track-state-tools.js';
+import { samePath } from './session-path.js';
 
 export type { Permission } from './policy.js';
 export type CatalogAccess = Pick<PtslCatalog, 'search' | 'describe' | 'describeType' | 'validateRequest' | 'getCommand'>;
@@ -54,7 +55,7 @@ function int(v: unknown, fallback: number, min: number, max: number, label: stri
 function matchesQuery(r: Row, query: string): boolean {
   return [r.name, r.comments, r.track_name, r.clip_full_name, r.clip_root_name, r.source_file, r.manufacturer].some(v => typeof v === 'string' && v.toLocaleLowerCase().includes(query));
 }
-function same(a: Identity, b: Identity): boolean { return a.name === b.name && a.path === b.path; }
+function same(a: Identity, b: Identity): boolean { return a.name.normalize('NFC') === b.name.normalize('NFC') && samePath(a.path, b.path); }
 function validPath(v: unknown): string {
   const p = str(v, 'expected_session_path');
   if (!path.isAbsolute(p) || path.normalize(p) !== p || !p.toLowerCase().endsWith('.ptx')) throw new Error('Session path must be an exact absolute .ptx path');
@@ -181,7 +182,7 @@ export class ProToolsService {
     if (args.activate_temporarily === true && !this.permissions.has('tracks')) throw new Error('Permission denied: tracks; activate_temporarily toggles the track active state');
     if (permission) this.assertNoPendingWrite();
     const expected = permission ? validPath(args.expected_session_path) : undefined;
-    if (expected && this.configuredPath && expected !== this.configuredPath) throw new Error('Expected session does not match the server session restriction');
+    if (expected && this.configuredPath && !samePath(expected, this.configuredPath)) throw new Error('Expected session does not match the server session restriction');
     let openReport: Row | undefined;
     let initialSession: Identity | undefined;
     if (toolName === 'get_session_info') {
@@ -195,7 +196,7 @@ export class ProToolsService {
       initialSession = this.lastIdentity = current;
     }
     const session = initialSession ?? await this.identity();
-    if (expected && session.path !== expected) throw new Error('Expected session does not match the currently open session');
+    if (expected && !samePath(session.path, expected)) throw new Error('Expected session does not match the currently open session');
     let result: Row;
     const context = {
       request: async (command: string, params: Row = {}) => {
@@ -387,7 +388,7 @@ export class ProToolsService {
     }
     if (expectNoSession && write && this.configuredPath) throw new Error('No-session writes are disabled by the server fixed session restriction');
     const expected = expectNoSession ? null : write || args.expected_session_path !== undefined ? validPath(args.expected_session_path) : undefined;
-    if (write && expected && this.configuredPath && expected !== this.configuredPath) throw new Error('Expected session does not match the server session restriction');
+    if (write && expected && this.configuredPath && !samePath(expected, this.configuredPath)) throw new Error('Expected session does not match the server session restriction');
     if (!this.gateway.requestKnownCommand) throw new Error('This PTSL connection does not support validated catalog commands');
     // Explicit null is an assertion that no document is open, not a wildcard path.
     // Only session creation/opening and two session-independent host reads use this branch.
@@ -395,7 +396,7 @@ export class ProToolsService {
     if (expectNoSession && before !== null) throw new Error('expected_session_path:null requires no open session; a saved session is currently open');
     // Pro Tools saves the open session without asking when another one is opened over it.
     if (command.name === 'OpenSession' && before !== null) throw new Error('OpenSession over an open session makes Pro Tools save that session without asking. Use session_command open (it closes the current session first, saving only with save_current:true) or CloseSession first.');
-    if (expected && before?.path !== expected) throw new Error('Expected session does not match the currently open session');
+    if (expected && (!before || !samePath(before.path, expected))) throw new Error('Expected session does not match the currently open session');
     if (before === null && !isHostRead && !(expectNoSession && write && canOpenWithoutSession)) throw new Error('This command requires an open saved session');
     if (policy.permission === 'transport') {
       const state = await this.transport();

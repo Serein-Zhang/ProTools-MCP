@@ -10,6 +10,8 @@
 
 ## 记录
 
+- 2026-11-29 `main` [改参数] `ui_get_state` 新增 `dialog_titles`（弹窗/Sheet 标题列表）、`mix_groups` 与 `active_mix_groups`（只读解析编辑窗口 `EdGp` 编组列表行启用状态及 `<ALL>`/`<全部>` 标记；全局 `⌘⇧G` 挂起状态仍不可读）；`ui_invoke`/`ui_adjust` 被弹窗拒发时 `helper_state` 附带 `dialog_titles`，`session_command open` 加载被弹窗挡住时直接报出弹窗标题。需重编 `PTUIBridge.app`（本机已完成签名重编）。
+- 2026-11-29 `main` [流程] 离线工具（`qc_audio_files`、`delivery_manifest`、`parse_edl`、`compare_edl`）支持客户端 `AbortSignal` 取消，中途取消会立即终止正在运行的 `ffmpeg`/`ffprobe` 或哈希读取且不写出半截报告。写守卫的 `expected_session_path` 与 `PT_MCP_EXPECTED_SESSION_PATH` 统一按 Unicode `NFC` 归一化比对中文工程路径（仍要求精确原路径、拒绝软链别名）。
 - 2026-11-29 `main` [流程] 客户端取消排队或预检中的调用时，尚未提交的首个写操作会停止。已经派发的写入继续完成读回与收尾。原生 UI 返回 `ok:false` 时，MCP 设置 `isError`，保留部分执行信息。交付状态未知时 `delivered` 为 `null`。
 - 2026-11-29 `main` [流程] 切换工程前会检查目标 .ptx 可读，并识别指向当前工程的路径别名。导入预检接受描述符支持的字段别名。导出按目标目录前后变化核对文件，BounceTrack 优先核对宿主给出的路径。
 - 2026-11-29 `main` [流程] 轨道、剪辑和标记列表可通过 `next_offset` 翻过第 10,000 行。当前页不足以确定精确总数时，`total` 为 `null`。时间码标签保留工程起始子帧，导出轨道标签有多个候选时返回空 ID。

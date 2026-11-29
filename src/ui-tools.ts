@@ -96,17 +96,30 @@ export class UiTools {
   async dialogs(): Promise<{ modal: boolean | null; titles: string[] | null; running: boolean | null }> {
     try {
       const state = await this.snapshot();
-      const list = Array.isArray(state.dialogs) ? state.dialogs : null;
-      const titles = list ? list.map(entry => typeof entry === 'string' ? entry : String(rec(entry).title ?? '')).filter(Boolean) : null;
-      return { modal: typeof state.modal === 'boolean' ? state.modal : null, titles, running: typeof state.running === 'boolean' ? state.running : null };
+      return { modal: typeof state.modal === 'boolean' ? state.modal : null, titles: this.dialogTitles(state.dialogs), running: typeof state.running === 'boolean' ? state.running : null };
     } catch { return { modal: null, titles: null, running: null }; }
+  }
+
+  private dialogTitles(raw: unknown): string[] | null {
+    if (!Array.isArray(raw)) return null;
+    return raw.map(entry => typeof entry === 'string' ? entry : String(rec(entry).title ?? '')).filter(Boolean);
   }
 
   private describe(state: Row, args: Row): Row {
     const commands = rec(state.commands), controls = rec(state.controls);
+    const dialogTitles = this.dialogTitles(state.dialogs);
+    const mixGroups = Array.isArray(state.mixGroups)
+      ? state.mixGroups.map(entry => {
+        const row = rec(entry);
+        return { name: String(row.name ?? ''), symbol: String(row.symbol ?? ''), active: row.active === true, all_group: row.allGroup === true };
+      }).filter(group => group.name.length > 0)
+      : null;
+    const activeMixGroups = mixGroups ? mixGroups.filter(group => group.active).map(group => group.name) : null;
     const base = { running: state.running === true, accessibility_permission: state.trusted === true, frontmost: state.frontmost ?? null, app_active: state.appActive ?? null,
-      window_kind: state.windowKind ?? null, dialog_open: state.modal ?? null, text_field_focused: state.textFocus ?? null, session_open: state.sessionOpen ?? null,
+      window_kind: state.windowKind ?? null, dialog_open: state.modal ?? null, dialog_titles: dialogTitles, text_field_focused: state.textFocus ?? null, session_open: state.sessionOpen ?? null,
       document_identified: typeof state.sessionToken === 'string' && state.sessionToken !== 'no-session', selected_track_name: state.selectedTrackName ?? null,
+      mix_groups: mixGroups, active_mix_groups: activeMixGroups,
+      ...(mixGroups ? { mix_groups_note: 'Read from the Edit window Group List (EdGp). Global Suspend All Groups (⌘⇧G) is not readable here.' } : {}),
       menu_scan_complete: state.menuScanComplete ?? null,
       ...(state.trusted === true ? {} : { how_to_enable: 'Allow "Pro Tools MCP UI Bridge" under System Settings > Privacy & Security > Accessibility, or call ui_request_permission.' }) };
     if (args.command !== undefined) {
@@ -141,7 +154,9 @@ export class UiTools {
     if (result.displayObservation) { const { originSessionToken: _token, ...shown } = rec(result.displayObservation); result.displayObservation = shown; }
     // On a refusal, say what the helper saw so the caller can tell focus loss from a dialog or a changed document.
     const seen = rec(state);
+    const seenDialogs = this.dialogTitles(seen.dialogs);
     const helperState = response.ok === true ? {} : { helper_state: { frontmost: seen.frontmost ?? null, dialog_open: seen.modal ?? null,
+      ...(seenDialogs?.length ? { dialog_titles: seenDialogs } : {}),
       text_field_focused: seen.textFocus ?? null, session_open: seen.sessionOpen ?? null, document_identified: typeof seen.sessionToken === 'string' } };
     const delivered = typeof response.delivered === 'boolean' ? response.delivered : null;
     return { ...extra, ...result, ...helperState, ok: response.ok === true, delivered, verified: response.verified === true,

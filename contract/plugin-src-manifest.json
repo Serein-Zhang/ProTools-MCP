@@ -6,7 +6,7 @@
     {
       "file": "PTDirectBridge.swift",
       "upstreamPath": "native/PTDirectBridge.swift",
-      "sha256": "d88ae9542a268cb479dc79c34d53df8dbfae2ccaf80960c978af2fa5c5066044"
+      "sha256": "8d05152434adfbb343c1c9280d5248e519f107d92915977b16fd78bd20582854"
     },
     {
       "file": "WindowVisibility.swift",

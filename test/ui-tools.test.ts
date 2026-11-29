@@ -52,6 +52,13 @@ test('state reads are passive and summarize availability without leaking tokens'
   await assert.rejects(tools.execute('ui_get_state', { command: 'nope' }, context()), /Unknown UI command/);
   ui.state.trusted = false;
   assert.match(String((await tools.execute('ui_get_state', {}, context())).how_to_enable), /Accessibility/);
+  ui.state.trusted = true;
+  ui.state.dialogs = [{ title: 'Missing Files', subrole: 'AXDialog', modal: true }];
+  ui.state.mixGroups = [{ name: '<全部>', symbol: '!', active: true, allGroup: true }, { name: '对白', symbol: 'a', active: false, allGroup: false }];
+  const withGroups = await tools.execute('ui_get_state', {}, context());
+  assert.deepEqual(withGroups.dialog_titles, ['Missing Files']);
+  assert.deepEqual(withGroups.active_mix_groups, ['<全部>']);
+  assert.deepEqual(withGroups.mix_groups, [{ name: '<全部>', symbol: '!', active: true, all_group: true }, { name: '对白', symbol: 'a', active: false, all_group: false }]);
 });
 
 test('each action needs the permission of its category and unknown names are refused', () => {

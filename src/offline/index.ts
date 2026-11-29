@@ -24,12 +24,13 @@ export const offlineToolDefinitions = [
       checksum: z.enum(['sha256', 'md5', 'none']).optional(), manifest_path: absolute.optional(), max_files: z.number().int().min(1).max(2000).optional() }) },
 ] as const;
 
-export async function executeOfflineTool(name: string, args: Row): Promise<Row> {
+export async function executeOfflineTool(name: string, args: Row, signal?: AbortSignal): Promise<Row> {
+  signal?.throwIfAborted();
   switch (name) {
-    case 'qc_audio_files': return qcAudioFiles(args);
-    case 'parse_edl': return parseEdlFile(args);
-    case 'compare_edl': return compareEdlFiles(args);
-    case 'delivery_manifest': return deliveryManifest(args);
+    case 'qc_audio_files': return qcAudioFiles(args, undefined, undefined, signal);
+    case 'parse_edl': return parseEdlFile(args, signal);
+    case 'compare_edl': return compareEdlFiles(args, signal);
+    case 'delivery_manifest': return deliveryManifest(args, signal);
     default: throw new Error(`Unknown offline tool: ${name}`);
   }
 }

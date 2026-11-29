@@ -1,6 +1,6 @@
 import path from 'node:path';
-import { constants, type BigIntStats } from 'node:fs';
-import { open, readdir, realpath, stat } from 'node:fs/promises';
+import type { BigIntStats } from 'node:fs';
+import { readdir } from 'node:fs/promises';
 import type { PtslCatalog } from './catalog.js';
 import { PtslCommandError, type PtslResult } from './ptsl.js';
 import { commandPolicy, type Permission } from './policy.js';
@@ -8,6 +8,7 @@ import { workflowCommand } from './workflows.js';
 import { readWavInfo } from './offline/wav.js';
 import { paceActivationRunning, sessionFiles, sessionWrites, type HostProbe } from './host-probe.js';
 import { importAudioNotes, importAudioProblems, importSessionProblems, trackDataPresets, TRACK_DATA_PRESET_HELP } from './import-preflight.js';
+import { readableSessionFile, regularFileStat, samePath, sameSessionFile } from './session-path.js';
 
 type Row = Record<string, unknown>;
 type WorkflowCatalogAccess = Pick<PtslCatalog, 'search' | 'describe' | 'describeType' | 'validateRequest' | 'getCommand'>;
@@ -47,8 +48,6 @@ function int(v: unknown, fallback: number, min: number, max: number, label: stri
   if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < min || n > max) throw new Error(`Invalid ${label}`);
   return n;
 }
-/** macOS hands back paths in either Unicode normalization; a Chinese session name must still compare equal. */
-function samePath(a: string, b: string): boolean { return a.normalize('NFC') === b.normalize('NFC'); }
 function validPath(v: unknown): string {
   const p = str(v, 'expected_session_path');
   if (!path.isAbsolute(p) || path.normalize(p) !== p || !p.toLowerCase().endsWith('.ptx')) throw new Error('Session path must be an exact absolute .ptx path');
@@ -59,15 +58,6 @@ interface ExportDestination { directory: string; prefix: string }
 type ExportSnapshot = { destination: ExportDestination; files: Map<string, BigIntStats> } | { reason: string };
 
 function errorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error); }
-
-async function regularFileStat(file: string): Promise<BigIntStats | undefined> {
-  try {
-    const info = await stat(file, { bigint: true });
-    return info.isFile() ? info : undefined;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  }
-}
 
 async function snapshotOutput({ directory, prefix }: ExportDestination): Promise<Map<string, BigIntStats>> {
   const files = new Map<string, BigIntStats>();
@@ -142,34 +132,6 @@ async function exportedFiles(before: ExportSnapshot, reportedPaths: unknown): Pr
   } catch (error) { return { checked: false, ...destination, reason: `Could not read the destination after export: ${errorMessage(error)}` }; }
 }
 
-type SessionFileIdentity = Pick<BigIntStats, 'dev' | 'ino'>;
-
-async function sameSessionFile(current: string, target: string, targetInfo?: SessionFileIdentity): Promise<boolean> {
-  if (samePath(current, target)) return true;
-  const [currentInfo, expectedInfo] = await Promise.all([
-    regularFileStat(current).catch(() => undefined),
-    targetInfo ?? regularFileStat(target).catch(() => undefined),
-  ]);
-  if (currentInfo?.ino && expectedInfo?.ino) return currentInfo.dev === expectedInfo.dev && currentInfo.ino === expectedInfo.ino;
-  const [currentPath, targetPath] = await Promise.all([
-    realpath(current).catch(() => undefined),
-    realpath(target).catch(() => undefined),
-  ]);
-  return currentPath !== undefined && targetPath !== undefined && samePath(currentPath, targetPath);
-}
-
-async function readableSessionFile(target: string): Promise<SessionFileIdentity> {
-  try {
-    if (!(await stat(target)).isFile()) throw new Error('Path is not a regular file');
-    const handle = await open(target, constants.O_RDONLY | constants.O_NONBLOCK);
-    try {
-      const info = await handle.stat({ bigint: true });
-      if (!info.isFile()) throw new Error('Path is not a regular file');
-      return { dev: info.dev, ino: info.ino };
-    } finally { await handle.close(); }
-  } catch (error) { throw new Error(`params.session_path must identify a readable regular .ptx file: ${errorMessage(error)}`, { cause: error }); }
-}
-
 export class WorkflowTools {
   constructor(private readonly context: WorkflowContext) {}
 
@@ -234,7 +196,7 @@ export class WorkflowTools {
     const before = await this.context.identityOrNone();
     if (args.expected_session_path === null && before !== null) throw new Error('expected_session_path:null requires no open session; a saved session is currently open');
     if (args.expected_session_path !== null && before === null) throw new Error('No session is open; pass expected_session_path:null to open one');
-    if (before && before.path !== args.expected_session_path) throw new Error('Expected session does not match the currently open session');
+    if (before && !samePath(before.path, String(args.expected_session_path))) throw new Error('Expected session does not match the currently open session');
     const descriptor = this.context.requireCatalog().getCommand('OpenSession');
     const targetInfo = await readableSessionFile(target);
     if (before && await sameSessionFile(before.path, target, targetInfo)) throw new Error(`${target} is already open; nothing was sent`);

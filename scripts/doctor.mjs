@@ -74,7 +74,7 @@ async function host(root, config, timeoutMs) {
       if (before.name !== after.name || before.path !== after.path) return { ready: true, versionAvailable, session: 'changed' };
       if (before.name === '' && (before.path === '' || before.path === undefined)) return { ready: true, versionAvailable, session: 'none' };
       if (typeof before.name === 'string' && before.name && typeof before.path === 'string' && before.path.endsWith('.ptx')) {
-        return { ready: true, versionAvailable, session: config.expectedSessionPath && config.expectedSessionPath !== before.path ? 'restricted' : 'saved' };
+        return { ready: true, versionAvailable, session: config.expectedSessionPath && config.expectedSessionPath.normalize('NFC') !== before.path.normalize('NFC') ? 'restricted' : 'saved' };
       }
       return { ready: true, versionAvailable, session: 'unknown' };
     } catch { return { ready: true, versionAvailable, session: 'unknown' }; }
