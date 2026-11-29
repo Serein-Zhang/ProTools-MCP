@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "upstreamRepo": "ControlWorkbench",
+  "upstreamRootRelative": "apps/protools/protools-direct-plugin",
+  "files": [
+    {
+      "file": "PTDirectBridge.swift",
+      "upstreamPath": "native/PTDirectBridge.swift",
+      "sha256": "d88ae9542a268cb479dc79c34d53df8dbfae2ccaf80960c978af2fa5c5066044"
+    },
+    {
+      "file": "WindowVisibility.swift",
+      "upstreamPath": "native/WindowVisibility.swift",
+      "sha256": "ceed77f081c77258e35cc7800b39a8efd5c2429eb3e2a115b6ac5a4da4316c47"
+    },
+    {
+      "file": "README.md",
+      "upstreamPath": "native/README.md",
+      "sha256": "d679390ad0dfaa75196055aee309ff37aa29f229fb14764a9e2c0c08e09f2254"
+    },
+    {
+      "file": "catalog.json",
+      "upstreamPath": "com.serein.protoolsdirect.sdPlugin/catalog.json",
+      "sha256": "a0f66ca850417abf672757080c98e88f7374996eba1a954e13ebf8703d6b3c0a"
+    }
+  ]
+}

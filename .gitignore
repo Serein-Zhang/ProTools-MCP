@@ -7,3 +7,5 @@ dist/
 .DS_Store
 .vscode/mcp.json
 native/build/
+.serena/
+artifacts/

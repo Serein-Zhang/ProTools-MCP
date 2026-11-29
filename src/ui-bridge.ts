@@ -1,7 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { accessSync, constants } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { projectRoot } from './project-root.js';
 
 type Row = Record<string, unknown>;
 /** One JSON object per line in each direction; see native/plugin-src/README.md for the operations. */
@@ -19,9 +19,7 @@ const executable = (path: string): boolean => { try { accessSync(path, constants
  * belongs to the helper rather than to whichever client started this server.
  */
 export function locateUiBridge(env: NodeJS.ProcessEnv = process.env): UiBridgeLocation | null {
-  const here = dirname(fileURLToPath(import.meta.url));
-  // Source runs from src/, built runs from dist/src/; both resolve to the package root.
-  const root = resolve(here, here.endsWith(`dist/src`) ? '../..' : '..');
+  const root = projectRoot(import.meta.url);
   for (const [key, value] of [['PT_MCP_UI_BRIDGE', env.PT_MCP_UI_BRIDGE], ['PT_MCP_UI_LAUNCHER', env.PT_MCP_UI_LAUNCHER]] as const) {
     if (value && !isAbsolute(value)) throw new Error(`${key} must be an absolute path`);
   }

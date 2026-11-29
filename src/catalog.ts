@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { basename, dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+import { projectRoot } from './project-root.js';
 
 type Row = Record<string, unknown>;
 export interface CatalogCommand {
@@ -40,8 +40,7 @@ function object(value: unknown): value is Row { return value !== null && typeof 
 function fail(path: string, problem: string): never { throw new Error(`PTSL request ${path}: ${problem}`); }
 
 export function defaultCatalogPath(): string {
-  const directory = dirname(fileURLToPath(import.meta.url));
-  return resolve(directory, basename(dirname(directory)) === 'dist' ? '../..' : '..', '.local/ptsl-descriptor.json');
+  return resolve(projectRoot(import.meta.url), '.local/ptsl-descriptor.json');
 }
 
 /** Locally discovered schema, not a claim that a command is authorized or tested. */

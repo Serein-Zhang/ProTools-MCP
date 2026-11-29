@@ -1,23 +1,21 @@
 import path from 'node:path';
-import { readdir, stat } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { normalizeTaskStatus, PtslCommandError, type PtslGateway, type PtslResult } from './ptsl.js';
 import { COMMANDS } from './commands.js';
 import type { PtslCatalog } from './catalog.js';
 import { commandPolicy, type Permission } from './policy.js';
-import { parseTimelineExport, type TimelineExport } from './timeline.js';
-import { indexSources, matchExportedTracks, sessionReportSections, sessionReportSummary, sessionTextRequest, sourceForClip } from './session-report.js';
-import { frameRate, parseTimecode, sampleRate, samplesToTimecode, timecodeToSamples } from './timecode.js';
+import { frameRate, parseTimecode, sampleRate, samplesToTimecode } from './timecode.js';
 import { TrackTools } from './track-tools.js';
 import { SettingsTools, settingsToolNames } from './settings-tools.js';
 import { EditTools, explicit } from './edit-tools.js';
 import { CAPABILITY_FAMILIES, getCapabilityForCommand } from './capabilities.js';
-import { workflowCommand } from './workflows.js';
-import { readWavInfo } from './offline/wav.js';
-import { paceActivationRunning, sessionFiles, sessionWrites, systemHost, type HostProbe } from './host-probe.js';
-import { importAudioNotes, importAudioProblems, importSessionProblems, trackDataPresets, TRACK_DATA_PRESET_HELP } from './import-preflight.js';
+import { systemHost, type HostProbe } from './host-probe.js';
 import { uiToolNames, type UiTools } from './ui-tools.js';
 import { huiToolNames, type HuiTools } from './hui-tools.js';
+import { MarkerTools, type MarkerContext } from './marker-tools.js';
+import { WorkflowTools, type WorkflowContext } from './workflow-tools.js';
+import { InspectionTools, fieldList, pickField, type InspectionContext } from './inspection-tools.js';
+import { TrackStateTools, trackState, type TrackStateContext } from './track-state-tools.js';
 
 export type { Permission } from './policy.js';
 export type CatalogAccess = Pick<PtslCatalog, 'search' | 'describe' | 'describeType' | 'validateRequest' | 'getCommand'>;
@@ -34,22 +32,6 @@ const permissionFor: Record<string, Permission> = {
   set_editor_settings: 'navigation', set_session_settings: 'session',
   select_tracks: 'navigation', set_timeline_range: 'navigation', rename_clip: 'editing', edit_timeline: 'editing', spot_clips: 'editing',
 };
-const trackStates = {
-  mute: { command: 'SetTrackMuteState', attribute: 'is_muted', permission: 'mix' },
-  hidden: { command: 'SetTrackHiddenState', attribute: 'is_hidden', permission: 'navigation' },
-  inactive: { command: 'SetTrackInactiveState', attribute: 'is_inactive', permission: 'tracks' },
-  solo: { command: 'SetTrackSoloState', attribute: 'is_soloed', permission: 'mix' },
-  solo_safe: { command: 'SetTrackSoloSafeState', attribute: 'is_soloed_safe', permission: 'mix' },
-  record_enabled: { command: 'SetTrackRecordEnableState', attribute: 'is_record_enabled', permission: 'recording' },
-  record_safe: { command: 'SetTrackRecordSafeEnableState', attribute: 'is_record_enabled_safe', permission: 'recording' },
-  input_monitor: { command: 'SetTrackInputMonitorState', attribute: 'is_input_monitoring_on', permission: 'recording' },
-  smart_dsp: { command: 'SetTrackSmartDspState', attribute: 'is_smart_dsp_on', permission: 'tracks' },
-  dsp_safe: { command: 'SetTrackDSPModeSafeState', attribute: 'is_smart_dsp_on_safe', permission: 'tracks' },
-  frozen: { command: 'SetTrackFrozenState', attribute: 'is_frozen', permission: 'tracks' },
-  online: { command: 'SetTrackOnlineState', attribute: 'is_online', permission: 'tracks' },
-  open: { command: 'SetTrackOpenState', attribute: 'is_open', permission: 'navigation' },
-} as const;
-const MAIN_MARKER_RULER_NAMES = new Set(['Markers', '标记点']);
 const timeTypes = { samples: 'TLType_Samples', ticks: 'TLType_Ticks', frames: 'TLType_Frames', min_secs: 'TLType_MinSecs',
   timecode: 'TLType_TimeCode', bars_beats: 'TLType_BarsBeats', feet_frames: 'TLType_FeetFrames', seconds: 'TLType_Seconds' } as const;
 const tools = new Set(['get_session_info', 'get_track_list', 'get_timeline_clips', 'get_session_report', 'get_timeline_selection',
@@ -58,51 +40,6 @@ const tools = new Set(['get_session_info', 'get_track_list', 'get_timeline_clips
   'session_command', 'media_command', 'history_command', ...settingsToolNames,
   'list_commands', 'describe_command', 'execute_command', ...uiToolNames, ...huiToolNames, ...Object.keys(permissionFor)]);
 const rec = (v: unknown): Row => typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Row : {};
-/** Lists files an export or bounce wrote: names starting with file_name in location_info.directory,
- * modified since the command started, with WAV format and duration when the header is readable. */
-async function exportedFiles(params: Row, startedAt: number): Promise<Row> {
-  const directory = rec(params.location_info).directory, prefix = params.file_name;
-  if (typeof directory !== 'string' || !directory || typeof prefix !== 'string' || !prefix) {
-    return { checked: false, reason: 'params.location_info.directory and params.file_name are needed to find the output; inspect the destination yourself.' };
-  }
-  let names: string[];
-  try { names = await readdir(directory); }
-  catch (error) { return { checked: false, directory, reason: `Destination folder could not be listed: ${error instanceof Error ? error.message : String(error)}` }; }
-  const files: Row[] = [];
-  for (const name of names.filter(n => n.startsWith(prefix)).sort()) {
-    const file = path.join(directory, name), info = await stat(file).catch(() => null);
-    if (!info?.isFile() || info.mtimeMs < startedAt - 5000) continue;
-    let audio: Row | null = null;
-    if (/\.(wav|bwf)$/i.test(name)) {
-      try { const wav = await readWavInfo(file); audio = { channels: wav.channels, sample_rate: wav.sample_rate, bit_depth: wav.bit_depth, duration_seconds: wav.duration_seconds }; }
-      catch (error) { audio = { error: error instanceof Error ? error.message : String(error) }; }
-    }
-    files.push({ name, bytes: info.size, ...(audio ? { audio } : {}) });
-  }
-  return { checked: true, directory, file_name_prefix: prefix, files,
-    note: files.length ? 'Files written since the command started. Compare channels and duration with what you exported; nothing was listened to.' : 'No new file starting with file_name was found in the destination folder.' };
-}
-function fieldList(fields: unknown): string[] | undefined {
-  if (fields !== undefined && (!Array.isArray(fields) || !fields.length || fields.length > 32 || fields.some(f => typeof f !== 'string' || !f || f.length > 64))) {
-    throw new Error('fields must be 1–32 field names');
-  }
-  return fields as string[] | undefined;
-}
-/** A field is a top-level key, a dotted path ("track_attributes.is_muted", "host_counts.audio_tracks"),
- * or a bare track attribute name ("is_muted") looked up inside track_attributes. */
-function pickField(row: Row, field: string): { found: boolean; value?: unknown } {
-  if (Object.hasOwn(row, field)) return { found: true, value: row[field] };
-  if (field.includes('.')) {
-    let value: unknown = row;
-    for (const part of field.split('.')) {
-      if (value === null || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, part)) return { found: false };
-      value = (value as Row)[part];
-    }
-    return { found: true, value };
-  }
-  const attributes = rec(row.track_attributes);
-  return Object.hasOwn(attributes, field) ? { found: true, value: attributes[field] } : { found: false };
-}
 function str(v: unknown, label: string, allowEmpty = false): string {
   if (typeof v !== 'string' || (!allowEmpty && !v.trim()) || v.includes('\0')) throw new Error(`Invalid ${label}`);
   return v;
@@ -113,8 +50,6 @@ function int(v: unknown, fallback: number, min: number, max: number, label: stri
   return n;
 }
 function same(a: Identity, b: Identity): boolean { return a.name === b.name && a.path === b.path; }
-/** macOS hands back paths in either Unicode normalization; a Chinese session name must still compare equal. */
-function samePath(a: string, b: string): boolean { return a.normalize('NFC') === b.normalize('NFC'); }
 function validPath(v: unknown): string {
   const p = str(v, 'expected_session_path');
   if (!path.isAbsolute(p) || path.normalize(p) !== p || !p.toLowerCase().endsWith('.ptx')) throw new Error('Session path must be an exact absolute .ptx path');
@@ -210,7 +145,7 @@ export class ProToolsService {
     this.warnings = [];
     if (toolName === 'list_commands' || toolName === 'describe_command') return this.discover(toolName, args);
     if (toolName === 'execute_command') return this.executeCommand(args);
-    if (['session_command', 'media_command', 'history_command'].includes(toolName)) return this.workflow(toolName, args);
+    if (['session_command', 'media_command', 'history_command'].includes(toolName)) return new WorkflowTools(this.workflowContext()).workflow(toolName, args);
     if (toolName === 'get_capabilities') {
       const query = args.query === undefined ? '' : str(args.query, 'query', true).toLowerCase();
       const families = CAPABILITY_FAMILIES.filter(f => JSON.stringify(f).toLowerCase().includes(query));
@@ -224,7 +159,7 @@ export class ProToolsService {
     const hui = (huiToolNames as readonly string[]).includes(toolName) ? this.requireHui() : undefined;
     if (hui && toolName === 'hui_get_state') return { ...await hui.execute(toolName, args, this.uiContext()), warnings: this.warnings };
     const permission = ui ? ui.permissionFor(toolName, args) : hui ? hui.permissionFor(toolName, args)
-      : toolName === 'set_track_state' ? this.trackState(args.state).permission
+      : toolName === 'set_track_state' ? trackState(args.state).permission
       : toolName === 'set_track_properties' ? args.height !== undefined ? 'navigation' : 'tracks'
       : toolName === 'set_transport_modes' ? args.setting === 'record_mode' ? 'recording' : 'transport' : permissionFor[toolName];
     if (permission && !this.permissions.has(permission)) throw new Error(`Permission denied: ${permission}; server is read-only unless explicitly enabled`);
@@ -236,7 +171,7 @@ export class ProToolsService {
     if (toolName === 'get_session_info') {
       // With no session open this is still a valid answer (session: null), not an error.
       const current = await this.identityOrNone();
-      openReport = await this.settlePendingOpen(current);
+      openReport = await new WorkflowTools(this.workflowContext()).settlePendingOpen(current);
       if (current === null) {
         return { session: null, ptsl: await this.request('GetPTSLVersion'), host: await this.request('HostReadyCheck'), permissions: [...this.permissions],
           ...(openReport ? { pending_open: openReport } : {}), note: 'No session is open in Pro Tools.', warnings: this.warnings };
@@ -282,8 +217,8 @@ export class ProToolsService {
       case 'get_track_list': result = this.paginate(await this.collect('GetTrackList', 'track_list'), args, 'tracks'); break;
       case 'get_clip_list': result = { ...this.paginate(await this.collect('GetClipList', 'clip_list'), args, 'clips'), scope: 'session clip list, including unused clips; not timeline placement' }; break;
       case 'convert_time': result = await this.convertTime(args); break;
-      case 'set_track_state': result = await this.setTrackState(session, args); break;
-      case 'rename_track': result = await this.renameTrack(session, args); break;
+      case 'set_track_state': result = await new TrackStateTools(this.trackStateContext(session)).setTrackState(args); break;
+      case 'rename_track': result = await new TrackStateTools(this.trackStateContext(session)).renameTrack(args); break;
       case 'get_markers': {
         const time = await this.timeBase();
         result = { ...this.paginate(await this.collect('GetMemoryLocations', 'memory_locations'), args, 'markers',
@@ -291,8 +226,8 @@ export class ProToolsService {
           time_unit: 'samples_from_session_start', ...(time.note ? { timecode_note: time.note } : {}) };
         break;
       }
-      case 'get_timeline_clips': result = await this.timelineClips(session, args); break;
-      case 'get_session_report': result = await this.sessionReport(session, args); break;
+      case 'get_timeline_clips': result = await new InspectionTools(this.inspectionContext(session)).timelineClips(args); break;
+      case 'get_session_report': result = await new InspectionTools(this.inspectionContext(session)).sessionReport(args); break;
       case 'get_timeline_selection': {
         const samples = await this.selection('TLType_Samples');
         result = { selection: await this.selection(), time_unit: 'timecode',
@@ -313,79 +248,21 @@ export class ProToolsService {
         break;
       }
       case 'play': case 'stop': result = await this.setTransport(session, toolName === 'play'); break;
-      case 'create_marker': case 'edit_marker': case 'delete_marker': result = await this.marker(session, toolName, args); break;
+      case 'create_marker': case 'edit_marker': case 'delete_marker': result = await new MarkerTools(this.markerContext(session)).execute(toolName, args); break;
       default: throw new Error('Unreachable tool');
     }
     await this.assertIdentity(session);
     return { session, ...result, warnings: this.warnings };
   }
 
-  private async sessionText(session: Identity, withLists: boolean): Promise<TimelineExport> {
-    const body = await this.request('ExportSessionInfoAsText', sessionTextRequest(withLists));
-    const parsed = parseTimelineExport(str(body.session_info, 'session text export'));
-    if (parsed.session_name !== session.name) throw new Error('Timeline export belongs to a different session');
-    return parsed;
-  }
-
-  private sampleBound(value: unknown, label: string): bigint | undefined {
-    if (value === undefined) return undefined;
-    if (typeof value !== 'string' || !/^(?:0|[1-9]\d*)$/.test(value) || value.length > 19) throw new Error(`Invalid ${label}; use a non-negative integer sample string`);
-    return BigInt(value);
-  }
-
-  /** Public substitute for the private playlist-element query: placements parsed from a fresh text export. */
-  private async timelineClips(session: Identity, args: Row): Promise<Row> {
-    const withSources = args.include_sources === true;
-    const parsed = await this.sessionText(session, withSources);
-    const live = matchExportedTracks(parsed.tracks.map(t => t.name), (await this.collect('GetTrackList', 'track_list')).rows);
-    const trackName = args.track_name === undefined ? undefined : str(args.track_name, 'track_name');
-    if (args.track_id !== undefined && args.track_ids !== undefined) throw new Error('Give either track_id or track_ids, not both');
-    if (args.track_ids !== undefined && (!Array.isArray(args.track_ids) || !args.track_ids.length || args.track_ids.length > 256)) throw new Error('track_ids must list 1–256 track IDs');
-    const trackIds = args.track_ids !== undefined ? new Set((args.track_ids as unknown[]).map(v => str(v, 'track_ids')))
-      : args.track_id === undefined ? undefined : new Set([str(args.track_id, 'track_id')]);
-    const from = this.sampleBound(args.range_start_sample, 'range_start_sample'), to = this.sampleBound(args.range_end_sample, 'range_end_sample');
-    if (from !== undefined && to !== undefined && to <= from) throw new Error('range_end_sample must be greater than range_start_sample');
-    const index = withSources ? indexSources(parsed) : undefined;
-    const rows = parsed.clips.filter(c => {
-      const track = live.get(c.track_name);
-      return (trackName === undefined || c.track_name === trackName || track?.name === trackName) &&
-        (trackIds === undefined || trackIds.has(String(track?.id))) &&
-        (args.include_fades !== false || c.kind === 'clip') &&
-        (to === undefined || BigInt(c.start_sample) < to) && (from === undefined || BigInt(c.end_sample) > from);
-    }).map(c => {
-      const track = live.get(c.track_name);
-      return { ...c, track_id: track?.id ?? null, ...(index ? sourceForClip(c, index) : {}) };
-    });
-    const time = await this.timeBase();
-    return { ...this.paginate({ rows, total: rows.length, complete: true }, args, 'clips',
-      row => ({ ...row, start_timecode: time.timecode(row.start_sample), end_timecode: time.timecode(row.end_sample) })),
-      ...(time.note ? { timecode_note: time.note } : {}),
-      time_unit: 'samples_from_session_start', sample_rate: parsed.sample_rate, session_start_time: parsed.session_start_time,
-      timecode_format: parsed.timecode_format, exported_track_count: parsed.track_count, export_language: parsed.locale,
-      unresolved_track_labels: [...live].filter(([, track]) => track === null).map(([label]) => label),
-      includes_fade_events: args.include_fades !== false,
-      scope: 'audio-track playlists in a fresh session text export; multichannel tracks list one row per channel; excludes unused clip-list media, MIDI and clip gain' };
-  }
-
-  /** Session data that PTSL exposes through no public query: per-track inserts, clip-to-file mapping and offline media. */
-  private async sessionReport(session: Identity, args: Row): Promise<Row> {
-    const section = args.section === undefined ? 'summary' : str(args.section, 'section');
-    if (!(sessionReportSections as readonly string[]).includes(section)) throw new Error(`Unknown session report section: ${section}`);
-    const parsed = await this.sessionText(session, true);
-    const base = { section, export_language: parsed.locale, scope: 'fresh session text export; audio tracks only' };
-    if (section === 'summary') {
-      const summary = sessionReportSummary(parsed), fields = fieldList(args.fields);
-      if (!fields) return { ...base, ...summary };
-      const unknown = fields.filter(field => !pickField(summary, field).found);
-      return { ...base, ...Object.fromEntries(fields.flatMap(field => { const hit = pickField(summary, field); return hit.found ? [[field, hit.value]] : []; })),
-        ...(unknown.length ? { unknown_fields: unknown } : {}) };
-    }
-    let rows: Row[];
-    if (section === 'tracks') {
-      const live = matchExportedTracks(parsed.tracks.map(t => t.name), (await this.collect('GetTrackList', 'track_list')).rows);
-      rows = parsed.tracks.map(t => ({ ...t, track_id: live.get(t.name)?.id ?? null, track_type: live.get(t.name)?.type ?? null, track_format: live.get(t.name)?.format ?? null }));
-    } else rows = (section === 'plugins' ? parsed.plugins : section === 'files' ? parsed.files : parsed.clip_sources).map(row => ({ ...row }));
-    return { ...base, ...this.paginate({ rows, total: rows.length, complete: true }, args, section) };
+  private inspectionContext(session: Identity): InspectionContext {
+    return {
+      sessionName: session.name,
+      request: (command, body) => this.request(command, body),
+      collect: (command, key) => this.collect(command, key),
+      timeBase: () => this.timeBase(),
+      paginate: (page, args, key, decorate) => this.paginate(page, args, key, decorate),
+    };
   }
 
   private requireUi(): UiTools {
@@ -427,132 +304,26 @@ export class ProToolsService {
     } catch (error) { this.rememberPendingWrite(error, write, command.name); throw error; }
   }
 
-  private async workflow(tool: string, args: Row): Promise<Row> {
-    const command = workflowCommand(tool, args.action), policy = commandPolicy(command);
-    if (!this.permissions.has(policy.permission as Permission)) throw new Error(`Permission denied: ${policy.permission}`);
-    this.assertNoPendingWrite();
-    let params = args.params ?? {};
-    if (tool === 'history_command') {
-      params = { levels: int(args.levels, 1, 1, 100, 'levels') };
-    }
-    this.requireCatalog().validateRequest(command, params as Row);
-    const opening = tool === 'session_command' && args.action === 'open';
-    if (args.save_current !== undefined && (!opening || typeof args.save_current !== 'boolean')) throw new Error('save_current is a boolean for session_command open only');
-    // Offline exports and bounces run as long as the material; PTSL answers only when they finish,
-    // so they wait up to an hour by default instead of the 10 s used for every other command.
-    // Opening a session blocks PTSL while it loads (30 s to minutes), so open waits up to 10 minutes.
-    const long = tool === 'media_command' && (args.action === 'export_mix' || args.action === 'bounce_track');
-    if (args.wait_seconds !== undefined && tool !== 'media_command' && !opening) throw new Error('wait_seconds applies to media_command and session_command open only');
-    const waitSeconds = args.wait_seconds === undefined ? (long ? 3600 : opening ? 600 : undefined) : int(args.wait_seconds, 0, 10, 14400, 'wait_seconds');
-    if (tool === 'media_command' && args.action === 'import_data') {
-      const problems = await importSessionProblems(rec(params));
-      if (problems.length) {
-        const presets = await trackDataPresets();
-        throw new Error(`Import of session data is incomplete; Pro Tools would report these one per attempt:\n- ${problems.join('\n- ')}\n${TRACK_DATA_PRESET_HELP}`
-          + (presets.length ? `\nTrack data presets found: ${presets.join(', ')}` : '\nNo track data preset was found under ~/Documents/Pro Tools/Pro Tools Presets.'));
-      }
-      const audioProblems = importAudioProblems(rec(params));
-      if (audioProblems.length) throw new Error(`Audio import is incomplete; nothing was sent:\n- ${audioProblems.join('\n- ')}`);
-    }
-    const importNotes = tool === 'media_command' && args.action === 'import_data' ? await importAudioNotes(rec(params)) : [];
-    // Creation/opening can operate from an explicitly confirmed no-session state.
-    if (args.expected_session_path !== null) { validPath(args.expected_session_path); await this.requireStopped(); }
-    if (opening) return this.openSession(args, rec(params), waitSeconds! * 1000);
-    const closing = tool === 'session_command' && args.action === 'close' && typeof args.expected_session_path === 'string';
-    const filesBefore = closing ? await sessionFiles(args.expected_session_path as string) : undefined;
-    const startedAt = Date.now();
-    let result: Row;
-    try { result = await this.executeCommand({ command, params, expected_session_path: args.expected_session_path }, waitSeconds === undefined ? undefined : waitSeconds * 1000); }
-    catch (error) {
-      if (long && error instanceof Error && /deadline exceeded/.test(error.message)) {
-        error.message += ` Pro Tools may still be ${args.action === 'export_mix' ? 'exporting' : 'bouncing'} after the ${waitSeconds} s wait: watch its progress window and the destination folder, and pass a larger wait_seconds next time. Do not resubmit while it runs.`;
-      }
-      throw error;
-    }
-    return { ...result, action: args.action, workflow: tool, ...(importNotes.length ? { import_notes: importNotes } : {}), ...(long ? { output_check: await exportedFiles(rec(params), startedAt) } : {}),
-      ...(filesBefore ? { disk_check: { ...sessionWrites(filesBefore, await sessionFiles(filesBefore.file)), note: 'file_modified compares the .ptx modification time before and after; ptx_written lists .ptx files created or rewritten beside it.' } } : {}) };
-  }
-
-  /**
-   * Opening while a session is open makes Pro Tools save the current one without asking (and a backup
-   * opened from Session File Backups gets a "Save As" that writes X.恢复.ptx). So the current session is
-   * closed first, saved only with save_current:true, and what changed on disk is reported.
-   * OpenSession blocks PTSL until loading ends; after a short first wait the open is confirmed by polling
-   * the session path, and if it does not finish the PACE activation window and Pro Tools dialogs are reported.
-   */
-  private async openSession(args: Row, params: Row, waitMs: number): Promise<Row> {
-    const target = params.session_path;
-    if (typeof target !== 'string' || !path.isAbsolute(target) || !target.toLowerCase().endsWith('.ptx')) throw new Error('params.session_path must be the absolute path of the .ptx to open');
-    if (this.configuredPath) throw new Error('No-session writes are disabled by the server fixed session restriction');
-    if (!this.gateway.requestKnownCommand) throw new Error('This PTSL connection does not support validated catalog commands');
-    const host = this.host, started = host.now(), saveCurrent = args.save_current === true;
-    const before = await this.identityOrNone();
-    if (args.expected_session_path === null && before !== null) throw new Error('expected_session_path:null requires no open session; a saved session is currently open');
-    if (args.expected_session_path !== null && before === null) throw new Error('No session is open; pass expected_session_path:null to open one');
-    if (before && before.path !== args.expected_session_path) throw new Error('Expected session does not match the currently open session');
-    if (before && samePath(before.path, target)) throw new Error(`${target} is already open; nothing was sent`);
-    let previous: Row | null = null;
-    if (before) {
-      const files = await sessionFiles(before.path);
-      const closed = await this.executeCommand({ command: 'CloseSession', params: { save_on_close: saveCurrent }, expected_session_path: before.path });
-      if (closed.session_after !== null) throw new Error(`CloseSession answered but a session is still open (${JSON.stringify(closed.session_after)}); nothing was opened`);
-      previous = { ...before, closed: true, save_requested: saveCurrent, ...sessionWrites(files, await sessionFiles(before.path)) };
-    }
-    const closedNote = () => !previous ? '' : ` The previous session ${String(previous.path)} was closed${previous.file_modified === true ? ' and its file was rewritten' : previous.file_modified === false ? ' without writing its file' : ''}.`;
-    const catalog = this.requireCatalog(), descriptor = catalog.getCommand('OpenSession'), body = catalog.validateRequest('OpenSession', params);
-    let response: Row | null = null;
-    try {
-      const answer = await this.gateway.requestKnownCommand({ id: descriptor.id, name: descriptor.name, effect: 'session' }, body, { timeoutMs: Math.min(waitMs, 15_000) });
-      this.warnings.push(...answer.warnings);
-      response = { header: answer.header, body: answer.body };
-    } catch (error) {
-      this.rememberPendingWrite(error, true, 'OpenSession');
-      const sent = !(error instanceof PtslCommandError && error.command.replace(/^CId_/, '') === 'RegisterConnection');
-      if (!(error instanceof PtslCommandError && /deadline exceeded/.test(error.message) && sent)) {
-        if (error instanceof Error) error.message += `${sent ? '' : ' OpenSession was not sent.'}${closedNote()}`;
-        throw error;
-      }
-    }
-    // Loading: poll the open session until it is the target, PACE's activation window appears, or the wait ends.
-    let opened: Identity | null | undefined, pace: boolean | null = null, dialog: { modal: boolean | null; titles: string[] | null } = { modal: null, titles: null };
-    for (;;) {
-      try { opened = await this.identityOrNone(); } catch { opened = undefined; }
-      if (opened) break;
-      pace = await paceActivationRunning(host);
-      if (this.ui) dialog = await this.ui.dialogs();
-      if (pace === true || host.now() - started >= waitMs) break;
-      await host.sleep(3000);
-    }
-    const waited = Math.round((host.now() - started) / 1000);
-    if (opened && !samePath(opened.path, target)) throw new Error(`Pro Tools opened ${opened.path}, not ${target}.${closedNote()} Inspect Pro Tools before anything else.`);
-    if (!opened) {
-      this.pendingWrite = { command: 'OpenSession', openPath: target };
-      const seen = (pace ? ' The PACE/iLok "Software Activation" window is open: loading waits until it is dismissed, and it is a separate process the Pro Tools UI tools cannot see.' : '')
-        + (dialog.modal === true ? ` Pro Tools shows a dialog${dialog.titles?.length ? ` (${dialog.titles.join(' | ')})` : ' (its title is not available from this UI helper)'}; loading waits until it is answered, for example the missing-files dialog.`
-          : dialog.modal === false ? ' No Pro Tools dialog was seen; it may still be loading.' : ' Whether Pro Tools shows a dialog is unknown (no UI helper answer).');
-      throw new Error(`${target} is not open after ${waited} s.${seen}${closedNote()} Do not send open again. Once the dialog is handled or loading finishes, call get_session_info: it reports when the session is open and lifts the block on other changes.`);
-    }
-    return { action: 'open', workflow: 'session_command', session_before: before, previous_session: previous, session_after: opened,
-      response, waited_seconds: waited, verified: true,
-      verification_note: `The open session path matches params.session_path.${response ? '' : ' OpenSession itself did not answer within 15 s; the open was confirmed by polling the session path.'} Choices made in dialogs while loading (missing files) are not reported.`,
-      warnings: this.warnings };
-  }
-
-  /** get_session_info settles an open that was still loading when session_command open returned. */
-  private async settlePendingOpen(current: Identity | null): Promise<Row | undefined> {
-    const openPath = this.pendingWrite?.openPath;
-    if (!openPath) return undefined;
-    if (current === null) {
-      // No session and PTSL answering: the open ended without loading, unless a blocking window is still up.
-      const pace = await paceActivationRunning(this.host), dialog = this.ui ? await this.ui.dialogs() : { modal: null, titles: null };
-      if (pace === true || dialog.modal === true) {
-        return { path: openPath, status: 'blocked', pace_activation: pace, dialog_open: dialog.modal, dialog_titles: dialog.titles, note: 'A blocking window is still open; changes stay blocked.' };
-      }
-      this.pendingWrite = undefined;
-      return { path: openPath, status: 'not_open', note: 'No session is open and Pro Tools is answering: the open ended without loading (cancelled or failed). It is safe to open again.' };
-    }
-    this.pendingWrite = undefined;
-    return samePath(current.path, openPath) ? { path: openPath, status: 'opened' } : { path: openPath, status: 'other_session_open', note: `${current.path} is open instead.` };
+  private workflowContext(): WorkflowContext {
+    return {
+      hasPermission: permission => this.permissions.has(permission),
+      hasConfiguredPath: () => this.configuredPath !== undefined,
+      assertNoPendingWrite: () => this.assertNoPendingWrite(),
+      requireStopped: () => this.requireStopped(),
+      requireCatalog: () => this.requireCatalog(),
+      hasKnownCommandTransport: () => Boolean(this.gateway.requestKnownCommand),
+      requestKnownCommand: (command, body, options) => this.gateway.requestKnownCommand!(command, body, options),
+      executeCommand: (args, timeoutMs) => this.executeCommand(args, timeoutMs),
+      identityOrNone: () => this.identityOrNone(),
+      rememberPendingWrite: (error, write, command) => this.rememberPendingWrite(error, write, command),
+      setPendingOpen: openPath => { this.pendingWrite = { command: 'OpenSession', openPath }; },
+      clearPendingWrite: () => { this.pendingWrite = undefined; },
+      pendingOpenPath: () => this.pendingWrite?.openPath,
+      pushWarnings: warnings => { this.warnings.push(...warnings); },
+      getWarnings: () => this.warnings,
+      host: this.host,
+      dialogs: () => this.ui ? this.ui.dialogs() : Promise.resolve({ modal: null, titles: null }),
+    };
   }
 
   private discover(tool: string, args: Row): Row {
@@ -704,22 +475,6 @@ export class ProToolsService {
       verification_note: 'Pro Tools performed the conversion. converted_location normalizes ruler padding and numeric representation; native_response preserves the original. Format and time unit were validated; arithmetic has not been independently verified.' };
   }
 
-  private trackState(value: unknown): typeof trackStates[keyof typeof trackStates] {
-    if (typeof value !== 'string' || !Object.hasOwn(trackStates, value)) throw new Error('Unsupported track state');
-    return trackStates[value as keyof typeof trackStates];
-  }
-
-  private effectiveTrackState(track: Row, attribute: string): boolean {
-    const value = rec(track.track_attributes)[attribute];
-    if (!['is_hidden', 'is_inactive', 'is_input_monitoring_on'].includes(attribute) && typeof value === 'boolean') return value;
-    if (['is_hidden', 'is_inactive', 'is_input_monitoring_on'].includes(attribute)) {
-      if (typeof value === 'boolean') return value;
-      if (value === 'TAState_None' || value === 1) return false;
-      if (['SetExplicitly', 'TAState_SetExplicitly', 'SetImplicitly', 'TAState_SetImplicitly', 'SetExplicitlyAndImplicitly', 'TAState_SetExplicitlyAndImplicitly'].includes(String(value)) || [2, 3, 4].includes(value as number)) return true;
-    }
-    throw new Error(`Missing or unknown ${attribute} for track ${String(track.id)}; refusing to infer its state`);
-  }
-
   private async trackSnapshot(): Promise<Row[]> {
     const page = await this.collect('GetTrackList', 'track_list');
     if (!page.complete) throw new Error('A complete track list is required before changing tracks');
@@ -727,123 +482,20 @@ export class ProToolsService {
     return page.rows;
   }
 
-  private findTrack(tracks: Row[], id: string): Row {
-    const track = tracks.find(t => t.id === id);
-    if (!track) throw new Error(`Track ID ${id} does not exist`);
-    const name = String(track.name).toLocaleLowerCase();
-    if (tracks.some(t => t.id !== id && String(t.name).toLocaleLowerCase() === name)) throw new Error('Target track name is ambiguous; refusing to mutate it');
-    return track;
-  }
-
   private async requireStopped(): Promise<void> {
     const state = await this.transport();
     if (state.record_armed || state.state !== 'TState_TransportStopped') throw new Error('Track changes require a stopped, unarmed transport');
   }
 
-  private async trackPreflight(session: Identity, before: Row[]): Promise<void> {
-    await this.assertIdentity(session);
-    if (!isDeepStrictEqual(await this.trackSnapshot(), before)) throw new Error('Tracks changed during preflight; no track command sent');
-    await this.requireStopped();
-  }
-
-  /** IDs of every track nested under folderId, following parent_folder_id (the parent's track ID). */
-  private descendants(tracks: Row[], folderId: string): Set<string> {
-    const found = new Set<string>();
-    for (let grew = true; grew;) {
-      grew = false;
-      for (const t of tracks) {
-        const id = String(t.id), parent = String(t.parent_folder_id ?? '');
-        if (!found.has(id) && id !== folderId && (parent === folderId || found.has(parent))) { found.add(id); grew = true; }
-      }
-    }
-    return found;
-  }
-
-  /** Changed field paths between two snapshots of one track, e.g. ["track_attributes.is_muted"]. */
-  private changedFields(before: Row, after: Row | undefined): string[] {
-    if (!after) return ['(missing)'];
-    const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
-    return [...keys].flatMap(key => {
-      if (isDeepStrictEqual(before[key], after[key])) return [];
-      if (key !== 'track_attributes') return [key];
-      const a = rec(before[key]), b = rec(after[key]);
-      return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(k => !isDeepStrictEqual(a[k], b[k])).map(k => `${key}.${k}`);
-    });
-  }
-
-  /** Other tracks may change only inside `expected` (fields Pro Tools derives from the target, on its folder
-   * descendants); those are reported as a warning. Anything else, such as mute/solo carried by a group, fails. */
-  private verifyOtherTracks(before: Row[], after: Row[], targetId: string, expected?: { tracks: Set<string>; fields: string[]; code: string; message: string }): void {
-    const beforeIds = before.map(t => t.id).sort();
-    const afterIds = after.map(t => t.id).sort();
-    if (!isDeepStrictEqual(beforeIds, afterIds)) throw new Error('Track set changed after mutation; inspect Pro Tools before retrying');
-    const changed: Array<{ id: unknown; fields: string[] }> = []; const derived: string[] = [];
-    for (const t of before) {
-      if (t.id === targetId) continue;
-      const fields = this.changedFields(t, after.find(a => a.id === t.id));
-      if (!fields.length) continue;
-      if (expected?.tracks.has(String(t.id)) && fields.every(f => expected.fields.includes(f))) derived.push(String(t.id));
-      else changed.push({ id: t.id, fields });
-    }
-    if (changed.length) {
-      // Observed on a real session: with an enabled mix group covering the track (including <ALL>),
-      // Pro Tools applies mute and solo to every member. PTSL cannot read or suspend groups.
-      throw new Error(`Collateral changes detected on ${changed.length} other track(s): ${JSON.stringify(changed.slice(0, 20))}${changed.length > 20 ? ' …' : ''}. The requested mutation applied, and Pro Tools carried it to these tracks as well; an enabled mix group does this for mute and solo. No rollback was attempted: sending the opposite state would spread the same way and not restore the earlier per-track states. Suspend groups before changing single tracks: ui_invoke command "track_suspend_groups" sends ⌘⇧G, which toggles suspension and cannot be read back, so confirm in Pro Tools that the group names are greyed.`);
-    }
-    if (derived.length && expected) this.warnings.push({ code: expected.code, message: `${expected.message} (${derived.length} track(s))`, track_ids: derived.slice(0, 20) });
-  }
-
-  private async setTrackState(session: Identity, args: Row): Promise<Row> {
-    const state = this.trackState(args.state);
-    if (typeof args.enabled !== 'boolean') throw new Error('enabled must be a boolean');
-    const id = str(args.track_id, 'track_id');
-    await this.requireStopped();
-    const before = await this.trackSnapshot();
-    const target = this.findTrack(before, id);
-    if (this.effectiveTrackState(target, state.attribute) === args.enabled) return { changed: false, track: target, state: args.state, enabled: args.enabled, verified: true };
-    await this.trackPreflight(session, before);
-    const params = state.command === 'SetTrackOnlineState' ? { track_id: id, enabled: args.enabled } : { track_ids: [id], enabled: args.enabled };
-    if (Object.hasOwn(COMMANDS, state.command)) await this.request(state.command as CommandName, params);
-    else await this.requestNative(state.command, params);
-    await this.assertIdentity(session);
-    const after = await this.trackSnapshot();
-    // Opening or closing a folder moves selection between the folder and its members (observed:
-    // members turn TAState_SetImplicitly). Selection is derived navigation state, not a mix change.
-    const selection = ['is_selected', 'has_edit_selection'];
-    const folderToggle = state.attribute === 'is_open';
-    this.verifyOtherTracks(before, after, id, folderToggle ? { tracks: this.descendants(before, id),
-      fields: selection.map(k => `track_attributes.${k}`), code: 'FOLDER_SELECTION_CHANGED',
-      message: 'Opening or closing the folder changed the derived selection of its member tracks' } : undefined);
-    const actual = this.findTrack(after, id);
-    if (actual.name !== target.name || this.effectiveTrackState(actual, state.attribute) !== args.enabled) throw new Error('Track state readback did not match; inspect Pro Tools before retrying');
-    const otherBefore = { ...rec(target.track_attributes) }; const otherAfter = { ...rec(actual.track_attributes) };
-    for (const key of [state.attribute, ...(folderToggle ? selection : [])]) { delete otherBefore[key]; delete otherAfter[key]; }
-    if (!isDeepStrictEqual(otherBefore, otherAfter)) throw new Error(`Collateral changes detected in other attributes of track ID ${id}. No automatic rollback was attempted.`);
-    if (folderToggle && selection.some(k => !isDeepStrictEqual(rec(target.track_attributes)[k], rec(actual.track_attributes)[k]))) {
-      this.warnings.push({ code: 'FOLDER_SELECTION_CHANGED', message: 'Opening or closing the folder changed its own selection state', track_ids: [id] });
-    }
-    return { changed: true, track: actual, state: args.state, enabled: args.enabled, verified: true };
-  }
-
-  private async renameTrack(session: Identity, args: Row): Promise<Row> {
-    const id = str(args.track_id, 'track_id');
-    const name = str(args.new_name, 'new_name');
-    if (name.length > 128) throw new Error('Track name must be at most 128 characters');
-    await this.requireStopped();
-    const before = await this.trackSnapshot();
-    const target = this.findTrack(before, id);
-    if (before.some(t => t.id !== id && String(t.name).toLocaleLowerCase() === name.toLocaleLowerCase())) throw new Error('Track name already exists; refusing a collision');
-    if (target.name === name) return { changed: false, track: target, verified: true };
-    await this.trackPreflight(session, before);
-    await this.request('RenameTargetTrack', { track_id: id, current_name: target.name, new_name: name });
-    await this.assertIdentity(session);
-    const after = await this.trackSnapshot();
-    // Members of a renamed folder report the new name in parent_folder_name; that is the rename itself.
-    this.verifyOtherTracks(before, after, id, { tracks: this.descendants(before, id), fields: ['parent_folder_name', 'parent_folder_id'],
-      code: 'FOLDER_MEMBERS_UPDATED', message: 'Folder members now report the new parent folder name' });
-    const actual = this.findTrack(after, id);
-    if (actual.name !== name || !isDeepStrictEqual(actual.track_attributes, target.track_attributes)) throw new Error('Track rename readback did not match; inspect Pro Tools before retrying');
-    return { changed: true, track: actual, verified: true };
+  private trackStateContext(session: Identity): TrackStateContext {
+    return {
+      request: (command, body) => this.request(command, body),
+      requestNative: (name, body) => this.requestNative(name, body),
+      tracks: () => this.trackSnapshot(),
+      assertIdentity: () => this.assertIdentity(session),
+      requireStopped: () => this.requireStopped(),
+      pushWarning: warning => { this.warnings.push(warning); },
+    };
   }
 
   private async collect(command: 'GetTrackList' | 'GetMemoryLocations' | 'GetClipList', key: string): Promise<Page> {
@@ -1007,131 +659,12 @@ export class ProToolsService {
     return { changed: true, selection: after, time_unit: 'timecode' };
   }
 
-  private async marker(session: Identity, operation: string, args: Row): Promise<Row> {
-    const number = int(args.number, -1, 1, 99999, 'marker number');
-    const page = await this.collect('GetMemoryLocations', 'memory_locations');
-    if (!page.complete) throw new Error('Complete marker list is required before changing markers');
-    const existing = page.rows.find(r => r.number === number);
-    if (operation === 'create_marker' && existing) throw new Error('Marker number already exists; create will not overwrite it');
-    if (operation !== 'create_marker' && !existing) throw new Error('Marker number does not exist');
-    if (existing && !['TProperties_Marker', 'TP_Marker'].includes(String(existing.time_properties))) throw new Error('Only point markers can be edited or deleted with these tools');
-    if (existing && !['MLReference_Absolute', 'MLR_Absolute'].includes(String(existing.reference))) throw new Error('Only absolute sample-based markers are supported');
-    if (existing && !this.isMainRulerMarker(existing)) throw new Error('Only main-ruler markers are supported; track and other named rulers are excluded');
-    if (operation === 'delete_marker') {
-      await this.assertIdentity(session);
-      await this.assertMarkerUnchanged(number, existing);
-      await this.request('ClearMemoryLocation', { location_list: [number] });
-      await this.assertIdentity(session);
-      const after = await this.collect('GetMemoryLocations', 'memory_locations');
-      if (!after.complete || after.rows.some(r => r.number === number)) throw new Error('Marker deletion could not be verified; inspect Pro Tools before retrying');
-      return { changed: true, deleted_number: number };
-    }
-    if (operation === 'edit_marker' && args.name === undefined && args.start_time === undefined && args.comments === undefined) throw new Error('No marker changes requested');
-    const body: Row = { number };
-    // EditMemoryLocation is not a patch API: the host requires the unchanged start/end
-    // times as well. Preserve the complete fresh snapshot before applying requested edits.
-    if (existing) {
-      for (const key of ['name', 'start_time', 'end_time', 'time_properties', 'reference', 'location', 'track_name', 'color_index', 'general_properties', 'comments']) {
-        if (existing[key] === undefined) throw new Error(`Incomplete marker snapshot: ${key}; refusing edit`);
-        body[key] = structuredClone(existing[key]);
-      }
-    }
-    if (args.name !== undefined || operation === 'create_marker') body.name = str(args.name, 'marker name');
-    if (args.comments !== undefined) {
-      body.comments = str(args.comments, 'marker comments', true);
-      if ((body.comments as string).length > 999) throw new Error('Marker comments must be at most 999 characters');
-    }
-    if (existing && existing.color_index !== undefined) body.color_index = existing.color_index;
-    let expectedSample: string | undefined;
-    let timing: { rate: string; origin: string; sampleRate: unknown } | undefined;
-    if (args.start_time !== undefined || operation === 'create_marker') {
-      const rate = frameRate((await this.request('GetSessionTimeCodeRate')).current_setting);
-      const start = parseTimecode(args.start_time, rate).text;
-      const origin = str((await this.request('GetSessionStartTime')).session_start_time, 'session start');
-      const rawSampleRate = (await this.request('GetSessionSampleRate')).sample_rate;
-      const samples = sampleRate(rawSampleRate);
-      const pull = (await this.request('GetSessionAudioRatePullSettings')).current_setting;
-      if (pull !== 'SRPull_None') throw new Error('Marker position writes require no audio rate pull; this configuration is not supported');
-      expectedSample = timecodeToSamples(start, origin, rate, samples);
-      timing = { rate: rate.name, origin, sampleRate: rawSampleRate };
-      body.start_time = start; body.end_time = start;
-    }
-    if (operation === 'create_marker') Object.assign(body, { time_properties: 'TProperties_Marker', reference: 'MLReference_Absolute',
-      comments: body.comments ?? '', location: 'MarkerLocation_MainRuler', general_properties: {
-        zoom_settings: false, pre_post_roll_times: false, track_visibility: false, track_heights: false,
-        group_enables: false, window_configuration: false,
-      } });
-    // This full edit payload preserves the existing ruler, reference, general properties and color.
-    const selectionBefore = await this.selection('TLType_Samples');
-    await this.assertIdentity(session);
-    await this.assertMarkerUnchanged(number, existing);
-    if (timing && ((await this.request('GetSessionTimeCodeRate')).current_setting !== timing.rate ||
-        (await this.request('GetSessionStartTime')).session_start_time !== timing.origin ||
-        (await this.request('GetSessionSampleRate')).sample_rate !== timing.sampleRate ||
-        (await this.request('GetSessionAudioRatePullSettings')).current_setting !== 'SRPull_None')) {
-      throw new Error('Session timing changed during marker preflight; no marker command sent');
-    }
-    await this.request(operation === 'create_marker' ? 'CreateMemoryLocation' : 'EditMemoryLocation', body);
-    let marker: Row | undefined;
-    try {
-      await this.assertIdentity(session);
-      const after = await this.collect('GetMemoryLocations', 'memory_locations');
-      marker = after.rows.find(r => r.number === number);
-      let mismatch = !after.complete || !marker;
-      if (marker) {
-        for (const key of ['name', 'comments']) if (body[key] !== undefined && marker[key] !== body[key]) mismatch = true;
-        if (expectedSample !== undefined && (String(marker.start_time) !== expectedSample || String(marker.end_time) !== expectedSample)) mismatch = true;
-        if (existing) {
-          for (const key of ['location', 'track_name', 'reference', 'time_properties', 'color_index', 'general_properties']) {
-            if (JSON.stringify(existing[key]) !== JSON.stringify(marker[key])) mismatch = true;
-          }
-          for (const key of ['name', 'comments', 'start_time', 'end_time']) {
-            const requested = key === 'end_time' ? args.start_time : args[key];
-            if (requested === undefined && existing[key] !== marker[key]) mismatch = true;
-          }
-        } else {
-          if (!this.isMainRulerMarker(marker) || marker.reference !== 'MLReference_Absolute' || marker.time_properties !== 'TProperties_Marker') mismatch = true;
-          const general = rec(marker.general_properties);
-          for (const key of ['zoom_settings', 'pre_post_roll_times', 'track_visibility', 'track_heights', 'group_enables', 'window_configuration']) {
-            if (general[key] !== false) mismatch = true;
-          }
-        }
-      }
-      if (mismatch) throw new Error('Marker readback did not match; inspect Pro Tools before retrying');
-    } finally {
-      // Only restore after a successful command reply. A command timeout has an unknown outcome.
-      await this.restoreSelection(session, selectionBefore);
-    }
-    return { changed: true, marker, time_unit: 'samples_from_session_start', timeline_selection_restored: true };
-  }
-
-  private async assertMarkerUnchanged(number: number, expected: Row | undefined): Promise<void> {
-    const page = await this.collect('GetMemoryLocations', 'memory_locations');
-    const current = page.rows.find(r => r.number === number);
-    if (!page.complete || JSON.stringify(current) !== JSON.stringify(expected)) throw new Error('Marker changed during preflight; no marker command sent');
-  }
-
-  private isMainRulerMarker(marker: Row): boolean {
-    // Current hosts report the default marker ruler as a named ruler whose name is localized
-    // ("Markers", "标记点"). Only names observed from a real host are accepted; additional
-    // rulers ("Markers 2", user-named) and track markers stay excluded.
-    return ['MarkerLocation_MainRuler', 'MLC_MainRuler'].includes(String(marker.location)) ||
-      (marker.location === 'MarkerLocation_NamedRuler' && MAIN_MARKER_RULER_NAMES.has(String(marker.track_name)));
-  }
-
-  private async restoreSelection(session: Identity, before: Row): Promise<void> {
-    const current = await this.selection('TLType_Samples');
-    const keys = ['play_start_marker_time', 'in_time', 'out_time', 'pre_roll_start_time', 'post_roll_stop_time', 'pre_roll_enabled', 'post_roll_enabled'];
-    if (keys.every(k => before[k] === current[k])) return;
-    await this.assertIdentity(session);
-    const body: Row = { location_type: 'TLType_Samples', propagate_to_satellites: 'TBool_False' };
-    for (const k of keys) {
-      if (before[k] === undefined) throw new Error('Cannot restore incomplete timeline selection; inspect Pro Tools');
-      body[k] = typeof before[k] === 'boolean' ? (before[k] ? 'TBool_True' : 'TBool_False') : before[k];
-    }
-    await this.request('SetTimelineSelection', body);
-    await this.assertIdentity(session);
-    const restored = await this.selection('TLType_Samples');
-    if (!keys.every(k => before[k] === restored[k])) throw new Error('Marker command finished but timeline selection restoration was not verified');
+  private markerContext(session: Identity): MarkerContext {
+    return {
+      request: (command, body) => this.request(command, body),
+      collect: (command, key) => this.collect(command, key),
+      selection: locationType => this.selection(locationType),
+      assertIdentity: () => this.assertIdentity(session),
+    };
   }
 }
