@@ -1,7 +1,8 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/cover-dark.svg">
-  <img src="docs/assets/cover-light.svg" alt="动画：输入一句“把 AMB 轨道统一成 AMB_场景_序号”，Pro Tools 编辑窗口里四条 AMB 轨道依次被改名，最后显示读回一致" width="100%">
-</picture>
+<a href="https://www.bilibili.com/video/BV1od18zLEdA">
+  <img src="docs/assets/video-cover.jpg" alt="宣传片封面：让 Pro Tools 回到 21 世纪。点击到哔哩哔哩观看（4K 杜比视界 + 杜比全景声，约 3 分钟）" width="100%">
+</a>
+
+<p align="center"><sub>▶ 点上面的图看宣传片：<a href="https://www.bilibili.com/video/BV1od18zLEdA">哔哩哔哩 BV1od18zLEdA</a></sub></p>
 
 # Pro Tools MCP Control
 
