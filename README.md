@@ -1,3 +1,5 @@
+<p align="right"><b>简体中文</b> · <a href="README.en.md">English</a></p>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/cover-dark.svg">
   <img src="docs/assets/cover-light.svg" alt="动画：输入一句“把 AMB 轨道统一成 AMB_场景_序号”，Pro Tools 编辑窗口里四条 AMB 轨道依次被改名，最后显示读回一致" width="100%">

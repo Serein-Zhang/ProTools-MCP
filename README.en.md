@@ -1,0 +1,216 @@
+<p align="right"><a href="README.md">简体中文</a> · <b>English</b></p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/en/cover-dark.svg">
+  <img src="docs/assets/en/cover-light.svg" alt="Animation: typing the request “Rename AMB tracks to AMB_Scene_NN”; four AMB tracks in the Pro Tools Edit window are renamed one by one, ending with a read-back match" width="100%">
+</picture>
+
+<p align="center"><a href="https://www.bilibili.com/video/BV1od18zLEdA">Video intro (Bilibili, Chinese)</a></p>
+
+# Pro Tools MCP Control
+
+**You're here to make sound, not to rename tracks.**
+
+An AI assistant for Pro Tools. Tell it what you need in plain words; it does the chores right inside the session you have open, then checks its own work. Works with Claude Code, Codex, or any agent that speaks MCP.
+
+[Quick start](docs/quickstart.md) · [Reference](docs/reference.md) · [Capabilities](docs/capabilities.md) · [Validation log](docs/validation.md) · [Changelog](CHANGELOG.md)
+
+<sub>The docs are currently in Simplified Chinese. Your AI agent reads them just fine.</sub>
+
+## Install it with one sentence
+
+Skip the docs. Say this to Codex, Claude, Gemini, Grok, or whichever agent you use:
+
+```text
+Hey! Install https://github.com/Serein-Zhang/ProTools-MCP for me, then tell me in the plainest, simplest, most straightforward way what you can do for me now.
+```
+
+It clones, builds, and self-checks, then registers the server with the client you're using. Restart the client, open a Pro Tools session, and start handing out work.
+
+<sub>The install steps written for the AI are in [docs/ai-install.md](docs/ai-install.md). Prefer doing it yourself? Jump to [Manual install](#manual-install).</sub>
+
+## Sound familiar?
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/en/pain-dark.svg">
+  <img src="docs/assets/en/pain-light.svg" alt="It's 3 a.m. and you're renaming track 47. Beside it, a phone lock screen at 3:17 a.m. with four chat messages: the director wants to hear the final mix at 9 and may tweak the opening again, the assistant left the AMB tracks named Audio 1.dup3, QC rejected a file for being 3.4 LU too loud, and the producer has sent a new EDL" width="100%">
+</picture>
+
+## Before and after
+
+```diff
+- Inherit a 💩 mountain of a session and dig around for ages to find out what's in it
++ "Give this session a checkup"
+
+- Double-click the track name, type, Enter, next track, sixty more times
++ "Rename the AMB tracks to AMB_Scene_NN. Show me the plan first"
+
+- Click through I/O menus from the last century to check each track's main output
++ "Which tracks have no main output?"
+
+- The director recut it. Again. Compare two EDLs line by line until your eyes blur
++ "Compare these two EDLs and give me a conform list"
+
+- The night before delivery, play every file start to finish to check loudness
++ "Check this folder against Netflix specs"
+```
+
+## Hand it the grunt work
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/en/poster-routing-dark.svg">
+  <img src="docs/assets/en/poster-routing-light.svg" alt="Routing check: six tracks wired to three buses, with two tracks flagged as having no main output assigned" width="100%">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/en/poster-conform-dark.svg">
+  <img src="docs/assets/en/poster-conform-light.svg" alt="The director recut it again: old and new EDL timelines side by side, marking segments that were kept, moved earlier, deleted, and added" width="100%">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/en/poster-qc-dark.svg">
+  <img src="docs/assets/en/poster-qc-light.svg" alt="Delivery night? Go to sleep: a loudness dot plot of five files against a −23 LUFS target, with one file 3.4 LU over" width="100%">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/en/poster-automation-dark.svg">
+  <img src="docs/assets/en/poster-automation-light.svg" alt="Automation (experimental, not yet verified in a live session): a smooth volume fade-in curve next to the stair-stepped curve you get riding the fader by hand" width="100%">
+</picture>
+
+## Why it won't wreck your session
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/en/flow-dark.svg">
+  <img src="docs/assets/en/flow-light.svg" alt="Workflow: you talk to an AI agent, which calls the local MCP server; the server first verifies the session, then works on Pro Tools through PTSL, the UI bridge, or the virtual HUI, or processes files with offline tools, and finally reads back to check the result" width="100%">
+</picture>
+
+Before touching anything, it confirms that the session you have open is the one you agreed on, and refuses if it isn't. After a change it reads everything back; if something doesn't match, it reports an error and stops instead of retrying on its own. Write access is split into 11 categories: enable them one at a time, or switch them all off for read-only.
+
+## How far along it is
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/en/coverage-dark.svg">
+  <img src="docs/assets/en/coverage-light.svg" alt="Validation coverage: all reads, plus writes to tracks, markers, selections, and main outputs, are verified on real Pro Tools; track states and UI commands are partly verified; editing, import/export, and the virtual HUI are not yet verified in a live session" width="100%">
+</picture>
+
+The date, test method, and every pitfall behind each cell are in the [validation log](docs/validation.md). Tested on Pro Tools 26.4.1 and 26.11.1.
+
+## Know this first
+
+- All 11 write categories are enabled by default. If you want it to look but not touch, add the line `PT_MCP_PERMISSIONS=` (empty value) to `.env.local` and reconnect your client.
+- When groups are active in the session, mute and solo follow the group. In one test, a group covering every track turned "mute one track" into "mute everything". Suspend groups before changing these states.
+- "Read-back matches" only means the fields it checked line up. Whether it sounds right is still up to your ears.
+- Reading and writing automation curves directly needs a private API that Avid hasn't opened up, so that's not possible; volume automation goes through the virtual HUI instead.
+- The server itself never goes online, but the track names, markers, and paths it reads are passed through your agent to the model behind it.
+- This is an independent project, not an official Avid product.
+
+<details>
+<summary>Everything it can do</summary>
+
+| Use case | What it does |
+| :--- | :--- |
+| Taking over a session | Reads the session format, tracks, Clip List, timeline clips, markers, selection, and transport state; generates a session report listing offline files and plug-ins in use |
+| Batch cleanup | Creates, renames, and deletes tracks; sets color, height, and 13 states such as mute and solo; creates, edits, and deletes markers |
+| Locating and routing | Sets selections by timecode or samples; shows and changes track main outputs |
+| Conforming to a recut | Parses EDLs, compares old and new versions, and generates a conform change list |
+| Delivery QC | Checks loudness, true peak, silent stretches, and file formats, and generates a delivery manifest; runs offline, no Pro Tools needed |
+| Menu commands | Runs 129 menu, window, and AudioSuite commands that PTSL doesn't expose, including RX Connect send and render |
+| Fader control | Controls faders, selection, mute, and solo through a virtual HUI, and writes volume automation live during playback |
+
+</details>
+
+<details>
+<summary>For developers: what it adds on top of calling PTSL directly</summary>
+
+- Session check before writes: every write must carry the session path returned by `get_session_info`, and is refused if a different session is open.
+- Read-back after writes: a mismatch with the expected result is reported as an error, and failures are never retried automatically.
+- Tiered permissions: the 11 write categories can be enabled individually. Quitting Pro Tools, enabling the private API, and batch jobs are always blocked; commands that arrive with a Pro Tools update and haven't been classified yet are blocked by default.
+- Beyond PTSL: menu commands go through an Accessibility-based UI bridge, faders and live automation go through a virtual HUI, and delivery QC is an offline tool that doesn't depend on Pro Tools.
+- Localized UI: tested on the Chinese-language Pro Tools, with fixes for localization issues such as the clip list only recognizing English column headers and the marker ruler having a different name.
+
+</details>
+
+## Manual install
+
+Requires macOS, Node.js 24+, Python 3, and Pro Tools installed on the same machine.
+
+```sh
+git clone https://github.com/Serein-Zhang/ProTools-MCP.git
+cd ProTools-MCP
+npm ci --ignore-scripts
+npm run build
+```
+
+Extract the command catalog from your local Pro Tools installation. This step only reads descriptor files; it doesn't connect to Pro Tools or modify any session:
+
+```sh
+python3 -m venv .local/catalog-venv
+.local/catalog-venv/bin/python -m pip install protobuf
+.local/catalog-venv/bin/python scripts/discover-ptsl.py
+```
+
+Offline self-check:
+
+```sh
+npm run doctor -- --offline
+```
+
+### Connect an AI client
+
+Claude Code (include `--scope user`, otherwise it only applies to the current directory):
+
+```sh
+claude mcp add --scope user protools-mcp-control -- "$(node -p 'process.execPath')" "$PWD/scripts/launch.mjs"
+```
+
+Codex:
+
+```sh
+codex mcp add protools-mcp-control -- "$(node -p 'process.execPath')" "$PWD/scripts/launch.mjs"
+```
+
+Other clients that support local stdio servers: set the command to the absolute path of Node, and the argument to the absolute path of `scripts/launch.mjs`.
+
+### First query
+
+Open a saved session in Pro Tools, then run:
+
+```sh
+npm run doctor
+npm run call -- get_session_info
+```
+
+If it returns the session name and sample rate, you're connected. Then try this in your AI client:
+
+> Read the current session's tracks, markers, and transport state and give me an overview. Don't change anything.
+
+See [Quick start](docs/quickstart.md) for enabling permissions as needed and fixing common errors.
+
+## UI commands and the virtual HUI
+
+These two tool groups need the native components built first:
+
+```sh
+zsh native/build.sh
+```
+
+The UI bridge source lives in `native/plugin-src/`. It's a copy of the Stream Deck plugin's native bridge and command table, so both share the same implementation. When the plugin updates, copy the new files here and rebuild; alternatively, point `PT_MCP_PLUGIN_NATIVE` and `PT_MCP_PLUGIN_CATALOG` straight at the plugin directory. Once a local signing certificate is configured (`PT_MCP_SIGN_KEYCHAIN`, `PT_MCP_SIGN_IDENTITY`, `PT_MCP_SIGN_PASSWORD_FILE`), rebuilding no longer requires granting Accessibility access again.
+
+The virtual HUI's MIDI port is created and destroyed with the MCP process, so it disappears when the client quits. Until there's a persistent setup, don't add this controller under Pro Tools' Peripherals; otherwise Pro Tools may complain that it can't communicate with the HUI when the client quits.
+
+## Development
+
+```sh
+npm run check     # type check + offline tests
+npm run build     # clients run dist/; rebuild after changing src and reconnect the client
+```
+
+PTSL connection parameters are defined by `contract/ptsl-contract.json`, and `npm test` checks that the implementation matches the contract. With Pro Tools running and a saved session open, `npm run smoke` runs the full read-only check.
+
+Session files, audio, `.env.local`, and reports under `.local/` stay out of Git. When filing an issue, you can attach the output of `npm run --silent doctor -- --json`; remove session names, paths, and media details before submitting.
+
+What's next is in the [roadmap](docs/roadmap.md).
+
+---
+
+<sub>[Avid Developer](https://developer.avid.com/) · [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) · Feature assessment informed by [skrul/protools-mcp-server](https://github.com/skrul/protools-mcp-server)</sub>
