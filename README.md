@@ -169,6 +169,16 @@ codex mcp add protools-mcp-control -- "$(node -p 'process.execPath')" "$PWD/scri
 
 其他支持本机 stdio 的客户端：command 填 Node 的绝对路径，参数填 `scripts/launch.mjs` 的绝对路径。
 
+### 给 AI 装上使用说明
+
+工具接上了，AI 不一定会用。它得知道 Pro Tools 里的选区、文件夹、编组是怎么回事，也得知道这套工具该按什么顺序调。仓库里带了一份写给 AI 的 Skill（[skills/protools-control](skills/protools-control/SKILL.md)），把它装进你用的客户端：
+
+```sh
+npm run install-skill -- --client codex      # 或 claude、antigravity、omp、agents，多个用逗号隔开
+```
+
+装完重启客户端。里面有 Pro Tools 的操作逻辑、58 个工具的说明、能直接照抄的参数、只能在界面里做的事和报错对照表。更新仓库后再跑一次同样的命令；加 `--check` 可以看已安装的副本是不是最新的。
+
 ### 第一次查询
 
 在 Pro Tools 中打开一个已保存的工程，然后运行：

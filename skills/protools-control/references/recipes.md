@@ -1,0 +1,626 @@
+# 配方
+
+整套调用顺序和可以直接抄的参数。占位值要换成真实的：
+
+- `/path/to/MyFilm/MyFilm.ptx` → `get_session_info` 返回的 `session.path`
+- `<TRACK_ID>`、`<CLIP_ID>`、`<SIGNALPATH_ID>` → 刚读到的 ID
+- 所有 sample 值按你的工程重新算
+
+每段配方标了来源：**实测**表示这组参数在真实工程上跑通过；**结构**表示字段和枚举来自主机的命令描述符，在本仓的验证记录里还没有实机成功的记录，第一次用要在可丢弃的工程上试。
+
+## 目录
+
+- [开工体检](#开工体检)
+- [批量改名](#批量改名)
+- [检查和修主输出](#检查和修主输出)
+- [标准剪辑流程](#标准剪辑流程)
+- [把一段内容搬到别处](#把一段内容搬到别处)
+- [把循环环境声铺满一场戏](#把循环环境声铺满一场戏)
+- [头尾淡变](#头尾淡变)
+- [导入](#导入)
+- [导出和并轨](#导出和并轨)
+- [工程文件](#工程文件)
+- [标记](#标记)
+- [单轨静音和独奏](#单轨静音和独奏)
+- [片段增益](#片段增益)
+- [AudioSuite 和 RX](#audiosuite-和-rx)
+- [EDL 对版](#edl-对版)
+- [交付质检](#交付质检)
+- [把单声道拼成多声道轨](#把单声道拼成多声道轨)
+- [通用入口的例子](#通用入口的例子)
+
+## 开工体检
+
+全部只读。
+
+1. `get_session_info`：路径、采样率、帧率、起始时间、走带、选区、权限。
+2. `get_session_report`（`section:"summary"`）：轨道数、片段数、离线文件。
+3. 轨道树：
+
+<!-- call:get_track_list -->
+```json
+{ "fields": ["id", "name", "type", "format", "parent_folder_name", "is_muted", "is_inactive", "is_hidden"], "limit": 500 }
+```
+
+4. 路由：`get_signal_paths`，看 `in_use`；再对可疑的轨用 `get_track_outputs`。
+5. 插件：`get_session_report`（`section:"tracks"`，`fields:["name","plugins","state_flags","clip_count"]`）。
+6. 标记：`get_markers`（`fields:["number","name","start_timecode"]`）。
+
+汇报时指出：离线文件、没挂主输出的轨、重名或默认名的轨（`Audio 1`、`xxx.dup1`）、静音却有片段的轨、空轨、采样率或位深和交付要求不符。只列出来，不要动。
+
+## 批量改名
+
+1. 读全表（上面那条 `get_track_list`，至少带 `id`、`name`）。
+2. 列出“旧名 → 新名”给用户看。检查：新名字之间不重复；新名字不和不改名的轨重复；不超过 128 字符。
+3. 用户同意后逐条调用：
+
+<!-- call:rename_track -->
+```json
+{ "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "track_id": "<TRACK_ID>", "new_name": "DX_01" }
+```
+
+4. 每条看 `verified:true`。中途有一条失败就停，汇报已改和未改的。
+5. A、B 要互换名字时，先把 A 改成一个临时名。
+
+## 检查和修主输出
+
+找没挂输出的轨：
+
+<!-- call:get_track_outputs -->
+```json
+{ "track_ids": ["<TRACK_ID_1>", "<TRACK_ID_2>", "<TRACK_ID_3>"] }
+```
+
+`tracks` 里 `signalpath_ids` 为空的就是。`skipped` 里 `no_output_section` 的是基础文件夹和视频轨，正常。
+
+把轨接到某条总线上：先找一条已经接在那条总线上的“样板轨”，读出它的 ID，再设给目标轨。
+
+<!-- call:set_track_outputs -->
+```json
+{ "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "track_id": "<TRACK_ID>", "signalpath_ids": ["<SIGNALPATH_ID>"] }
+```
+
+目标轨是未激活的，加 `"activate_temporarily": true`。
+
+没有任何轨在用的总线拿不到 ID：请用户先在界面里把任意一条轨接上去，或者由用户在界面里完成这次分配。
+
+## 标准剪辑流程
+
+任何 `edit_timeline` 之前都走一遍。
+
+1. 走带：`get_session_info` 的 `context.transport.state` 是 `TState_TransportStopped`，`record_armed` 是 `false`。
+2. 编辑模式：
+
+<!-- call:get_editor_settings -->
+```json
+{ "setting": "edit_mode" }
+```
+
+   `current` 是 `EMode_Shuffle` 就停下来告诉用户。Slip 和 Grid 继续。
+
+3. 目标轨的上级文件夹都是展开的（`get_track_list` 里文件夹的 `is_open`）。收起的话用 `set_track_state state:"open" enabled:true` 展开。
+4. 选轨道：
+
+<!-- call:select_tracks -->
+```json
+{ "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "track_ids": ["<TRACK_ID>"], "mode": "replace" }
+```
+
+5. 设范围：
+
+<!-- call:set_timeline_selection -->
+```json
+{ "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "start_sample": "480000", "end_sample": "960000" }
+```
+
+6. 读实际的编辑选区：`get_edit_selection`。确认 `in_sample`、`out_sample` 是你设的，`track_ids` 正好是你要的那些轨。不是就停，查链接选项，不要硬来。
+7. 编辑，`expected_selection` 照抄第 6 步：
+
+<!-- call:edit_timeline -->
+```json
+{
+  "expected_session_path": "/path/to/MyFilm/MyFilm.ptx",
+  "action": "clear",
+  "expected_selection": { "in_sample": "480000", "out_sample": "960000", "track_ids": ["<TRACK_ID>"] }
+}
+```
+
+8. 核对结果：
+
+<!-- call:get_timeline_clips -->
+```json
+{ "track_ids": ["<TRACK_ID>"], "range_start_sample": "0", "range_end_sample": "1440000", "fields": ["name", "start_sample", "end_sample", "kind", "muted"] }
+```
+
+连续做多次编辑时，每次都重新走 4–7 步。上一次编辑会改变选区。
+
+## 把一段内容搬到别处
+
+没有“移动”命令。在同一个工程里：
+
+1. 按上面的流程选中源范围，`action:"copy"`。
+2. 选中目标轨，`set_timeline_selection` 设到目标位置（只给 `start_sample` 就是一个插入点；想替换一段就给完整范围）。
+3. `get_edit_selection`。
+4. 粘贴。分层编辑开着、又想干净替换时带 `clear_first`：
+
+<!-- call:edit_timeline -->
+```json
+{
+  "expected_session_path": "/path/to/MyFilm/MyFilm.ptx",
+  "action": "paste",
+  "clear_first": true,
+  "expected_selection": { "in_sample": "2400000", "out_sample": "2880000", "track_ids": ["<TRACK_ID>"] }
+}
+```
+
+5. 核对目标位置。
+6. 需要的话回到源范围 `action:"clear"`。
+
+复制了几条轨的内容，粘贴时编辑选区里就要有同样数量的轨。剪贴板不跨工程：关掉工程就清空，跨工程搬东西看 [从另一个工程导入轨道](#从另一个工程导入轨道)。
+
+## 把循环环境声铺满一场戏
+
+**实测。** 一个 24 秒的循环片段在 sample 5184000，要铺到 11520000。
+
+1. 选中这条轨，范围正好是这个片段（5184000–6336000），`get_edit_selection`。
+2. 重复。需要的份数 = 向上取整((11520000 − 6336000) ÷ 1152000) = 5：
+
+<!-- call:edit_timeline -->
+```json
+{
+  "expected_session_path": "/path/to/MyFilm/MyFilm.ptx",
+  "action": "repeat",
+  "repeats": 5,
+  "expected_selection": { "in_sample": "5184000", "out_sample": "6336000", "track_ids": ["<TRACK_ID>"] }
+}
+```
+
+3. 铺过头的部分（11520000–12096000）另选出来 `action:"clear"`。
+4. 头尾各做一次淡变，见下一节。**不要**把整段选中做淡变：每个接缝都会被淡出再淡入。
+5. `repeat` 会盖住后面已有的内容。铺之前用 `get_timeline_clips` 确认那段是空的。
+
+## 头尾淡变
+
+**实测。** 预设名是 `~/Documents/Pro Tools/Fade Presets/Batch Fade/` 下的文件名（不带 `.fdpreset`）。选区长度就是淡变长度。
+
+淡入：选区从片段起点开始，长度等于想要的淡变时长（例：8000 samples ≈ 167 毫秒）。
+
+<!-- call:edit_timeline -->
+```json
+{
+  "expected_session_path": "/path/to/MyFilm/MyFilm.ptx",
+  "action": "fades",
+  "fade_preset_name": "Only Fade Ins",
+  "auto_adjust_bounds": true,
+  "expected_selection": { "in_sample": "5184000", "out_sample": "5192000", "track_ids": ["<TRACK_ID>"] }
+}
+```
+
+淡出：选区结束在片段终点，预设用 `Only Fade Outs`。两个片段之间的交叉淡变：选区跨在接缝两边，预设用 `Only Crossfades`，两边片段要有余量。
+
+淡变的形状由预设决定，这里改不了。用户有自己存的预设就用用户的。
+
+## 导入
+
+### 先看清楚文件
+
+导入前用 `qc_audio_files`（`analysis:"metadata"`，秒回）看每个文件的声道数、采样率、位深、时长：
+
+<!-- call:qc_audio_files -->
+```json
+{ "paths": ["/path/to/stems"], "analysis": "metadata" }
+```
+
+文件夹里有多个版本（立体声和 7.1.2、24 bit 和 32 bit float）时，把清单给用户，问清楚要哪些。采样率和工程不一致时也要先说。
+
+### 导入音频并直接建轨
+
+**实测。** 每个文件一条新轨，从工程起点开始。
+
+<!-- call:media_command -->
+```json
+{
+  "expected_session_path": "/path/to/MyFilm/MyFilm.ptx",
+  "action": "import_data",
+  "wait_seconds": 120,
+  "params": {
+    "import_type": "IType_Audio",
+    "audio_data": {
+      "file_list": ["/path/to/stems/music.wav", "/path/to/stems/sfx.wav"],
+      "audio_operations": "AOperations_CopyAudio",
+      "destination_path": "/path/to/MyFilm/Audio Files",
+      "audio_destination": "MDestination_NewTrack",
+      "audio_location": "MLocation_SessionStart",
+      "location_data": { "location_type": "SLType_Start", "location": { "location": "0", "time_type": "TLType_Samples" } }
+    }
+  }
+}
+```
+
+- `audio_operations`：`AOperations_CopyAudio` 把文件复制进工程的 `Audio Files`；`AOperations_AddAudio` 只链接原位置（文件已经在工程文件夹里时用它）；`AOperations_ConvertAudio` 转换格式。
+- `location_data` 必须有，缺了发送前就被拒。
+- 导完用 `get_track_list` 看新轨、`get_timeline_clips` 看片段位置。新轨的名字是文件名。
+- 没写声道布局的多声道 WAV 会变成每声道一条单声道轨（`文件名.A1` … `文件名.A10`），返回里有 `import_notes`。**保持原样**，按用户给的声道顺序改名即可。
+
+### 导入到片段列表，再放到已有的轨上
+
+**实测。** 适合往现成的轨里加素材。
+
+<!-- call:media_command -->
+```json
+{
+  "expected_session_path": "/path/to/MyFilm/MyFilm.ptx",
+  "action": "import_audio",
+  "wait_seconds": 300,
+  "params": {
+    "file_list": ["/path/to/library/room_tone.wav"],
+    "audio_operations": "AOperations_CopyAudio",
+    "destination_path": "/path/to/MyFilm/Audio Files"
+  }
+}
+```
+
+返回的 `response.body.file_list[].destination_file_list[].clip_id_list` 就是新片段的 ID。然后放置：
+
+<!-- call:spot_clips -->
+```json
+{ "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "clip_ids": ["<CLIP_ID>"], "track_id": "<TRACK_ID>", "start_sample": "5184000" }
+```
+
+放完用 `get_timeline_clips` 核对。立体声文件可能给出两个声道各一个片段 ID，放到立体声轨时把同一个文件的 ID 一起传。
+
+一次导很多文件或文件在网络盘上时，默认的 10 秒不够，所以上面传了 `wait_seconds`。超时后先看 `get_clip_list` 里有没有，不要重发。
+
+### 从另一个工程导入轨道
+
+**实测**（参数结构实测；`track_data_preset_path` 必须是用户机器上真实存在的预设）。相当于 文件 → 导入 → 工程数据。跨工程搬轨道、搬片段只有这一条路。
+
+<!-- call:media_command -->
+```json
+{
+  "expected_session_path": "/path/to/MyFilm/MyFilm.ptx",
+  "action": "import_data",
+  "wait_seconds": 300,
+  "params": {
+    "import_type": "IType_Session",
+    "session_path": "/path/to/Other/Other.ptx",
+    "session_data": {
+      "audio_options": "AMOptions_LinkToSourceAudio",
+      "audio_handle_size": 1000,
+      "video_options": "VMOptions_LinkToSourceVideo",
+      "match_options": "MTOptions_ImportAsNewTrack",
+      "playlist_options": "MPOptions_ImportReplaceExistingPlaylists",
+      "track_data_to_import": {
+        "track_data_preset_path": "/Users/you/Documents/Pro Tools/Pro Tools Presets/Track Data to Import/Clips Only.ptpreset",
+        "clips_and_media": true,
+        "clip_gain": true,
+        "volume_automation": false
+      },
+      "timecode_mapping_units": "TCMOptions_MaintainAbsoluteTimeCodeValues",
+      "adjust_session_start_time_to_match_source": false
+    }
+  }
+}
+```
+
+- 上面每个字段都是必填的，缺任何一个工具会一次性列出来。
+- `track_data_preset_path` 是 Pro Tools 自己存的加密预设，**写不出来也生成不了**。让用户在“导入工程数据”对话框里勾好要导入的轨道数据，用那一栏的预设菜单“设置存储为…”存一个，默认在 `~/Documents/Pro Tools/Pro Tools Presets/Track Data to Import/`。目录里没有预设时，停下来请用户存。
+- `match_options`：`MTOptions_ImportAsNewTrack` 全部作为新轨进来；`MTOptions_MatchTracks` 按同名匹配到已有轨上。
+- `playlist_options`：匹配到已有轨时，`MPOptions_ImportReplaceExistingPlaylists` 替换原内容，`MPOptions_ImportOverlayNewOnExistingPlaylists` 叠加。替换会丢掉目标轨原来的内容，先确认。
+- `audio_options`：`AMOptions_LinkToSourceAudio` 链接源工程的音频；`AMOptions_CopyFromSourceAudio` 复制进来。
+- 源工程和当前工程起始时间码不同时，`TCMOptions_MaintainAbsoluteTimeCodeValues` 保持绝对时间码位置。
+- 导完对照 `get_track_list` 前后差异。
+
+## 导出和并轨
+
+### 按总线导出混音
+
+**实测**（单个总线源）。
+
+先拿到可导出的源名字：`get_signal_paths` 的 `names`。`mix_source_list` 里的 `name` 必须和那里的名字一字不差，`source_type` 对应它所在的类别（`bus` → `EMSType_Bus`，`output` → `EMSType_Output`，`physical_out` → `EMSType_PhysicalOut`，`renderer` → `EMSType_Renderer`）。
+
+<!-- call:media_command -->
+```json
+{
+  "expected_session_path": "/path/to/MyFilm/MyFilm.ptx",
+  "action": "export_mix",
+  "params": {
+    "file_name": "MyFilm_DX_v1",
+    "file_type": "EMFType_WAV",
+    "mix_source_list": [{ "source_type": "EMSType_Bus", "name": "DX" }],
+    "audio_info": {
+      "compression_type": "CType_PCM",
+      "export_format": "EFormat_Interleaved",
+      "bit_depth": "BDepth_24",
+      "sample_rate": "SRate_48000",
+      "pad_to_frame_boundary": "TBool_True",
+      "delivery_format": "EMDFormat_FilePerMixSource"
+    },
+    "location_info": {
+      "import_after_bounce": "TBool_False",
+      "file_destination": "EMFDestination_Directory",
+      "directory": "/path/to/MyFilm/Bounced Files/v1"
+    },
+    "offline_bounce": "TBool_True",
+    "start_time": { "location": "01:00:00:00", "time_type": "TLType_TimeCode" },
+    "end_time": { "location": "01:10:00:00", "time_type": "TLType_TimeCode" }
+  }
+}
+```
+
+- 目标目录要先存在。用一个新的子目录，`output_check` 才好判断。
+- 默认最长等 1 小时。长片可以把 `wait_seconds` 加大（上限 14400）。
+- 看返回的 `output_check.files`：文件名、大小、声道数、采样率、位深、时长。时长应该等于你给的范围。
+- 多个源一次导出（`mix_source_list` 里放多项）时每个源一个文件，耗时相应变长。
+- 导完用 `qc_audio_files` 测响度和峰值。
+- 等待超时：Pro Tools 可能还在导。看它的进度窗口和目标目录，**不要重发**。
+
+### 单轨并轨
+
+**结构。**
+
+<!-- call:media_command -->
+```json
+{
+  "expected_session_path": "/path/to/MyFilm/MyFilm.ptx",
+  "action": "bounce_track",
+  "params": {
+    "src_track_id": "<TRACK_ID>",
+    "file_name_prefix": "MyFilm_FX01_",
+    "file_type": "EMFType_WAV",
+    "audio_info": {
+      "compression_type": "CType_PCM",
+      "export_format": "EFormat_Interleaved",
+      "bit_depth": "BDepth_24",
+      "sample_rate": "SRate_48000"
+    },
+    "location_info": {
+      "import_after_bounce": "TBool_False",
+      "file_destination": "EMFDestination_Directory",
+      "directory": "/path/to/MyFilm/Bounced Files/tracks"
+    },
+    "offline_bounce": "TBool_True",
+    "in_location": { "location": "0", "time_type": "TLType_Samples" },
+    "out_location": { "location": "28800000", "time_type": "TLType_Samples" },
+    "automation_options": { "render_volume_automation": true, "render_pan_automation": true }
+  }
+}
+```
+
+返回的 `output_check` 按主机报告的 `file_paths` 逐个检查。
+
+### 导出 AAF、导出片段
+
+**结构。** 两者都作用在“当前选中的轨 / 选中的片段”上，没有按 ID 指定的参数：先 `select_tracks`（或在界面里选好片段），再调用，再检查磁盘上的文件。参数用 `describe_command` 查 `ExportSelectedTracksAsAAFOMF` 和 `ExportClipsAsFiles`。
+
+## 工程文件
+
+保存。只在用户交代过要保存时做：
+
+<!-- call:session_command -->
+```json
+{ "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "action": "save", "params": {} }
+```
+
+另存为（**实测**）。做大改动前留一个版本的常用办法。之后工作文件就是新的，重新 `get_session_info` 拿新路径：
+
+<!-- call:session_command -->
+```json
+{
+  "expected_session_path": "/path/to/MyFilm/MyFilm.ptx",
+  "action": "save_as",
+  "params": { "session_name": "MyFilm_v2", "session_location": "/path/to/MyFilm" }
+}
+```
+
+关闭（**实测**）：
+
+<!-- call:session_command -->
+```json
+{ "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "action": "close", "params": { "save_on_close": false } }
+```
+
+打开另一个工程（**实测**）。默认不保存当前工程：
+
+<!-- call:session_command -->
+```json
+{
+  "expected_session_path": "/path/to/MyFilm/MyFilm.ptx",
+  "action": "open",
+  "save_current": true,
+  "params": { "session_path": "/path/to/Other/Other.ptx" }
+}
+```
+
+- 没有工程打开时 `expected_session_path` 写 `null`，不带 `save_current`。
+- 加载大工程要几十秒到几分钟，工具最长等 `wait_seconds`（默认 600）。
+- 报“is not open after N s”：读报错。是 PACE 授权窗口或“缺少文件”之类的对话框就请用户处理，然后调 `get_session_info` 看 `pending_open`。**不要再发一次 open。**
+- 打开后所有 ID 都作废，重新读。
+
+新建（**结构**）。先把当前工程关掉：
+
+<!-- call:session_command -->
+```json
+{
+  "expected_session_path": null,
+  "action": "create",
+  "params": {
+    "session_name": "MyFilm_Test",
+    "session_location": "/path/to/Sessions",
+    "file_type": "FType_WAVE",
+    "sample_rate": "SRate_48000",
+    "bit_depth": "BDepth_24",
+    "input_output_settings": "IOSettings_Last",
+    "is_interleaved": true,
+    "create_from_template": false
+  }
+}
+```
+
+## 标记
+
+<!-- call:create_marker -->
+```json
+{ "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "number": 12, "name": "SC05 厨房", "start_time": "01:04:12:08", "comments": "环境声待补" }
+```
+
+- `number` 必须是空号：先 `get_markers`（`fields:["number"]`，翻完所有页）取最大值加一。
+- 只有 samples 位置时先 `convert_time`（`from_type:"samples"`，`to_type:"timecode"`）。
+- 批量建场次标记：按时间顺序建，编号连续，名字用用户的命名习惯。
+
+## 单轨静音和独奏
+
+1. 查编组（需要界面桥）：
+
+<!-- call:ui_get_state -->
+```json
+{ "category": "tracks" }
+```
+
+   看 `active_mix_groups`。是空数组才继续。`mix_groups` 是 `null` 说明读不到编组（界面桥没装或没授权），这时把风险告诉用户，让用户确认没有启用的编组。
+
+2. 有启用的编组：停下来问用户。用户同意由你挂起时：
+
+<!-- call:ui_invoke -->
+```json
+{ "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "command": "track_suspend_groups" }
+```
+
+   这是开关，状态读不回，请用户看一眼编组名是不是变灰了。全部做完后再按一次恢复。
+
+3. 改状态：
+
+<!-- call:set_track_state -->
+```json
+{ "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "track_id": "<TRACK_ID>", "state": "mute", "enabled": true }
+```
+
+4. 报 `Collateral changes detected`：别的轨被带着改了。停下来，把被波及的轨（报错里有）告诉用户。不要发相反的指令。
+
+## 片段增益
+
+只能相对调，读不到绝对值。
+
+1. 只选中一条轨，编辑选区盖住要调的片段（走标准剪辑流程的 4–6 步）。
+2. 一次最多 10 步，默认每步 0.5 dB：
+
+<!-- call:ui_adjust -->
+```json
+{ "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "control": "clip_gain", "ticks": -6, "expected_track_name": "DX_01" }
+```
+
+3. 返回的 `estimated_change_db` 是按默认步长估的。用户改过步长的话数值不对，要说明。
+4. 返回 `remaining_ticks` 说明中途停了，查清选区后再决定补不补。
+
+## AudioSuite 和 RX
+
+界面命令。先 `ui_get_state category:"repair"` 看哪些插件命令可用（清单是按本机装的插件定的）。
+
+1. 走标准剪辑流程选好要处理的片段。
+2. 打开插件窗口，例如 `ui_invoke command:"rx_connect"`。第一次可能因为 Pro Tools 刚被切到前台而被拒，这时什么都没发出去：再读一次 `ui_get_state`，状态干净就原样再调一次。
+3. 发送或渲染。这两个命令会处理选中的音频，必须显式确认：
+
+<!-- call:ui_invoke -->
+```json
+{ "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "command": "audiosuite_render", "confirm_audio_processing": true }
+```
+
+4. 结果不会被验证。渲染会写新文件并替换时间线上选中的音频。做完对比处理前后的 `get_timeline_clips`，并请用户听。
+5. 插件自己的参数调不了，只能用窗口里当前的设置。
+
+## EDL 对版
+
+导演改了画面，要知道声音哪里跟着动。
+
+<!-- call:compare_edl -->
+```json
+{ "old_path": "/path/to/edl/reel1_v3.edl", "new_path": "/path/to/edl/reel1_v4.edl", "frame_rate": "24", "sample_rate": 48000 }
+```
+
+- `frame_rate` 问用户或看工程的 `timecode_rate`，不要猜。23.976 和 24 差千分之一，错了后面全错。
+- `regions` 里 `action:"keep"` 的不动；`action:"move"` 的给出旧位置、新位置和偏移；另有被删掉的区间和新增的区间。
+- `summary.ambiguous_segments` 和 `speed_change_events_skipped` 不为零时，这些地方要人工看。
+- 这只是清单。真要在工程里跟着挪，是大量的剪辑操作：先把清单给用户，约定范围，另存一个版本，再一段一段做，每段读回。
+
+## 交付质检
+
+不需要 Pro Tools。
+
+<!-- call:qc_audio_files -->
+```json
+{
+  "paths": ["/path/to/delivery"],
+  "recursive": true,
+  "spec": { "preset": "netflix", "expect_same_length": true },
+  "report_path": "/path/to/delivery_qc/qc_report.md"
+}
+```
+
+<!-- call:delivery_manifest -->
+```json
+{ "folder": "/path/to/delivery", "recursive": true, "name_pattern": "^MyFilm_(DX|MX|FX|MIX)_(51|20)_v\\d+\\.wav$", "checksum": "sha256" }
+```
+
+- 规格以用户或交付方给的为准。预设只是三个常见的起点。
+- `report_path` 不要放在交付文件夹里面。
+- 把工具自己的限制一起转告：响度不是对白门限的；每个文件单独测；数字不代表听感。
+
+## 把单声道拼成多声道轨
+
+**只在用户明确要求时做。实测**（7.1.2）。前提是每个声道的文件已经在片段列表里，并且知道各自的 `file_id`（`get_clip_list` 的 `file_id`）。
+
+1. 建多声道片段。7.1.2 的 `dst_channel` 名字依次是 `SChannel_Left`、`SChannel_Right`、`SChannel_Center`、`SChannel_LFE`、`SChannel_LeftSide`、`SChannel_RightSide`、`SChannel_LeftSurround`、`SChannel_RightSurround`、`SChannel_LeftFrontHeight`、`SChannel_RightFrontHeight`。每个声道一项，下面只写了前两项：
+
+<!-- call:execute_command -->
+```json
+{
+  "expected_session_path": "/path/to/MyFilm/MyFilm.ptx",
+  "command": "CreateAudioClips",
+  "params": {
+    "clip_list": [{
+      "name": "MUSIC_712",
+      "channel_format": "SFormat_7_1_2",
+      "clip_info": [
+        { "file_id": "<FILE_ID_L>", "src_start_point": { "position": 0, "time_type": "BTType_Samples" }, "src_end_point": { "position": 8352000, "time_type": "BTType_Samples" }, "dst_channel": { "name": "SChannel_Left" } },
+        { "file_id": "<FILE_ID_R>", "src_start_point": { "position": 0, "time_type": "BTType_Samples" }, "src_end_point": { "position": 8352000, "time_type": "BTType_Samples" }, "dst_channel": { "name": "SChannel_Right" } }
+      ]
+    }]
+  }
+}
+```
+
+2. 声道名不对时主机会在 `warnings` 里列出这个格式接受哪些声道名，照它的改。
+3. `create_tracks` 建一条 `TFormat_7_1_2` 的音频轨。
+4. `spot_clips`，`clip_ids` 用第 1 步返回的 `response.body.clip_list[0].clip_ids`。
+5. `get_timeline_clips`（`include_sources:true`）逐声道核对源文件。
+6. 原来的单声道轨删不删，问用户。
+
+## 通用入口的例子
+
+查某个命令的参数：
+
+<!-- call:describe_command -->
+```json
+{ "command": "ExportSelectedTracksAsAAFOMF", "depth": 2 }
+```
+
+在指定轨道后面建轨（**结构**；`create_tracks` 只能建在末尾）：
+
+<!-- call:execute_command -->
+```json
+{
+  "expected_session_path": "/path/to/MyFilm/MyFilm.ptx",
+  "command": "CreateNewTracks",
+  "params": {
+    "number_of_tracks": 1,
+    "track_name": "FX_09",
+    "track_type": "TType_Audio",
+    "track_format": "TFormat_Mono",
+    "track_timebase": "TTimebase_Samples",
+    "insertion_point_position": "TIPoint_After",
+    "insertion_point_track_name": "FX_08"
+  }
+}
+```
+
+通用入口不做读回。建完用 `get_track_list` 确认新轨的位置、`parent_folder_name` 和 `get_track_outputs`。

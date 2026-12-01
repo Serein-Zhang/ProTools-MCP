@@ -10,6 +10,9 @@
 
 ## 记录
 
+- 2026-12-01 `main` [流程] 新增写给调用方的 Skill：`skills/protools-control/`（Pro Tools 的操作逻辑、调用顺序、58 个工具说明、可照抄的参数、只能走界面的事、报错对照、后期工程惯例）。用 `npm run install-skill -- --client <codex|claude|antigravity|omp|agents>` 装进客户端。**用这些工具干活前先读它**，不要靠翻源码或试错找参数。
+- 2026-12-01 `main` [改参数] MCP 握手的 `instructions` 增加一句指向这份 Skill；`get_server_status` 新增 `usage_guide{skill, path, note}`，`path` 是本机 `SKILL.md` 的绝对路径（找不到时为 `null`）。只读，其余字段不变。
+
 - 2026-11-29 `main` [改参数] `ui_get_state` 新增 `dialog_titles`（弹窗/Sheet 标题列表）、`mix_groups` 与 `active_mix_groups`（只读解析编辑窗口 `EdGp` 编组列表行启用状态及 `<ALL>`/`<全部>` 标记；全局 `⌘⇧G` 挂起状态仍不可读）；`ui_invoke`/`ui_adjust` 被弹窗拒发时 `helper_state` 附带 `dialog_titles`，`session_command open` 加载被弹窗挡住时直接报出弹窗标题。需重编 `PTUIBridge.app`（本机已完成签名重编）。
 - 2026-11-29 `main` [流程] 离线工具（`qc_audio_files`、`delivery_manifest`、`parse_edl`、`compare_edl`）支持客户端 `AbortSignal` 取消，中途取消会立即终止正在运行的 `ffmpeg`/`ffprobe` 或哈希读取且不写出半截报告。写守卫的 `expected_session_path` 与 `PT_MCP_EXPECTED_SESSION_PATH` 统一按 Unicode `NFC` 归一化比对中文工程路径（仍要求精确原路径、拒绝软链别名）。
 - 2026-11-29 `main` [流程] 客户端取消排队或预检中的调用时，尚未提交的首个写操作会停止。已经派发的写入继续完成读回与收尾。原生 UI 返回 `ok:false` 时，MCP 设置 `isError`，保留部分执行信息。交付状态未知时 `delivered` 为 `null`。

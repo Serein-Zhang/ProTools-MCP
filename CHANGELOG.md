@@ -2,6 +2,14 @@
 
 ## 未发布
 
+### 2026-12-01 · 写给智能体的使用 Skill
+
+- 新增 `skills/protools-control/`：一份主文件加六份参考（Pro Tools 的逻辑、工具说明、配方、界面与限制、报错对照、后期工程惯例），内容来自源码、现有文档和几次真实会话里智能体的实际失误（擅自合并轨道、超时后重发、反复翻源码找参数、在 I/O 窗口按 Esc 等）。附 `agents/openai.yaml`。
+- 新增 `scripts/install-skill.mjs`（`npm run install-skill`）：把 Skill 复制进 Codex、Claude Code、Antigravity、OMP 或 `~/.agents` 的 skills 目录，`--check` 比对已安装副本。
+- 握手 `instructions` 指向这份 Skill，`get_server_status` 返回它在本机的绝对路径，没有技能机制的客户端也能找到。
+- 新增 `test/skill.test.ts`：工具、动作、轨道状态、设置项、权限、界面命令有增删而 Skill 没跟上时测试失败；配方里的每组参数都按工具结构校验，本机有命令目录时再按原生命令结构校验；文件间链接和锚点逐个检查。
+- 验证范围：离线测试。配方中标“实测”的参数取自此前在真实工程上跑通的调用，本次没有对任何工程做写操作；标“结构”的参数只通过了描述符校验。
+
 ### 2026-11-29 · 原生桥对话框/编组只读识别、路径归一化与离线取消
 
 - 同步 `ControlWorkbench` 新版 `PTDirectBridge.swift` 并用本地证书重编 `PTUIBridge.app`：`ui_get_state` 新增 `dialog_titles`、`mix_groups` 与 `active_mix_groups`（只读编辑窗口 `EdGp` 编组列表），`session_command open` 加载受阻与 `ui_*` 弹窗拒发时可上报弹窗标题。

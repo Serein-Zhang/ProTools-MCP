@@ -74,7 +74,15 @@
    }
    ```
 
-6. **可选：界面命令和虚拟 HUI。** 这两组工具要先编译原生组件（需要 Xcode 命令行工具），还要用户在系统设置里给辅助功能授权。用户没提就先不做，装完告诉他有这回事就行。
+6. **把使用说明（Skill）装进同一个客户端。** 没有它，AI 只拿到工具清单，不知道 Pro Tools 的操作逻辑和调用顺序。`<客户端>` 填上一步登记的那个：`codex`、`claude`、`antigravity`、`omp`；客户端读 `~/.agents/skills` 的填 `agents`。
+
+   ```sh
+   node scripts/install-skill.mjs --client <客户端>
+   ```
+
+   它只往该客户端 skills 目录下的 `protools-control/` 里写。客户端没有技能机制时跳过这一步，改成在干活前直接读仓库里的 `skills/protools-control/SKILL.md`。
+
+7. **可选：界面命令和虚拟 HUI。** 这两组工具要先编译原生组件（需要 Xcode 命令行工具），还要用户在系统设置里给辅助功能授权。用户没提就先不做，装完告诉他有这回事就行。
 
    ```sh
    zsh native/build.sh
@@ -106,4 +114,4 @@
 - 不要顺手把别的客户端也登记上。
 - 装不上时，把报错原样告诉用户，不要反复重试，也不要绕过报错硬装。
 
-装好之后要干活，先读仓库根目录的 [AGENTS.md](../AGENTS.md)。
+装好之后要用这些工具干活，先读 [skills/protools-control/SKILL.md](../skills/protools-control/SKILL.md)（装成 Skill 后叫 `protools-control`）。要改这个仓库的代码，读仓库根目录的 [AGENTS.md](../AGENTS.md)。

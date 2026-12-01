@@ -1,6 +1,9 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { Config } from './config.js';
+import { projectRoot } from './project-root.js';
 import { ptslErrorDetails } from './ptsl.js';
 import { editorSettingNames, sessionSettingNames, transportModeNames } from './settings-tools.js';
 import { EDIT_ACTIONS } from './edit-tools.js';
@@ -90,9 +93,13 @@ export const toolDefinitions = [
   { name: 'stop', description: 'Stop playback if playing; refuse to interfere with recording. Requires transport permission and exact session path.', schema: z.strictObject(guard), read: false },
 ] as const;
 
+/** The agent skill that teaches a caller how Pro Tools works and how to use these tools. */
+export const USAGE_GUIDE = { skill: 'protools-control', file: 'skills/protools-control/SKILL.md' } as const;
+
 /** Sent in the MCP handshake: what no tool can do, so a client goes straight to the UI route instead of searching. */
 export const SERVER_INSTRUCTIONS = [
   'Pro Tools control through PTSL, a fixed set of UI commands (ui_*) and a virtual HUI (hui_*). Write tools need the exact path from get_session_info and are never retried automatically.',
+  `Usage guide: the agent skill "${USAGE_GUIDE.skill}" (${USAGE_GUIDE.file} in this server's repository; get_server_status returns its absolute path as usage_guide.path). It gives the call order, ready-made parameters, how Pro Tools itself behaves, UI-only work and an error lookup. Load or read it before the first write instead of guessing parameters or searching the server source.`,
   'No tool can do these; they need the Pro Tools UI (full steps: docs/ui-workflows.md in this server\'s repository):',
   '- Moving existing tracks into a folder: select them, Track menu "Move to New Folder…" (Chinese UI: 移动至新文件夹...). The dialog ignores background input, so it needs Pro Tools in front: ask the user first.',
   '- Dolby Atmos objects with an external renderer: CreateSignalPath cannot make them. Outputs and objects are made in Setup > I/O (Output page, then Renderer page: renderer ID = bridge channel, tick Map to Output). A track becomes an object in the Edit window Object column (object path selector, then the Bus/Object toggle), not through set_track_outputs. Keep an LFE track on the bed LFE.',
@@ -145,8 +152,11 @@ export function createServer(service: ToolService, config: Config): McpServer {
     inputSchema: z.strictObject({}),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async () => {
+    const guidePath = join(projectRoot(import.meta.url), USAGE_GUIDE.file);
     const result = {
       version: SERVER_VERSION, transport: 'stdio', ptsl_address: config.address,
+      usage_guide: { skill: USAGE_GUIDE.skill, path: existsSync(guidePath) ? guidePath : null,
+        note: 'Read this file (and the references it links) before the first write: call order, ready-made parameters, UI-only work, error lookup.' },
       permissions: config.permissions, expected_session_path: config.expectedSessionPath ?? null,
       protocol_definition: config.protoPath ? 'user-sdk' : 'compatibility-envelope',
       command_catalog_configured: Boolean(config.catalogPath),

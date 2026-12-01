@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pro Tools 控制"
+  short_description: "按 Pro Tools 的逻辑使用 protools-mcp-control：读工程、整理、剪辑、导入导出、质检，并核对结果"
+  default_prompt: "使用 $protools-control 检查当前打开的 Pro Tools 工程，先只读体检，再按我的要求动手。"

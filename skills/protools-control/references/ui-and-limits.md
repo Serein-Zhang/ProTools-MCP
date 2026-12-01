@@ -1,0 +1,243 @@
+# 界面与限制
+
+PTSL 做不到的事，一部分能用 `ui_*` 工具发固定的界面命令，一部分只能在 Pro Tools 界面里手动完成，还有一部分根本做不到。这份文件讲清楚各是哪些、怎么做、哪里出过事。
+
+## 目录
+
+- [走界面之前](#走界面之前)
+- [ui_get_state、ui_invoke 的用法](#ui_get_stateui_invoke-的用法)
+- [界面命令清单](#界面命令清单)
+- [ui_adjust](#ui_adjust)
+- [编组](#编组)
+- [只能在界面里做的事](#只能在界面里做的事)
+- [用别的桌面控制工具点 Pro Tools 时](#用别的桌面控制工具点-pro-tools-时)
+- [虚拟 HUI](#虚拟-hui)
+- [做不到的事](#做不到的事)
+
+## 走界面之前
+
+1. **拿锁。** Pro Tools 的界面同一时间只能一个会话操作。
+
+   ```sh
+   mkdir /tmp/cw-pt-ui.lock
+   ```
+
+   建不出来说明别的会话正在用，等它做完，或者先做不需要界面的事。你做完后：
+
+   ```sh
+   rmdir /tmp/cw-pt-ui.lock
+   ```
+
+   中途失败退出也要释放。只读的 `ui_get_state` 不需要锁。
+
+2. **征得同意。** `ui_invoke` 可能把 Pro Tools 切到前台，会打断用户正在做的事。要切前台、要动用户的鼠标键盘之前先问。用户说过“随便用”“我不在电脑前”就不必每次问。
+3. **确认组件可用。** `ui_get_state` 返回 `accessibility_permission: true` 才能发命令。
+   - 报 `The UI helper is not available`：原生组件没编译。告诉用户在仓库目录运行 `zsh native/build.sh`，再重启 AI 客户端。
+   - `accessibility_permission: false`：调 `ui_request_permission` 让系统弹提示，请用户在 系统设置 → 隐私与安全性 → 辅助功能 里允许 “Pro Tools MCP UI Bridge”。只有坐在电脑前的人能点。
+4. **做完用 PTSL 读回。** 界面上看着对不算数，用 `get_track_list`、`get_track_outputs`、`get_timeline_clips` 核对。
+
+## ui_get_state、ui_invoke 的用法
+
+`ui_get_state` 只读、不抢焦点，随时可以调。看这些字段：
+
+| 字段 | 含义 |
+| --- | --- |
+| `running`、`session_open` | Pro Tools 在不在、有没有工程 |
+| `frontmost`、`window_kind` | Pro Tools 是不是在前台，前面是编辑窗口、混音窗口还是别的 |
+| `dialog_open`、`dialog_titles` | 有没有弹窗，标题是什么 |
+| `text_field_focused` | 是不是有文本框在等输入（比如正在改轨道名）|
+| `selected_track_name` | 当前选中的那一条轨（只在恰好选中一条时有）|
+| `available_commands` | 此刻可用的命令，带开关状态 `state` |
+| `unavailable_command_reasons` | 不可用的原因统计 |
+| `mix_groups`、`active_mix_groups` | 编组列表和启用中的编组 |
+
+`ui_invoke` 的流程：
+
+1. `ui_get_state`（可带 `command` 只查一条，或 `category` 按类查）确认命令在 `available_commands` 里。
+2. `ui_invoke command:"<id>"`。
+3. 看返回：
+
+| 返回 | 含义 | 下一步 |
+| --- | --- | --- |
+| `ok:true, verified:true` | 桥看到了预期的变化（菜单勾选、窗口开关）| 继续 |
+| `ok:true, verified:false, delivered:true` | 系统收下了动作，结果没法由桥确认 | 自己读状态核对 |
+| `ok:false, delivered:false` | 没发出去 | 看 `helper_state` 找原因 |
+| `delivered:null` | 不知道发没发出去 | **先查 Pro Tools 的状态，不要重发** |
+
+会被拒绝的情况：有弹窗（`dialog_open`）、文本框有焦点、前台文档变了、命令此刻不可用。拒绝时没有发出任何动作。
+
+很多命令是**开关**（窗口显示/隐藏、编组挂起、片段静音）。同一条命令发两次等于没发。不确定第一次有没有生效时，读状态，不要补发。
+
+打开 AudioSuite 类窗口时，第一次调用可能因为 Pro Tools 刚被切到前台而被拒（`audio_suite_context_changed` 或文本焦点未知）。这时没有发出动作，再读一次 `ui_get_state`，状态干净就原样重试一次。这是唯一允许原样重试的情况。
+
+## 界面命令清单
+
+命令 id 是固定的。某条命令此刻能不能用，以 `ui_get_state` 为准。权限按类别走。
+
+**edit（权限 `editing`）**
+
+- 工具：`tool_zoom`、`tool_trim`、`tool_selector`、`tool_grabber`、`tool_smart`
+- 模式：`mode_slip`、`mode_grid`、`mode_spot`、`mode_shuffle`
+- 编辑：`cut`、`copy`、`paste`、`separate`、`duplicate`、`consolidate`、`trim_selection`、`trim_start`、`trim_end`、`fade_start`、`fade_end`、`fades_dialog`、`selection_all`、`clip_mute`、`undo`、`redo`
+- 片段增益显示：`clip_gain_line`、`clip_gain_info`、`clip_gain_bypass`
+- 缩放：`zoom_in`、`zoom_out`、`zoom_fit`、`zoom_session`、`zoom_preset`
+- 其他：`tab_transients`
+
+**tracks（权限 `tracks`）**：`new_tracks`、`rename_track`、`track_duplicate`、`track_group`、`track_suspend_groups`、`track_make_inactive`、`track_hide_selected`、`scroll_track`
+
+**mix（权限 `mix`）**：`selected_mute`、`selected_solo`
+
+**automation（权限 `mix`）**
+
+- 模式：`automation_read`、`automation_touch`、`automation_latch`、`automation_touch_latch`、`automation_trim`、`automation_off`
+- 写入开关：`automation_enable_volume`、`automation_enable_pan`、`automation_enable_mute`、`automation_enable_plugin`、`automation_enable_send_volume`、`automation_enable_send_pan`、`automation_enable_send_mute`
+- 其他：`automation_preview_on`、`automation_preview_off`、`automation_follows_edit`、`automation_copy`、`automation_trim_lane`、`automation_composite_lane`、`track_volume_view`
+
+**transport（权限 `transport`）**：`play`、`stop`、`toggle_play`、`loop_toggle`、`return_zero`、`marker_prev`、`marker_next`
+
+**window（权限 `navigation`）**：`window_edit`、`window_mix`、`window_transport`、`window_memory`、`window_automation`、`window_clip_list`、`window_color`、`window_undo_history`、`window_system_usage`、`window_task_manager`、`window_video`
+
+**session（权限 `session`）**：`save`、`save_as`、`save_copy`、`new_session`、`open_session`、`import_audio`、`import_session`、`import_video`、`bounce_mix`、`export_clips`、`export_session_text`、`export_aaf`、`export_tracks`、`io_setup`、`playback_engine`、`preferences`、`session_setup`、`rename_clip`
+
+**repair（权限 `editing`）**
+
+- AudioSuite 通用：`audiosuite_preview`、`audiosuite_analyze`、`audiosuite_render`、`audiosuite_close`、`clip_effects`
+- 插件窗口（显示/关闭；按本机装的插件，没装的不可用）：`rx_connect`、`rx_voice`、`rx_spectral`、`rx_dehum`、`rx_mouth`、`rx_declick`、`rx_declip`、`rx_plosive`、`rx_ambience`、`rx_dialogue`、`rx_rustle`、`rx_dereverb`、`rx_breath`、`deroom_pro2`、`chameleon_surround`、`spectral_balance2`、`dxsplit`、`dxrevive_pro`、`hush_mix`、`hush_split`、`fabfilter_proq`、`fabfilter_prods`、`fabfilter_prog`
+
+**markers（权限 `advanced`）**：`marker_new`（建标记请用 `create_marker`）
+
+用的时候记住：
+
+- **有专用工具的事用专用工具。** 剪切、粘贴、淡变用 `edit_timeline`（它核对选区）；保存用 `session_command`；播放用 `play`/`stop`；建标记用 `create_marker`。界面版本不核对目标。
+- **名字以 `…`、`_dialog` 结尾的，或描述里写“Open … dialog”的命令只是打开一个对话框**（`new_tracks`、`rename_track`、`save_as`、`bounce_mix`、`io_setup`、`import_session`、`fades_dialog` 等）。对话框一开，后续所有 `ui_invoke` 都会被拒，而对话框里的内容这套工具填不了。除非用户要接手这个对话框，否则不要打开。
+- 真正用得上界面命令的是 PTSL 没有的那些：`separate`（切一刀）、`clip_mute`、`trim_start`/`trim_end`、`fade_start`/`fade_end`、自动化模式和开关、窗口显示、AudioSuite 和 RX 系列、`track_suspend_groups`。
+- `audiosuite_render` 写新音频文件并替换选中的音频；`audiosuite_analyze` 把选区发给插件（RX Connect 是发到 RX）。两者都要 `confirm_audio_processing:true`，结果不验证。Pro Tools 的撤销能撤回时间线上的替换，渲染出来的文件留在磁盘上。
+- 自动化模式命令作用在**当前选中的轨道**上，先 `select_tracks`。命令表里没有 Write 模式。
+
+## ui_adjust
+
+相对微调，`ticks` 为 -10..10 的非零整数。
+
+| `control` | 前提 | 权限 |
+| --- | --- | --- |
+| `selected_fader` | 恰好选中一条轨 | `mix` |
+| `selected_pan` | 恰好选中一条轨 | `mix` |
+| `clip_gain` | 恰好选中一条轨，编辑选区盖住片段，走带停止 | `editing` |
+| `horizontal_zoom`、`waveform_zoom` | 编辑窗口 | `navigation` |
+
+- 带上 `expected_track_name`：选中的不是这条轨就拒绝。
+- 推子和声像：轨道处于 Touch/Latch 且在播放时，这个动作会被写成自动化。
+- `clip_gain` 读不到片段的实际电平。返回的 `estimated_change_db` 按默认每步 0.5 dB 估算（偏好设置里的 Clip Gain Nudge），用户改过就不准。
+- `clip_gain` 中途报 `clip_gain_selection_changed`：工具会核对 PTSL 选区，没变就把剩下的步数补发一次（返回里有 `continued_after_selection_check`）；真变了就停，返回 `remaining_ticks`。
+
+## 编组
+
+PTSL 看不到编组，也挂不起编组。编组启用时，对一条轨的静音或独奏会作用到整组，包括“全部”编组（界面上是 `<ALL>` 或 `<全部>`）。出过的事故：给一条测试轨静音，结果全工程 76 条轨一起静音，取消静音又把原本静音的 9 条一起打开了，而且没法逐轨恢复。
+
+动单轨静音、独奏之前：
+
+1. `ui_get_state` 看 `active_mix_groups`。空数组表示没有启用的编组，可以继续。
+2. `mix_groups` 是 `null` 表示读不到（界面桥没装、没授权，或编辑窗口的编组列表没显示）。这时把风险告诉用户，由用户确认。
+3. 有启用的编组：停下来问。两条路：
+   - 用户自己在 Pro Tools 里按 ⌘⇧G 挂起全部编组。
+   - 经同意后 `ui_invoke command:"track_suspend_groups"`。它发的就是 ⌘⇧G，需要编辑窗口或混音窗口在前台；是开关，状态读不回，请用户确认编组名变灰了。
+4. 做完再发一次恢复编组，并告诉用户。
+
+连带已经发生时（`Collateral changes detected`）：停。把报错里列出的被波及轨道告诉用户。发相反的状态同样会连带，不会回到原来各轨各自的状态。
+
+`select_tracks` 报 `readback mismatch` 也可能是编组在带着别的轨一起被选中。
+
+## 只能在界面里做的事
+
+来源是 2026-11 在 Pro Tools 26.11 上的实际操作（外部 Dolby Atmos Renderer，经 Dolby Audio Bridge 连接）。括号里是中文界面的原文。
+
+### 把已有轨道放进文件夹
+
+PTSL 没有这个命令，`ui_invoke` 的命令表里也没有。
+
+1. `select_tracks` 选中这些轨道。
+2. 界面：轨道菜单 → “移动至新文件夹...”（Track → Move to New Folder…）。
+3. 在“移动到新文件夹”对话框里选文件夹类型（路由文件夹还是基础文件夹）和格式，勾着“将轨道分配至新文件夹”，填名字，确认。
+4. 这个对话框**收不到后台输入**，Pro Tools 必须在前台。所以先征得用户同意，或者请用户自己点这几下。
+5. 做完读回：`get_track_list` 看 `parent_folder_name`；`get_track_outputs` 看成员的输出是不是都变成了同一个 ID。界面里改完路由后头几秒可能读到旧值，隔几秒再读。
+
+移进**已有的**文件夹：界面里是把轨道拖进去，没有菜单命令，交给用户。
+
+### 建总线、建发送
+
+`CreateSignalPath` 在 26.11 上建总线返回“尚未实现”。界面里最省事的办法：在某条轨的发送选择器或输出选择器里选“新轨道…”，一步建好辅助轨、总线和这条分配。路由文件夹建好时也会自带一条总线。
+
+### 杜比全景声 Object（外部渲染器）
+
+`CreateSignalPath` 建 Object 和 Bed 需要内置渲染器处于启用状态，用外部渲染器时建不了。`set_track_outputs` 也不能把轨道设成 Object：Object 不是一种输出分配。整套流程在界面里：
+
+1. **渲染器连接**在 设置 → I/O 的“渲染器”页，不在“周边设备”里。
+2. **建对象：** 先在 I/O 的“输出”页建单声道输出（勾“添加默认声道分配”，不勾“自动创建相关总线路径”）。再到“渲染器”页建对象：渲染器 ID 必须等于桥接器上的通道号，勾“映射到输出”（会按通道号自动选中对应的输出），设好组（Dialog / Effects / Backgrounds 等）。
+3. **把轨道接成对象：** 输出菜单里没有这个选项。在编辑窗口的“对象”列里：输出框旁边的“对象输出路径选择”下拉（默认显示“无对象”）里选好对象，再点下面的“总线/对象切换”按钮，变成橙色才算切过去。
+4. **LFE：** 普通 Object 没有专用的 LFE 目的地。LFE 轨留在 Bed 的 LFE 上，其余的再设成 Object。动手前问用户。
+5. **渲染器那一端：** 外部渲染器自己的输入配置（哪些输入是 Object、哪些属于 Bed）要在 Dolby Atmos Renderer 里另外设，并和 Pro Tools 这边的 ID 对上。
+
+### I/O 设置窗口的坑
+
+- **在 I/O 设置窗口里按 Esc 等于点“取消”**，整个窗口里没保存的改动全部丢掉。界面卡住时也不要按 Esc。
+- “新路径”对话框里，下拉没展开时按回车会直接触发“创建”。
+- 下拉菜单用鼠标点选项经常点不中。先点开下拉，再用方向键加回车选。
+- 用辅助功能去点开渲染器页的对象编号下拉之后，Pro Tools 停止响应过，PTSL 跟着超时（`deadline exceeded`），最后只能强制退出。这一步用方向键选，点开之后不要在下拉上反复读写。
+
+### 多声道文件导入
+
+没写声道布局的多声道 WAV（比如 10 声道的 7.1.2），导入后每个声道变成一条单声道轨，名字是 `文件名.A1` 到 `文件名.A10`。保持这样，按用户给的声道顺序改名。用户确实要多声道轨时才按 [配方](recipes.md#把单声道拼成多声道轨) 去拼。素材旁边有拆好的单声道文件或交接说明的话，先读。
+
+## 用别的桌面控制工具点 Pro Tools 时
+
+当你另有截图、点击类的桌面控制工具，并且要用它完成上面那些界面操作：
+
+- 先拿锁，先问用户。说清楚要点什么、会不会抢鼠标。
+- 能用本 MCP 的工具做的部分（选轨道、读回）不要用点击来做。
+- 后台合成输入不可靠：很多 Pro Tools 对话框不响应，试验期间 Pro Tools 崩溃过。后台不行就停下来说明，不要换着花样反复试。
+- 每一步之前截图确认当前窗口和弹窗，每一步之后用 PTSL 读回。
+- 不认识的弹窗不要点。把标题和内容读给用户。
+- Pro Tools 不响应了：停。不要强制退出，告诉用户，由用户决定。工程里可能有没保存的工作。
+- 永远不要点“不保存”“删除”“替换”这类按钮，除非用户明确说了。
+
+## 虚拟 HUI
+
+`hui_*` 五个工具通过一个虚拟的 HUI 控台动推子、静音、独奏，用来替代读不到的轨道控制接口。
+
+**默认不要用，也不要建议用户去配。** 原因：
+
+- 用户得在 Pro Tools 的 设置 → 周边设备 → MIDI 控制器 里加一个 HUI 控制器。
+- 虚拟端口只在 AI 客户端的 MCP 进程活着时存在。客户端一退出，Pro Tools 探测不到控台，可能弹“无法与 HUI 通讯”的对话框，打断用户正在做的正式工作。
+- 这组工具还没有完整的实机验证。
+
+只有用户明确说“HUI 我配好了，用它”时才用。用法：
+
+1. `hui_get_state`：`host_connected` 为 `true` 才行。它返回当前这一页的 8 条轨（`strips`），名字被截成 4 个字符，推子位置是 0–16383 的原始值，**不是 dB**。
+2. 每个写操作都要带 `channel`（0–7，这一页里的位置）和 `expected_strip_name`（那一条显示的 4 字符名）。对不上就拒绝，防止翻页后写错轨。
+3. `hui_bank` 翻页（`direction` 左右，`by` 按 8 条或 1 条），返回翻页前后的名字。
+4. `hui_set_fader` 设一个位置；`hui_strip_switch` 按 select/mute/solo（都是开关，同样会被编组连带）。
+5. `hui_write_fader_ramp` 在播放中实时推出一条音量曲线：轨道先切到 Touch 或 Latch，开始播放，再调用，`points` 是 `{ms, value}` 序列。调用会持续曲线那么长（最长 10 分钟）。结果不验证，要看音量自动化线。
+6. 同一时间只能一个 AI 客户端占用虚拟 HUI。
+
+4 个字符的名字很容易撞（`DX_01` 和 `DX_02` 都显示成 `DX_0`）。名字分不清就不要写。
+
+## 做不到的事
+
+| 事情 | 原因 | 能做的替代 |
+| --- | --- | --- |
+| 读、写自动化曲线 | 私有接口（`GetTrackControlBreakpoints` 等被主机拒绝）| 切自动化模式；用户已配 HUI 时实时写音量 |
+| 读推子电平、声像、发送电平 | 私有接口 | `ui_adjust` 相对微调；HUI 读原始推子位置 |
+| 读片段增益的数值 | 没有接口 | `ui_adjust clip_gain` 相对调 |
+| 读播放列表内部、备选播放列表的内容 | 私有接口（`GetPlaylistElements`）| `get_timeline_clips` 读当前播放列表 |
+| 挂插件、调插件参数、存插件预设 | 没有接口 | `get_session_report` 读每条轨挂了什么 |
+| 建总线、建输出、改 I/O | `CreateSignalPath` 主机未实现 | 界面，见上 |
+| 建发送、改输入 | 没有接口 | 界面 |
+| 把轨道移进文件夹、给轨道排序 | 没有接口 | 界面 |
+| 轨道编组的建立、启用、读取（经 PTSL）| 没有接口 | `ui_get_state` 读；`track_suspend_groups` 挂起 |
+| 改工程采样率 | 没有接口 | 新建工程再导入 |
+| MIDI 编辑、速度图 | 不在范围内 | 无 |
+| 视频轨的编辑 | 只能导入 | `media_command import_video` |
+| 听 | 你没有耳朵 | `qc_audio_files` 给读数；让用户听 |
+| 退出 Pro Tools、激活 API | 被策略禁止 | 无，也不要找别的办法 |
+
+遇到做不到的事，直接告诉用户做不到、为什么、他在界面里怎么做。不要用别的操作凑一个看起来差不多的结果。

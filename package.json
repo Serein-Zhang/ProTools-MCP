@@ -17,7 +17,8 @@
     "smoke": "tsx scripts/smoke.ts",
     "call": "tsx scripts/call.ts",
     "probe": "tsx scripts/probe-capabilities.ts",
-    "doctor": "node scripts/doctor.mjs"
+    "doctor": "node scripts/doctor.mjs",
+    "install-skill": "node scripts/install-skill.mjs"
   },
   "dependencies": {
     "@grpc/grpc-js": "1.14.6",

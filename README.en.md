@@ -171,6 +171,16 @@ codex mcp add protools-mcp-control -- "$(node -p 'process.execPath')" "$PWD/scri
 
 Other clients that support local stdio servers: set the command to the absolute path of Node, and the argument to the absolute path of `scripts/launch.mjs`.
 
+### Give the AI its instructions
+
+Connecting the tools doesn't mean the AI knows how to use them. It has to know how selections, folders and groups behave in Pro Tools, and in what order to call these tools. The repo ships a skill written for the AI ([skills/protools-control](skills/protools-control/SKILL.md), in Simplified Chinese). Install it into the client you use:
+
+```sh
+npm run install-skill -- --client codex      # or claude, antigravity, omp, agents; separate several with commas
+```
+
+Restart the client afterwards. The skill covers how Pro Tools itself works, all 58 tools, parameters you can copy as they are, the work that can only be done in the UI, and an error lookup. Run the same command again after updating the repo; add `--check` to see whether the installed copy is current.
+
 ### First query
 
 Open a saved session in Pro Tools, then run:

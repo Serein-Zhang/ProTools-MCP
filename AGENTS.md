@@ -10,6 +10,7 @@
 
 | 要做的事 | 看哪里 |
 |---|---|
+| **用这些工具在 Pro Tools 里干活**（不是改本仓代码） | `skills/protools-control/SKILL.md`，动手前先读：Pro Tools 的操作逻辑、调用顺序、现成参数、报错对照。装进客户端：`npm run install-skill -- --client <codex\|claude\|antigravity\|omp\|agents>` |
 | 工具清单与参数 | `src/server.ts`；调用方关心的变化记在 `INTERFACE_CHANGES.md` |
 | 命令归类与权限 | `src/capabilities.ts`、`src/policy.ts` |
 | PTSL 连接 | `src/ptsl.ts`、`src/config.ts`，参数以 `contract/ptsl-contract.json` 为准 |
@@ -26,6 +27,7 @@
 - 对已打开的正式工程做写操作前先征得用户同意；验证剪辑、导入导出、渲染时用可丢弃的测试工程。
 - 分层陈述验收：离线测试、在线只读、在测试工程上实机写入、真实音频验收分开说，不互相替代。
 - 改了对外可见的工具（新增、删除、改名、改参数、改权限归类、更好的流程），在同一次提交里往 `INTERFACE_CHANGES.md` 加一条；实质变更记进 `CHANGELOG.md`。commit message 用中文，**不加 `Co-Authored-By` 之类的 AI 署名**（本仓库的提交只署用户本人）。
+- 工具、动作、界面命令有增删改，或者实机发现了新的坑、新的可用参数，在同一次提交里更新 `skills/protools-control/`（`test/skill.test.ts` 会拦住工具清单和 Skill 对不上的情况），并提醒用户重跑 `npm run install-skill` 更新各客户端里的副本。Skill 里不写真实的工程名、路径和素材名。
 - 改连接参数先改 `contract/ptsl-contract.json`，再改代码，并告知用户 Stream Deck 插件那边要同步。
 - `native/plugin-src/` 是插件原生桥源码的副本，不要在这里改原生桥逻辑；改动应在插件工程做，再复制过来。
 - Pro Tools 界面同一时间只能一个会话操作：用界面工具前 `mkdir /tmp/cw-pt-ui.lock`，做完 `rmdir`；建不出来说明别的会话在用。
