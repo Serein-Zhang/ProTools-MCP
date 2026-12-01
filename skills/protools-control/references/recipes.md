@@ -479,7 +479,7 @@
 { "category": "tracks" }
 ```
 
-   看 `active_mix_groups`。是空数组才继续。`mix_groups` 是 `null` 说明读不到编组（界面桥没装或没授权），这时把风险告诉用户，让用户确认没有启用的编组。
+   看 `mix_groups` 里的 `name`。它们应该是真实的组名（如 `<全部>`、`BGM`）。**如果读到的是 `Track selection partially contains group` 这类描述句，说明解析失败，这时 `active_mix_groups` 为空不代表没有启用的编组**（2026-12 在中文界面上实测：BGM 组启用中，`active_mix_groups` 却是 `[]`）。`mix_groups` 是 `null` 或解析失败时，都把风险告诉用户，请用户看一眼编辑窗口左下角的编组列表确认。只有读到真实组名、而且确实都未启用时才继续。
 
 2. 有启用的编组：停下来问用户。用户同意由你挂起时：
 

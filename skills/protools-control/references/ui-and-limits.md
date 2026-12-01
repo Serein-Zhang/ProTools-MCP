@@ -136,8 +136,8 @@ PTSL 看不到编组，也挂不起编组。编组启用时，对一条轨的静
 
 动单轨静音、独奏之前：
 
-1. `ui_get_state` 看 `active_mix_groups`。空数组表示没有启用的编组，可以继续。
-2. `mix_groups` 是 `null` 表示读不到（界面桥没装、没授权，或编辑窗口的编组列表没显示）。这时把风险告诉用户，由用户确认。
+1. `ui_get_state` 看 `mix_groups`：只有读到真实组名（如 `<全部>`、`BGM`）、而且 `active_mix_groups` 为空，才表示没有启用的编组，可以继续。
+2. `mix_groups` 是 `null`（界面桥没装、没授权，或编辑窗口的编组列表没显示），或者读到的 `name` 是 `Track selection partially contains group`、`所选项, Track selection matches group contents exactly` 这类描述句（解析失败；2026-12 在中文界面上实测，此时启用中的组也读成未启用），都按“不知道”处理：把风险告诉用户，请用户看编辑窗口左下角的编组列表确认。
 3. 有启用的编组：停下来问。两条路：
    - 用户自己在 Pro Tools 里按 ⌘⇧G 挂起全部编组。
    - 经同意后 `ui_invoke command:"track_suspend_groups"`。它发的就是 ⌘⇧G，需要编辑窗口或混音窗口在前台；是开关，状态读不回，请用户确认编组名变灰了。
