@@ -267,7 +267,9 @@
 { "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "clip_ids": ["<CLIP_ID>"], "track_id": "<TRACK_ID>", "start_sample": "5184000" }
 ```
 
-放完用 `get_timeline_clips` 核对。立体声文件可能给出两个声道各一个片段 ID，放到立体声轨时把同一个文件的 ID 一起传。
+放完用 `get_timeline_clips` 核对。立体声文件可能给出两个声道各一个片段 ID，放到立体声轨时把同一个文件的 ID 一起传（**实测**：96 kHz 立体声文件转换导入后拆成 `.L`、`.R` 两个文件，两个 ID 一起放到立体声轨上，左右声道各就各位）。
+
+采样率和工程不一样的文件，`audio_operations` 必须用 `AOperations_ConvertAudio`，并给 `destination_path`。返回的 `warnings` 里会逐个说明“必须转换才能使用因为采样率与当前工程采样率不同”，属于正常提示。20 个 96 kHz 立体声文件（约 900 MB）实测在等待时间内完成。
 
 一次导很多文件或文件在网络盘上时，默认的 10 秒不够，所以上面传了 `wait_seconds`。超时后先看 `get_clip_list` 里有没有，不要重发。
 
@@ -604,7 +606,7 @@
 { "command": "ExportSelectedTracksAsAAFOMF", "depth": 2 }
 ```
 
-在指定轨道后面建轨（**结构**；`create_tracks` 只能建在末尾）：
+在指定轨道后面建轨（**实测**；`create_tracks` 只能建在末尾）。这是不用鼠标把新轨建进已有文件夹的办法：
 
 <!-- call:execute_command -->
 ```json
@@ -624,3 +626,10 @@
 ```
 
 通用入口不做读回。建完用 `get_track_list` 确认新轨的位置、`parent_folder_name` 和 `get_track_outputs`。
+
+2026-12 在 Pro Tools 26.11 上实测的规律：
+
+- `insertion_point_track_name` 填文件夹**里的某个成员**，新轨就落进这个文件夹（`parent_folder_name` 是该文件夹）。新建的路由文件夹也可以这样放进上级文件夹。
+- 填的是**文件夹本身**（包括刚建的空文件夹），新轨落在文件夹外面，和文件夹并排。所以空文件夹里放不进第一条轨。
+- 新建的空路由文件夹，它的输入总线 ID 读不到（`get_signal_paths` 的名字列表里也没有它），在有成员接上去之前拿不到。往空文件夹里放轨、接它的总线，只能走界面的“移动至新文件夹...”。
+- 新轨和新文件夹的默认输出都是 Pro Tools 随手挑的，实测落到过别的文件夹的总线上。每建一条都要 `set_track_outputs` 改到目标总线：从同一文件夹的老成员身上读出总线 ID。
