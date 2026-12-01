@@ -15,6 +15,8 @@ export interface WavInfo {
   sample_frames: string | null;
   duration_seconds: number | null;
   chunks: string[];
+  /** Tolerated header irregularities that do not affect the audio, e.g. a RIFF size one byte too large. */
+  structure_notes: string[];
   /** Broadcast Wave extension; null when the file has no bext chunk. */
   bext: null | {
     description: string; originator: string; originator_reference: string;
@@ -74,6 +76,14 @@ export async function readWavInfo(path: string): Promise<WavInfo> {
         sizes.push(table.readBigUInt64LE(index + 4));
       }
     }
+    const structureNotes: string[] = [];
+    // Some writers count one byte too many in the RIFF size (observed on delivered music stems whose chunks,
+    // pad bytes included, end exactly at the end of the file). Read up to the real end; the chunk walk below
+    // still rejects any chunk that does not fit, so a genuinely truncated file fails as before.
+    if (container === 'RIFF' && riffEnd === size + 1n) {
+      riffEnd = size;
+      structureNotes.push('The RIFF header declares one byte more than the file holds; chunks were read up to the end of the file.');
+    }
     if (riffEnd < 12n || riffEnd > size) throw new Error('WAVE RIFF size extends beyond the file or omits the WAVE header');
 
     const chunks: string[] = [];
@@ -130,7 +140,7 @@ export async function readWavInfo(path: string): Promise<WavInfo> {
     return {
       container: container as WavInfo['container'], format, format_tag: formatTag,
       channels, sample_rate: sampleRate, bit_depth: bitDepth, block_align: blockAlign, channel_mask: channelMask,
-      data_bytes: dataBytes.toString(), sample_frames: frames?.toString() ?? null, duration_seconds: frames === undefined ? null : Number(frames) / sampleRate, chunks,
+      data_bytes: dataBytes.toString(), sample_frames: frames?.toString() ?? null, duration_seconds: frames === undefined ? null : Number(frames) / sampleRate, chunks, structure_notes: structureNotes,
       bext: bext ? { description: text(bext.subarray(0, 256)), originator: text(bext.subarray(256, 288)), originator_reference: text(bext.subarray(288, 320)),
         origination_date: text(bext.subarray(320, 330)), origination_time: text(bext.subarray(330, 338)),
         time_reference_samples: bext.readBigUInt64LE(338).toString(), version: bext.readUInt16LE(346) } : null,

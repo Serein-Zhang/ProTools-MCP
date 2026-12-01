@@ -214,6 +214,7 @@ function evaluate(file: Row, spec: QcSpec, analysis: 'metadata' | 'full', zeroSi
   }
   const wav = file.wav as WavInfo | undefined;
   if (wav) {
+    for (const note of wav.structure_notes) add('info', 'WAV_HEADER_IRREGULAR', note);
     if (!wav.bext) add('info', 'NO_BEXT', 'No Broadcast Wave (bext) chunk; the file carries no timestamp.');
     else if (wav.bext.time_reference_samples === '0') add('info', 'ZERO_TIMESTAMP', 'The Broadcast Wave timestamp is zero.');
   }

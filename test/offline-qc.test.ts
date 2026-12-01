@@ -79,6 +79,23 @@ test('WAVE structure rejects truncated RIFF, chunk payloads, metadata and PCM sa
   assert.ok(finding(bad!, 'WAV_STRUCTURE_ERROR'));
 });
 
+test('a RIFF size one byte past the end is tolerated only when every chunk still fits the file', async () => {
+  const fmt = waveFormat({ bits: 24, blockAlign: 3 }), data = waveChunk('data', Buffer.alloc(6)), tail = waveChunk('LIST', Buffer.alloc(4));
+  const exact = 4 + fmt.length + data.length + tail.length;
+  const offByOne = writeWave('riff-off-by-one.wav', [fmt, data, tail], exact + 1);
+  const info = await readWavInfo(offByOne);
+  assert.deepEqual([info.sample_frames, info.chunks, info.structure_notes.length], ['2', ['fmt ', 'data', 'LIST'], 1]);
+  assert.deepEqual((await readWavInfo(writeWave('riff-exact.wav', [fmt, data, tail]))).structure_notes, []);
+  const report = await qcAudioFiles({ paths: [offByOne], analysis: 'metadata' }, undefined, noFfprobe);
+  const [file] = report.files as Row[];
+  assert.equal(finding(file!, 'WAV_STRUCTURE_ERROR'), undefined);
+  assert.equal(finding(file!, 'WAV_HEADER_IRREGULAR')?.severity, 'info');
+  // The same one-byte excess on a file whose last chunk is really cut short still fails.
+  const cut = writeWave('riff-off-by-one-cut.wav', [fmt, data, waveChunk('LIST', Buffer.alloc(4), 6)], exact + 1);
+  await assert.rejects(readWavInfo(cut), /Truncated WAVE LIST chunk/);
+  await assert.rejects(readWavInfo(writeWave('riff-two-over.wav', [fmt, data, tail], exact + 2)), /RIFF size extends/);
+});
+
 test('WAVE reads only the format prefix and gets compressed lengths from decoded frame counts', async t => {
   const largeFmt = writeWave('large-fmt.wav', [waveFormat({ length: 64 * 1024 }), waveChunk('data', Buffer.alloc(4))]);
   const alloc = Buffer.alloc;

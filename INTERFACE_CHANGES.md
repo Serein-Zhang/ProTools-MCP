@@ -10,6 +10,8 @@
 
 ## 记录
 
+- 2026-12-01 `main` [改参数] `qc_audio_files`：RIFF 头声明的长度只比文件多 1 字节、而所有块都完整落在文件内时，不再判 `WAV_STRUCTURE_ERROR`，改为 `info` 级的 `WAV_HEADER_IRREGULAR`，每个文件的 `wav` 新增 `structure_notes`。真正截断的文件照旧判失败。`delivery_manifest` 与导出核对读到的 WAV 信息同样放宽。
+
 - 2026-12-01 `main` [流程] 新增写给调用方的 Skill：`skills/protools-control/`（Pro Tools 的操作逻辑、调用顺序、58 个工具说明、可照抄的参数、只能走界面的事、报错对照、后期工程惯例）。用 `npm run install-skill -- --client <codex|claude|antigravity|omp|agents>` 装进客户端。**用这些工具干活前先读它**，不要靠翻源码或试错找参数。
 - 2026-12-01 `main` [改参数] MCP 握手的 `instructions` 增加一句指向这份 Skill；`get_server_status` 新增 `usage_guide{skill, path, note}`，`path` 是本机 `SKILL.md` 的绝对路径（找不到时为 `null`）。只读，其余字段不变。
 
