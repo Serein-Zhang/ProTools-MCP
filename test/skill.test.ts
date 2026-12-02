@@ -111,7 +111,7 @@ test('recipe calls parse, satisfy the tool schemas and, with a local catalog, th
 });
 
 test('UI command list in the skill matches the command catalog', () => {
-  const catalog = loadUiCatalog(join(root, 'native/plugin-src/catalog.json'));
+  const catalog = loadUiCatalog(join(root, 'native/ui-bridge/commands.json'));
   const ids = new Set(catalog.map(command => command.id)), categories = new Set(catalog.map(command => command.category));
   const section = /\n## 界面命令清单\n([\s\S]*?)\n## /.exec(read('references/ui-and-limits.md'))?.[1];
   assert.ok(section, 'UI command section not found');

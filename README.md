@@ -202,7 +202,7 @@ npm run call -- get_session_info
 zsh native/build.sh
 ```
 
-界面桥源码位于 `native/plugin-src/`，是 Stream Deck 插件原生桥和命令表的副本，两边共用同一份实现。插件更新后，将新文件复制到这里再重新编译；也可以用 `PT_MCP_PLUGIN_NATIVE`、`PT_MCP_PLUGIN_CATALOG` 直接指向插件目录。配置本地签名证书（`PT_MCP_SIGN_KEYCHAIN`、`PT_MCP_SIGN_IDENTITY`、`PT_MCP_SIGN_PASSWORD_FILE`）后，重新编译不需要重新授权辅助功能。
+界面桥的全部源码都在本仓库的 `native/ui-bridge/`，不依赖任何别的工程。`zsh native/build.sh --test` 还会顺带跑界面桥的单元测试。配置本地签名证书（`PT_MCP_SIGN_KEYCHAIN`、`PT_MCP_SIGN_IDENTITY`、`PT_MCP_SIGN_PASSWORD_FILE`）后，重新编译不需要重新授权辅助功能。
 
 虚拟 HUI 的 MIDI 端口随 MCP 进程创建和销毁，客户端退出后端口消失。在有常驻方案之前，不建议在 Pro Tools 的 Peripherals 中添加该控制器，否则客户端退出时可能弹出“无法与 HUI 通讯”。
 

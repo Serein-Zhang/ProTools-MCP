@@ -1,25 +1,32 @@
 #!/bin/zsh
 # Builds the native helpers the MCP server uses for what PTSL cannot reach:
 #   build/self-responsible          launcher that gives a helper its own privacy identity
-#   build/PTUIBridge.app            Accessibility bridge, compiled from the Stream Deck plugin's sources
+#   build/PTUIBridge.app            Accessibility bridge, compiled from native/ui-bridge/
 #   build/PTHuiBridge               virtual HUI control surface over CoreMIDI
 #
-# The UI bridge is compiled from the Stream Deck plugin's Swift sources (protools-direct-plugin,
-# a separate project). A copy lives in native/plugin-src/ so this repository builds on its own;
-# set PT_MCP_PLUGIN_NATIVE / PT_MCP_PLUGIN_CATALOG to build from a plugin checkout instead.
-# Same implementation, two bundles with different identifiers, so each has its own grant.
+# native/ui-bridge/ is the source of the UI bridge. The ControlWorkbench Stream Deck plugin compiles
+# the same Swift files from this repository into its own PTDirectBridge.app, and copies the command
+# list from native/ui-bridge/commands.json. Same implementation, two bundles with different
+# identifiers, so each has its own Accessibility grant.
+#
+# --test also compiles and runs the bridge's window-visibility unit test.
 #
 # Signing: with a local code-signing certificate the Accessibility grant survives
 # rebuilds. Set PT_MCP_SIGN_KEYCHAIN, PT_MCP_SIGN_IDENTITY and PT_MCP_SIGN_PASSWORD_FILE,
 # or leave them unset to sign ad hoc (the grant must then be renewed after every build).
 set -euo pipefail
 ROOT="${0:A:h}"
-PLUGIN_NATIVE="${PT_MCP_PLUGIN_NATIVE:-$ROOT/plugin-src}"
-PLUGIN_CATALOG="${PT_MCP_PLUGIN_CATALOG:-$ROOT/plugin-src/catalog.json}"
+BRIDGE_SRC="$ROOT/ui-bridge"
 OUT="$ROOT/build"
 STAGE="$(mktemp -d /tmp/pt-mcp-native-build.XXXXXX)"
 trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$OUT" "$STAGE/modcache"
+
+if [[ "${1:-}" == "--test" ]]; then
+  xcrun swiftc -swift-version 5 -O -target arm64-apple-macosx13.0 -module-cache-path "$STAGE/modcache" \
+    "$BRIDGE_SRC/WindowVisibility.swift" "$BRIDGE_SRC/tests/window-visibility/main.swift" -o "$STAGE/window-visibility-test"
+  "$STAGE/window-visibility-test"
+fi
 
 KEYCHAIN="${PT_MCP_SIGN_KEYCHAIN:-}"
 IDENTITY="${PT_MCP_SIGN_IDENTITY:--}"
@@ -42,7 +49,7 @@ cp "$STAGE/self-responsible" "$OUT/self-responsible"
 
 APP="$STAGE/PTUIBridge.app"
 mkdir -p "$APP/Contents/MacOS"
-cat "$PLUGIN_NATIVE/WindowVisibility.swift" "$PLUGIN_NATIVE/PTDirectBridge.swift" > "$STAGE/PTUIBridgeCombined.swift"
+cat "$BRIDGE_SRC/WindowVisibility.swift" "$BRIDGE_SRC/PTDirectBridge.swift" > "$STAGE/PTUIBridgeCombined.swift"
 xcrun swiftc -swift-version 5 -O -target arm64-apple-macosx13.0 -module-cache-path "$STAGE/modcache" \
   -framework AppKit -framework ApplicationServices "$STAGE/PTUIBridgeCombined.swift" -o "$APP/Contents/MacOS/PTUIBridge"
 cp "$ROOT/UIBridge-Info.plist" "$APP/Contents/Info.plist"
@@ -57,8 +64,8 @@ xcrun swiftc -swift-version 5 -O -target arm64-apple-macosx13.0 -module-cache-pa
 sign "$STAGE/PTHuiBridge" com.serein.protools-mcp.huibridge
 cp "$STAGE/PTHuiBridge" "$OUT/PTHuiBridge"
 
-# The command list the helper implements; shipped beside it so the server does not depend on the plugin folder at run time.
-cp "$PLUGIN_CATALOG" "$OUT/ui-catalog.json"
+# The command list the helper implements, shipped beside it for the server to read at run time.
+cp "$BRIDGE_SRC/commands.json" "$OUT/ui-catalog.json"
 
 echo "built: $OUT/self-responsible"
 echo "built: $OUT/PTUIBridge.app"

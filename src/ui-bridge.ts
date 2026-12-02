@@ -4,7 +4,7 @@ import { dirname, isAbsolute, resolve } from 'node:path';
 import { projectRoot } from './project-root.js';
 
 type Row = Record<string, unknown>;
-/** One JSON object per line in each direction; see native/plugin-src/README.md for the operations. */
+/** One JSON object per line in each direction; see native/ui-bridge/README.md for the operations. */
 export interface UiGateway {
   request(op: string, fields?: Row, timeoutMs?: number): Promise<Row>;
   close(): void;

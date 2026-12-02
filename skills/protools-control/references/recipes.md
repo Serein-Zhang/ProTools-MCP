@@ -479,7 +479,7 @@
 { "category": "tracks" }
 ```
 
-   看 `mix_groups` 里的 `name`。它们应该是真实的组名（如 `<全部>`、`BGM`）。**如果读到的是 `Track selection partially contains group` 这类描述句，说明解析失败，这时 `active_mix_groups` 为空不代表没有启用的编组**（2026-12 在中文界面上实测：BGM 组启用中，`active_mix_groups` 却是 `[]`）。`mix_groups` 是 `null` 或解析失败时，都把风险告诉用户，请用户看一眼编辑窗口左下角的编组列表确认。只有读到真实组名、而且确实都未启用时才继续。
+   `mix_groups` 是一个列表（如 `[{name:"<全部>",active:false},{name:"BGM",active:true}]`）时，看 `active_mix_groups`：空数组才继续。`mix_groups` 是 `null` 表示读不到或读不准（界面桥没装、没授权、编组列表没显示，或某一行认不出组名），这时把风险告诉用户，请用户看一眼编辑窗口左下角的编组列表确认。旧版界面桥会把行里的描述句当成组名、把启用中的组读成未启用；读到 `Track selection …` 这类名字说明界面桥没更新，同样按 `null` 处理。
 
 2. 有启用的编组：停下来问用户。用户同意由你挂起时：
 

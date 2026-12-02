@@ -242,7 +242,7 @@ Pro Tools 里叫内存位置（Memory Location）。分两种：点标记（Mark
 这是 PTSL 的盲区：**PTSL 看不到编组，也挂不起编组。** 所以：
 
 - 编组启用时，`set_track_state` 给一条轨静音或独奏，Pro Tools 会带上整组。工具事后会报“连带变化（collateral）”错误，但改动已经发生，而且发相反的指令同样会连带，没法逐轨还原。
-- 动单轨的静音、独奏之前，先看有没有启用的编组：`ui_get_state` 返回 `mix_groups` 和 `active_mix_groups`（需要界面桥和辅助功能授权）。这个读取在中文界面上会失败：组名读成一句描述，启用中的组也显示为未启用。读到的不是真实组名时，请用户自己看一眼编组列表，见 [界面与限制](ui-and-limits.md#编组)。
+- 动单轨的静音、独奏之前，先看有没有启用的编组：`ui_get_state` 返回 `mix_groups` 和 `active_mix_groups`（需要界面桥和辅助功能授权）。`mix_groups` 是 `null` 表示读不准，这时请用户自己看一眼编组列表，见 [界面与限制](ui-and-limits.md#编组)。
 - 有启用的编组就停下来问用户。可以请用户自己挂起编组（⌘⇧G），或者经同意后用 `ui_invoke command:"track_suspend_groups"`。这是个开关，状态读不回来，按完请用户确认编组名变灰了。做完记得再按一次恢复。
 
 ## 自动化

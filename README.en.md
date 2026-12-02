@@ -204,7 +204,7 @@ These two tool groups need the native components built first:
 zsh native/build.sh
 ```
 
-The UI bridge source lives in `native/plugin-src/`. It's a copy of the Stream Deck plugin's native bridge and command table, so both share the same implementation. When the plugin updates, copy the new files here and rebuild; alternatively, point `PT_MCP_PLUGIN_NATIVE` and `PT_MCP_PLUGIN_CATALOG` straight at the plugin directory. Once a local signing certificate is configured (`PT_MCP_SIGN_KEYCHAIN`, `PT_MCP_SIGN_IDENTITY`, `PT_MCP_SIGN_PASSWORD_FILE`), rebuilding no longer requires granting Accessibility access again.
+All of the UI bridge's source lives in this repository under `native/ui-bridge/`; it depends on no other project. `zsh native/build.sh --test` also runs the bridge's unit test. Once a local signing certificate is configured (`PT_MCP_SIGN_KEYCHAIN`, `PT_MCP_SIGN_IDENTITY`, `PT_MCP_SIGN_PASSWORD_FILE`), rebuilding no longer requires granting Accessibility access again.
 
 The virtual HUI's MIDI port is created and destroyed with the MCP process, so it disappears when the client quits. Until there's a persistent setup, don't add this controller under Pro Tools' Peripherals; otherwise Pro Tools may complain that it can't communicate with the HUI when the client quits.
 

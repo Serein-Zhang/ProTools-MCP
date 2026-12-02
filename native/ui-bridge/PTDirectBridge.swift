@@ -120,16 +120,12 @@ private func parseMixGroupButtonLabel(_ raw: String) -> [String: Any]? {
         body = String(body.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
     }
     guard !body.isEmpty else { return nil }
-    let symbol: String
-    let name: String
-    if let separator = body.range(of: " - ") {
-        symbol = String(body[..<separator.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-        name = String(body[separator.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-    } else {
-        symbol = ""
-        name = body
-    }
-    guard !name.isEmpty else { return nil }
+    // A group's name button reads "<ID> - <name>" (e.g. "Active a - BGM"). Each row also has a selection-indicator
+    // button whose label is a sentence ("Track selection partially contains group"); without the separator it is not a group.
+    guard let separator = body.range(of: " - ") else { return nil }
+    let symbol = String(body[..<separator.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+    let name = String(body[separator.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !name.isEmpty, !symbol.isEmpty, !symbol.contains(" ") else { return nil }
     let allGroup = symbol == "!" || ["<all>", "<全部>"].contains(name.lowercased())
     return ["name": name, "symbol": symbol, "active": active, "allGroup": allGroup, "rawLabel": trimmed]
 }
@@ -831,12 +827,13 @@ private final class Bridge {
                     buttons.append(contentsOf: children(cell).filter { text($0, kAXRoleAttribute) == kAXButtonRole })
                 }
             }
-            for button in buttons {
-                if let parsed = parseMixGroupButtonLabel(label(button)) {
-                    groups.append(parsed)
-                    break
-                }
+            guard let parsed = buttons.lazy.compactMap({ parseMixGroupButtonLabel(self.label($0)) }).first else {
+                // A row without a recognisable group button: the list cannot be trusted, so report it as unknown
+                // rather than as a shorter (possibly empty) list of groups.
+                mixGroupsCache = nil; mixGroupsCacheAt = 0; mixGroupsCacheToken = nil
+                return nil
             }
+            groups.append(parsed)
         }
         mixGroupsCache = groups
         mixGroupsCacheAt = now()
@@ -2224,6 +2221,14 @@ private func runL10nSelfTest() -> Int32 {
             let g = parseMixGroupButtonLabel("已激活。 a - 对白")
             return g?["name"] as? String == "对白" && g?["symbol"] as? String == "a" && g?["active"] as? Bool == true && g?["allGroup"] as? Bool == false
         }()),
+        ("mix_group_label_observed_name_button", {
+            let g = parseMixGroupButtonLabel("Active a - BGM")
+            return g?["name"] as? String == "BGM" && g?["symbol"] as? String == "a" && g?["active"] as? Bool == true
+        }()),
+        // Selection-indicator buttons in the same rows (observed on Pro Tools 26.11, Chinese UI) are not groups.
+        ("mix_group_label_selection_indicator", parseMixGroupButtonLabel("Track selection partially contains group") == nil
+            && parseMixGroupButtonLabel("所选项, Track selection matches group contents exactly") == nil
+            && parseMixGroupButtonLabel("Active BGM") == nil),
     ]
     let failed = checks.filter { !$0.1 }.map { $0.0 }
     output(["passed": failed.isEmpty, "total": checks.count, "failed": failed])

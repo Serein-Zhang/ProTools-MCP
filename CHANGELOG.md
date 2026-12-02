@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### 2026-12-01 · 界面桥正本移入本仓库，修好编组列表读取
+
+- `native/plugin-src/`（ControlWorkbench 插件原生桥的副本）改为本仓库自己的正本 `native/ui-bridge/`：两个 Swift 文件、协议说明、命令清单 `commands.json`（从插件 `catalog.json` 拆出的 `commands`，页面布局留在插件），并移入窗口可见性单元测试（`zsh native/build.sh --test`）。删除副本清单 `contract/plugin-src-manifest.json` 与同步测试，新增 `test/ui-bridge-source.test.ts`。ControlWorkbench 那边同时改为从本仓库编译并同步命令清单。
+- 编组列表读取：中文界面上每行第一个按钮是选中状态指示，原解析把它的描述句当成组名，启用中的组被读成未启用。现在只认“编号 - 组名”格式，某行认不出就整份报未知。
+- 验证：离线 299 项、原生自检 28 项、窗口可见性单元测试通过；新桥用原证书签名（辅助功能授权保留），实机只读读到 `<全部>` 未启用、`BGM` 启用，与界面一致。
+
 ### 2026-12-01 · 交付质检不再误判 RIFF 长度多 1 字节的 WAV
 
 - 一批 96 kHz 音乐分轨的 RIFF 头比实际多算 1 字节（逐块加补齐字节后正好走到文件末尾），`qc_audio_files` 把 20 个文件全判为结构损坏，而 Pro Tools 能正常导入。现在只容忍恰好多 1 字节的 RIFF 头，按文件真实长度逐块检查，报 `info` 级 `WAV_HEADER_IRREGULAR`；多出更多或有块被截断仍判失败。

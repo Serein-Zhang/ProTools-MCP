@@ -10,6 +10,9 @@
 
 ## 记录
 
+- 2026-12-01 `main` [改参数] `ui_get_state` 的 `mix_groups` 修正：编组列表每行的选中状态指示按钮（`Track selection partially contains group` 等）不再被当成组名，组名按钮（`Active a - BGM`）才算；某一行认不出组名时 `mix_groups` 与 `active_mix_groups` 为 `null`（未知），不再给出可能漏掉启用编组的列表。需重跑 `native/build.sh`。
+- 2026-12-01 `main` [流程] 界面桥的正本移到本仓库 `native/ui-bridge/`（Swift 源码、协议说明、命令清单 `commands.json`、单元测试），`native/build.sh` 不再读取任何别的工程；`PT_MCP_PLUGIN_NATIVE`、`PT_MCP_PLUGIN_CATALOG` 两个环境变量取消。工具与参数不变。
+
 - 2026-12-01 `main` [改参数] `qc_audio_files`：RIFF 头声明的长度只比文件多 1 字节、而所有块都完整落在文件内时，不再判 `WAV_STRUCTURE_ERROR`，改为 `info` 级的 `WAV_HEADER_IRREGULAR`，每个文件的 `wav` 新增 `structure_notes`。真正截断的文件照旧判失败。`delivery_manifest` 与导出核对读到的 WAV 信息同样放宽。
 
 - 2026-12-01 `main` [流程] 新增写给调用方的 Skill：`skills/protools-control/`（Pro Tools 的操作逻辑、调用顺序、58 个工具说明、可照抄的参数、只能走界面的事、报错对照、后期工程惯例）。用 `npm run install-skill -- --client <codex|claude|antigravity|omp|agents>` 装进客户端。**用这些工具干活前先读它**，不要靠翻源码或试错找参数。
