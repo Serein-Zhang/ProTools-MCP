@@ -34,17 +34,8 @@ private func fullDiskAccessGranted() -> Bool? {
 }
 
 /// 申请两项权限。只对缺少的权限动作：辅助功能弹系统提示；完全磁盘访问打开设置页并在访达里选中本 app。
-/// automatic 为真时（服务启动时自动调用）每个构建只打扰一次，记录在本 app 的偏好设置里；
-/// 用户通过 ui_request_permission 主动调用时不受此限制。
-private func requestPermissions(automatic: Bool) -> [String: Any] {
+private func requestPermissions() -> [String: Any] {
     let bundleURL = Bundle.main.bundleURL
-    let executable = Bundle.main.executableURL ?? bundleURL
-    let attributes = try? FileManager.default.attributesOfItem(atPath: executable.path)
-    let build = "\(executable.path)|\((attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
-    let defaults = UserDefaults.standard, stampKey = "permissionRequestBuild"
-    if automatic && defaults.string(forKey: stampKey) == build {
-        return ["trusted": AXIsProcessTrusted(), "fullDiskAccess": fullDiskAccessGranted() as Any? ?? null, "skipped": "already_requested_for_this_build"]
-    }
     var trusted = AXIsProcessTrusted()
     if !trusted {
         let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
@@ -56,7 +47,6 @@ private func requestPermissions(automatic: Bool) -> [String: Any] {
         paneOpened = NSWorkspace.shared.open(url)
         NSWorkspace.shared.activateFileViewerSelecting([bundleURL])
     }
-    if automatic { defaults.set(build, forKey: stampKey); defaults.synchronize() }
     return ["trusted": trusted, "fullDiskAccess": disk as Any? ?? null, "fullDiskAccessPaneOpened": paneOpened, "bundlePath": bundleURL.path]
 }
 private func attr(_ element: AXUIElement, _ name: String) -> Any? {
@@ -1916,7 +1906,7 @@ private final class Bridge {
             return ["id": id, "ok": frontmost(app), "delivered": false, "verified": frontmost(app), "activationAccepted": accepted, "unhideAccepted": unhidden, "outcome": frontmost(app) ? "activated" : "activation_not_granted", "state": state]
         }
         if op == "requestPermission" {
-            var result = requestPermissions(automatic: false)
+            var result = requestPermissions()
             result["id"] = id; result["ok"] = true; result["state"] = snapshot()
             return result
         }
@@ -2287,9 +2277,9 @@ if CommandLine.arguments.contains("--self-test-l10n") {
     exit(runL10nSelfTest())
 }
 
-// 服务启动时以此模式运行一次：申请缺少的权限，输出一行结果后退出。
+// 手动申请权限，输出一行结果后退出；服务不会用这个参数启动界面桥。
 if CommandLine.arguments.contains("--request-permissions") {
-    output(requestPermissions(automatic: true))
+    output(requestPermissions())
     exit(0)
 }
 

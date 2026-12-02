@@ -30,21 +30,6 @@ export function locateUiBridge(env: NodeJS.ProcessEnv = process.env): UiBridgeLo
   return { binary, launcher: executable(launcher) ? launcher : null };
 }
 
-/**
- * 服务启动时让界面桥申请一次缺少的权限（辅助功能，macOS 27 上叫「System & App Protection Override」；
- * 以及完全磁盘访问）。界面桥自己判断缺什么，并且每个构建只自动打扰一次。
- * 不等待、不记录输出（结果里有本机路径）；失败不影响服务。PT_MCP_REQUEST_PERMISSIONS=0 关闭。
- */
-export function requestUiPermissionsOnStartup(location: UiBridgeLocation, env: NodeJS.ProcessEnv = process.env): void {
-  if (env.PT_MCP_REQUEST_PERMISSIONS === '0' || env.PT_MCP_REQUEST_PERMISSIONS === 'false') return;
-  const { binary, launcher } = location;
-  try {
-    const child = spawn(launcher ?? binary, launcher ? [binary, '--request-permissions'] : ['--request-permissions'], { stdio: 'ignore', cwd: dirname(binary), shell: false });
-    child.on('error', () => {});
-    child.unref();
-  } catch { /* 申请权限只是提示，起不来也不影响服务 */ }
-}
-
 /** Long-lived helper process. A crash or exit rejects every waiting request; nothing is replayed. */
 export class UiBridge implements UiGateway {
   private child: ChildProcessWithoutNullStreams | null = null;

@@ -3,24 +3,26 @@
 Original macOS Accessibility menu adapter. It contains no Avid SDK, extracted
 command descriptors, SoundFlow code or downloaded application artwork.
 
-Build with `zsh build.sh`. The output is
-`build/PTDirectBridge.app/Contents/MacOS/PTDirectBridge` (Apple Silicon,
+Build from the repository root with `zsh native/build.sh`. The output is
+`native/build/PTUIBridge.app/Contents/MacOS/PTUIBridge` (Apple Silicon,
 macOS 13+, ad-hoc signed for local development). Developer ID signing,
 notarization and other architectures are not part of this preview build.
 
 The helper reads one JSON object per stdin line and writes one JSON response per
-stdout line. It never opens Pro Tools or requests permissions on its own.
-Passive snapshots never activate Pro Tools.
+stdout line. Starting it never opens Pro Tools or requests permissions. Passive
+snapshots never activate Pro Tools.
 
 Permissions: Accessibility (shown as "System & App Protection Override" in
 System Settings on macOS 27; still `kTCCServiceAccessibility`) and Full Disk
-Access (`kTCCServiceSystemPolicyAllFiles`). `requestPermission` and the
-one-shot `--request-permissions` mode act only on what is missing: the system
-Accessibility prompt, and for Full Disk Access (which has no prompt) the
-settings page plus a Finder selection of the bundle. The MCP server runs
-`--request-permissions` once at startup; that mode bothers the user once per
-build (stamp in the bundle's user defaults). Snapshots report `fullDiskAccess`
-(true/false, null when unknown).
+Access (`kTCCServiceSystemPolicyAllFiles`). Permissions are requested only by an
+explicit `requestPermission` JSON operation, or when the user explicitly runs
+`native/build/self-responsible native/build/PTUIBridge.app/Contents/MacOS/PTUIBridge --request-permissions`
+from the repository root. Missing Accessibility permission opens the system
+prompt; Full Disk Access has no prompt, so if missing the helper opens its
+settings page and selects the app in Finder. The command may open a system
+prompt or Settings and must be run explicitly by the user. The MCP server does
+not invoke it at startup. Snapshots report `fullDiskAccess` (true/false, null
+when unknown).
 
 Requests:
 

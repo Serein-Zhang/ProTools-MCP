@@ -2,12 +2,15 @@
 
 ## 未发布
 
-### 2026-12-01 · Claude 桌面应用扩展（.mcpb）与界面桥默认申请权限
+### 2026-12-02 · 界面桥权限改为按需申请
 
-- 新增 `mcpb/manifest.json`、`mcpb/icon.png` 和 `npm run pack-mcpb`：打出 `artifacts/protools-mcp-control-<版本>.mcpb`，拖进 Claude 设置 → 扩展即可安装；写权限、PTSL 地址/超时/版本、启动时是否申请权限都在扩展「配置」里改。工具清单从接口快照生成，只装运行依赖，原生组件用 ditto 复制以保留签名。用 Claude 内置 Node（实测 24.22.3，满足 `>=24`），不改调系统 node。
-- 界面桥默认申请两项权限：辅助功能（macOS 27 改名为 System & App Protection Override，底层仍是 `kTCCServiceAccessibility`）与完全磁盘访问。服务启动时以 `--request-permissions` 跑一次，只对缺的权限动作、每个构建只自动打扰一次；`PT_MCP_REQUEST_PERMISSIONS=0` 关闭。完全磁盘访问没有系统弹窗，改为打开设置页并在访达里选中界面桥。快照新增 `fullDiskAccess`（macOS 27 上用户级 TCC.db 已不存在，改为先探测系统级 TCC.db）。
-- 验证：离线 299 项、原生自检 28 项通过；解包后的扩展用 Node 24 启动，列出 58 个工具，包内界面桥签名校验通过。尚未在 Claude 桌面应用里实装验证，界面桥这次是临时签名（ad hoc）。
+- 服务启动时不申请系统权限。仅明确调用 `ui_request_permission`，或由用户从仓库根目录显式执行 `native/build/self-responsible native/build/PTUIBridge.app/Contents/MacOS/PTUIBridge --request-permissions` 时才申请缺失的权限；辅助功能在 macOS 27 上显示为 System & App Protection Override，完全磁盘访问没有弹窗，缺少时打开设置页并在访达里选中界面桥。
+- 移除旧的 `PT_MCP_REQUEST_PERMISSIONS` 环境变量和 MCPB `request_permissions` 用户配置。`ui_request_permission` 返回字段仍为 `trusted`、`full_disk_access`、`full_disk_access_settings_opened`；`ui_get_state` 的 `full_disk_access` 字段不变。
 
+### 2026-12-01 · Claude 桌面应用扩展（.mcpb）
+
+- 新增 `mcpb/manifest.json`、`mcpb/icon.png` 和 `npm run pack-mcpb`：打出 `artifacts/protools-mcp-control-<版本>.mcpb`，拖进 Claude 设置 → 扩展即可安装；写权限、PTSL 地址/超时/版本在扩展「配置」里改。工具清单从接口快照生成，只装运行依赖，原生组件用 ditto 复制以保留签名。用 Claude 内置 Node（实测 24.22.3，满足 `>=24`），不改调系统 node。
+- 初版验证：离线 299 项、原生自检 28 项通过；解包后的扩展用 Node 24 启动，列出 58 个工具，包内界面桥签名校验通过。尚未在 Claude 桌面应用里实装验证，界面桥当时是临时签名（ad hoc）。
 ### 2026-12-01 · 界面桥正本移入本仓库，修好编组列表读取
 
 - `native/plugin-src/`（ControlWorkbench 插件原生桥的副本）改为本仓库自己的正本 `native/ui-bridge/`：两个 Swift 文件、协议说明、命令清单 `commands.json`（从插件 `catalog.json` 拆出的 `commands`，页面布局留在插件），并移入窗口可见性单元测试（`zsh native/build.sh --test`）。删除副本清单 `contract/plugin-src-manifest.json` 与同步测试，新增 `test/ui-bridge-source.test.ts`。ControlWorkbench 那边同时改为从本仓库编译并同步命令清单。

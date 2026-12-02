@@ -167,13 +167,13 @@ Codex：
 codex mcp add protools-mcp-control -- "$(node -p 'process.execPath')" "$PWD/scripts/launch.mjs"
 ```
 
-Claude 桌面应用：先打成扩展包，再把 `artifacts/` 里的 `.mcpb` 拖进 设置 → 扩展。权限类别、PTSL 地址等在扩展的「配置」里改。
+Claude 桌面应用：先打成扩展包，再把 `artifacts/` 里的 `.mcpb` 拖进 设置 → 扩展。写权限类别、PTSL 地址等在扩展的「配置」里改。
 
 ```sh
 npm run pack-mcpb
 ```
 
-扩展用 Claude 桌面应用内置的 Node（24.x）运行。首次启动时，界面桥会申请辅助功能（macOS 27 上叫 System & App Protection Override）和完全磁盘访问；完全磁盘访问没有弹窗，会打开设置页并在访达里选中界面桥，拖进列表即可。`npm run pack-mcpb -- --with-catalog` 会把本机的 PTSL 命令描述一起打进去，只在给自己装时用。
+服务启动时不会申请系统权限。需要界面桥时，可明确调用 `ui_request_permission`；只有缺少权限时才会打开辅助功能的系统提示，或打开完全磁盘访问设置页并在访达里选中界面桥（macOS 27 的辅助功能名称为 System & App Protection Override）。也可由用户在仓库根目录明确运行 `native/build/self-responsible native/build/PTUIBridge.app/Contents/MacOS/PTUIBridge --request-permissions`；这会打开系统提示或设置页，不要在用户未明确要求时运行。`npm run pack-mcpb -- --with-catalog` 会把本机的 PTSL 命令描述一起打进去，只在给自己装时用。
 
 其他支持本机 stdio 的客户端：command 填 Node 的绝对路径，参数填 `scripts/launch.mjs` 的绝对路径。
 

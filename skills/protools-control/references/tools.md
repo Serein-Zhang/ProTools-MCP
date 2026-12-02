@@ -382,7 +382,7 @@
 通过 macOS 辅助功能发**固定命令表**里的菜单和按钮。完整用法、命令清单、前提条件见 [界面与限制](ui-and-limits.md)。
 
 - `ui_get_state`：只读，不会把 Pro Tools 切到前台。返回辅助功能是否授权、前台窗口类型、有没有弹窗（`dialog_open`、`dialog_titles`）、有没有文本框焦点、当前可用的命令和它们的开关状态、编组列表（`mix_groups`、`active_mix_groups`）。`command` 查一条，`category` 按类过滤。
-- `ui_request_permission`：申请界面桥的两项权限：辅助功能（macOS 27 改名为 System & App Protection Override）弹系统提示；完全磁盘访问没有弹窗，缺的话会打开对应设置页并在访达里选中界面桥 app。返回 `trusted`、`full_disk_access`、`full_disk_access_settings_opened`。只有坐在电脑前的人能点。服务启动时已自动申请过一次（每个构建一次，`PT_MCP_REQUEST_PERMISSIONS=0` 关闭）。
+- `ui_request_permission`：只有显式调用时才申请界面桥缺少的权限。辅助功能在 macOS 27 的系统设置中名为 System & App Protection Override，缺少时弹出系统提示；完全磁盘访问没有弹窗，缺少时打开对应设置页并在访达里选中界面桥。返回字段保持为 `trusted`、`full_disk_access`、`full_disk_access_settings_opened`；只有坐在电脑前的人能点。服务启动时不会申请权限。
 - `ui_invoke`：`command`（命令 id）。有弹窗或文本框有焦点时拒绝。可能把 Pro Tools 切到前台。`audiosuite_render`、`audiosuite_analyze` 要带 `confirm_audio_processing:true`。
 - `ui_adjust`：`control`（`selected_fader`、`selected_pan`、`clip_gain`、`horizontal_zoom`、`waveform_zoom`）、`ticks`（-10..10，不能为 0）、`expected_track_name`（可选，选中的不是这条就拒绝）。
 

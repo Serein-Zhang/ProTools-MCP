@@ -5,7 +5,7 @@
   "display_name": "Pro Tools MCP Control",
   "version": "0.0.0",
   "description": "通过 PTSL、界面桥和虚拟 HUI 读取与操控本机 Pro Tools：轨道、路由、选区剪辑、标记、导入导出、并轨与交付质检。",
-  "long_description": "在 Claude 里直接操控本机正在运行的 Pro Tools。\n\n能做的事：\n- 读取工程、轨道、片段、标记、路由与会话设置\n- 新建、改名、整理轨道，设置输出与总线\n- 精确选区、剪辑、spot、标记\n- 导入、导出、并轨，EDL 对版，交付质检\n- 通过界面桥执行固定的菜单命令，通过虚拟 HUI 写推子与自动化\n\n所有写操作都必须带 get_session_info 返回的工程路径，失败不会自动重试。\n\n首次启动时，界面桥 “Pro Tools MCP UI Bridge” 会申请两项系统权限：辅助功能（macOS 27 上叫 System & App Protection Override）和完全磁盘访问。辅助功能会弹出系统提示；完全磁盘访问没有弹窗，会打开对应设置页并在访达里选中界面桥，把它拖进列表或打开开关即可。\n\n需要：Pro Tools 已开启 PTSL（默认 127.0.0.1:31416），仅支持 Apple 芯片 Mac。",
+  "long_description": "在 Claude 里直接操控本机正在运行的 Pro Tools。\n\n能做的事：\n- 读取工程、轨道、片段、标记、路由与会话设置\n- 新建、改名、整理轨道，设置输出与总线\n- 精确选区、剪辑、spot、标记\n- 导入、导出、并轨，EDL 对版，交付质检\n- 通过界面桥执行固定的菜单命令，通过虚拟 HUI 写推子与自动化\n\n所有写操作都必须带 get_session_info 返回的工程路径，失败不会自动重试。\n\n扩展启动不会申请系统权限。需要界面桥时，可主动让 Claude 调用 ui_request_permission，申请辅助功能（macOS 27 上叫 System & App Protection Override）和完全磁盘访问。完全磁盘访问没有弹窗；缺少时会打开对应设置页并在访达里选中 “Pro Tools MCP UI Bridge”，把它拖进列表或打开开关即可。\n\n需要：Pro Tools 已开启 PTSL（默认 127.0.0.1:31416），仅支持 Apple 芯片 Mac。",
   "author": {
     "name": "Serein Zhang"
   },
@@ -20,8 +20,7 @@
         "PT_MCP_PERMISSIONS": "${user_config.permissions}",
         "PTSL_SERVER_ADDRESS": "${user_config.ptsl_address}",
         "PTSL_TIMEOUT_MS": "${user_config.ptsl_timeout_ms}",
-        "PTSL_VERSION": "${user_config.ptsl_version}",
-        "PT_MCP_REQUEST_PERMISSIONS": "${user_config.request_permissions}"
+        "PTSL_VERSION": "${user_config.ptsl_version}"
       }
     }
   },
@@ -54,13 +53,6 @@
       "title": "PTSL 版本",
       "description": "握手时声明的 PTSL 版本。",
       "default": "2026.4.0",
-      "required": false
-    },
-    "request_permissions": {
-      "type": "boolean",
-      "title": "启动时申请系统权限",
-      "description": "启动时让界面桥申请缺少的辅助功能（System & App Protection Override）和完全磁盘访问权限。每个版本只自动申请一次；之后可以让 Claude 调 ui_request_permission 再次申请。",
-      "default": true,
       "required": false
     }
   },

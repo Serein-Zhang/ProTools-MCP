@@ -169,13 +169,13 @@ Codex:
 codex mcp add protools-mcp-control -- "$(node -p 'process.execPath')" "$PWD/scripts/launch.mjs"
 ```
 
-Claude desktop app: build the extension bundle, then drag the `.mcpb` from `artifacts/` into Settings → Extensions. Permission categories, the PTSL address and the rest are under the extension's Configure button.
+Claude desktop app: build the extension bundle, then drag the `.mcpb` from `artifacts/` into Settings → Extensions. Write-permission categories and PTSL settings are under the extension's Configure button.
 
 ```sh
 npm run pack-mcpb
 ```
 
-The extension runs on the Claude desktop app's built-in Node (24.x). On first start the UI bridge asks for Accessibility (named System & App Protection Override on macOS 27) and Full Disk Access. Full Disk Access has no prompt: System Settings opens at that page and Finder selects the bridge, so drag it into the list. `npm run pack-mcpb -- --with-catalog` also bundles this Mac's PTSL command descriptors; use it only for your own install.
+The extension runs on the Claude desktop app's built-in Node (24.x). The server never requests system permissions at startup. When the UI bridge is needed, explicitly call `ui_request_permission`; only missing permissions trigger the Accessibility system prompt or open Full Disk Access settings with the bridge selected in Finder (Accessibility is named System & App Protection Override on macOS 27). The user may also explicitly run `native/build/self-responsible native/build/PTUIBridge.app/Contents/MacOS/PTUIBridge --request-permissions` from the repository root; this opens the system prompt or Settings, so do not run it unless the user explicitly asks. `npm run pack-mcpb -- --with-catalog` also bundles this Mac's PTSL command descriptors; use it only for your own install.
 
 Other clients that support local stdio servers: set the command to the absolute path of Node, and the argument to the absolute path of `scripts/launch.mjs`.
 
