@@ -33,7 +33,7 @@ PTSL 做不到的事，一部分能用 `ui_*` 工具发固定的界面命令，�
 2. **征得同意。** `ui_invoke` 可能把 Pro Tools 切到前台，会打断用户正在做的事。要切前台、要动用户的鼠标键盘之前先问。用户说过“随便用”“我不在电脑前”就不必每次问。
 3. **确认组件可用。** `ui_get_state` 返回 `accessibility_permission: true` 才能发命令。
    - 报 `The UI helper is not available`：原生组件没编译。告诉用户在仓库目录运行 `zsh native/build.sh`，再重启 AI 客户端。
-   - `accessibility_permission: false`：调 `ui_request_permission` 让系统弹提示，请用户在 系统设置 → 隐私与安全性 → 辅助功能 里允许 “Pro Tools MCP UI Bridge”。只有坐在电脑前的人能点。
+   - `accessibility_permission: false`：调 `ui_request_permission` 让系统弹提示，请用户在 系统设置 → 隐私与安全性 → 辅助功能（macOS 27 上叫 System & App Protection Override）里允许 “Pro Tools MCP UI Bridge”。`full_disk_access` 是界面桥有没有完全磁盘访问，`false` 时同一个工具会打开那一页。只有坐在电脑前的人能点。
 4. **做完用 PTSL 读回。** 界面上看着对不算数，用 `get_track_list`、`get_track_outputs`、`get_timeline_clips` 核对。
 
 ## ui_get_state、ui_invoke 的用法

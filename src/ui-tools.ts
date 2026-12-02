@@ -68,7 +68,7 @@ export class UiTools {
 
   private ready(state: Row): void {
     if (state.running !== true) throw new Error('Pro Tools is not running');
-    if (state.trusted !== true) throw new Error('The UI helper has no Accessibility permission. Allow "Pro Tools MCP UI Bridge" under System Settings > Privacy & Security > Accessibility, or call ui_request_permission to show the system prompt.');
+    if (state.trusted !== true) throw new Error('The UI helper has no Accessibility permission. Allow "Pro Tools MCP UI Bridge" under System Settings > Privacy & Security > Accessibility (named "System & App Protection Override" on macOS 27), or call ui_request_permission to show the system prompt.');
     if (state.modal !== false) throw new Error('A dialog is open in Pro Tools, or its dialog state is unknown; close it first');
     if (state.textFocus !== false) throw new Error('A text field has keyboard focus in Pro Tools, or focus is unknown; finish editing first');
     if (!Number.isInteger(state.pid) || typeof state.sessionToken !== 'string' || !/^[a-f0-9]{64}$/.test(state.sessionToken)) throw new Error('The front document could not be identified; no action was sent');
@@ -79,7 +79,9 @@ export class UiTools {
       context.beginWrite?.();
       const response = await this.ui.request('requestPermission', {}, 6000);
       if (response.ok !== true) return this.outcome(response, {});
-      return { trusted: response.trusted === true, note: 'macOS shows its Accessibility prompt only when permission is missing. Only the person at the computer can allow it.' };
+      return { trusted: response.trusted === true, full_disk_access: typeof response.fullDiskAccess === 'boolean' ? response.fullDiskAccess : null,
+        full_disk_access_settings_opened: response.fullDiskAccessPaneOpened === true,
+        note: 'macOS shows its Accessibility (macOS 27: "System & App Protection Override") prompt only when permission is missing. Full Disk Access has no prompt: when it is missing, System Settings opens at Full Disk Access and Finder selects the helper app so it can be dragged into the list. Only the person at the computer can allow either.' };
     }
     const state = await this.snapshot();
     if (tool === 'ui_get_state') return this.describe(state, args);
@@ -115,13 +117,13 @@ export class UiTools {
       }).filter(group => group.name.length > 0)
       : null;
     const activeMixGroups = mixGroups ? mixGroups.filter(group => group.active).map(group => group.name) : null;
-    const base = { running: state.running === true, accessibility_permission: state.trusted === true, frontmost: state.frontmost ?? null, app_active: state.appActive ?? null,
+    const base = { running: state.running === true, accessibility_permission: state.trusted === true, full_disk_access: typeof state.fullDiskAccess === 'boolean' ? state.fullDiskAccess : null, frontmost: state.frontmost ?? null, app_active: state.appActive ?? null,
       window_kind: state.windowKind ?? null, dialog_open: state.modal ?? null, dialog_titles: dialogTitles, text_field_focused: state.textFocus ?? null, session_open: state.sessionOpen ?? null,
       document_identified: typeof state.sessionToken === 'string' && state.sessionToken !== 'no-session', selected_track_name: state.selectedTrackName ?? null,
       mix_groups: mixGroups, active_mix_groups: activeMixGroups,
       ...(mixGroups ? { mix_groups_note: 'Read from the Edit window Group List (EdGp). Global Suspend All Groups (⌘⇧G) is not readable here.' } : {}),
       menu_scan_complete: state.menuScanComplete ?? null,
-      ...(state.trusted === true ? {} : { how_to_enable: 'Allow "Pro Tools MCP UI Bridge" under System Settings > Privacy & Security > Accessibility, or call ui_request_permission.' }) };
+      ...(state.trusted === true ? {} : { how_to_enable: 'Allow "Pro Tools MCP UI Bridge" under System Settings > Privacy & Security > Accessibility (named "System & App Protection Override" on macOS 27), or call ui_request_permission.' }) };
     if (args.command !== undefined) {
       const command = this.commands.get(String(args.command));
       if (!command) throw new Error(`Unknown UI command: ${String(args.command)}`);

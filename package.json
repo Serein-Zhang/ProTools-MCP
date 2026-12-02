@@ -18,7 +18,8 @@
     "call": "tsx scripts/call.ts",
     "probe": "tsx scripts/probe-capabilities.ts",
     "doctor": "node scripts/doctor.mjs",
-    "install-skill": "node scripts/install-skill.mjs"
+    "install-skill": "node scripts/install-skill.mjs",
+    "pack-mcpb": "node scripts/pack-mcpb.mjs"
   },
   "dependencies": {
     "@grpc/grpc-js": "1.14.6",

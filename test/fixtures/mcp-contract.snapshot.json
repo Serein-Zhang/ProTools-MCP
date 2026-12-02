@@ -1640,7 +1640,7 @@
     },
     {
       "name": "ui_request_permission",
-      "description": "Ask macOS to show the Accessibility permission prompt for the UI helper. Only the person at the computer can allow it; this changes nothing in Pro Tools.",
+      "description": "Ask macOS for the UI helper's permissions: the Accessibility prompt (named \"System & App Protection Override\" on macOS 27) and, when Full Disk Access is missing, open that settings page with the helper selected in Finder. Only the person at the computer can allow them; this changes nothing in Pro Tools.",
       "inputSchema": {
         "type": "object",
         "properties": {},

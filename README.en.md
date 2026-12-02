@@ -169,6 +169,14 @@ Codex:
 codex mcp add protools-mcp-control -- "$(node -p 'process.execPath')" "$PWD/scripts/launch.mjs"
 ```
 
+Claude desktop app: build the extension bundle, then drag the `.mcpb` from `artifacts/` into Settings → Extensions. Permission categories, the PTSL address and the rest are under the extension's Configure button.
+
+```sh
+npm run pack-mcpb
+```
+
+The extension runs on the Claude desktop app's built-in Node (24.x). On first start the UI bridge asks for Accessibility (named System & App Protection Override on macOS 27) and Full Disk Access. Full Disk Access has no prompt: System Settings opens at that page and Finder selects the bridge, so drag it into the list. `npm run pack-mcpb -- --with-catalog` also bundles this Mac's PTSL command descriptors; use it only for your own install.
+
 Other clients that support local stdio servers: set the command to the absolute path of Node, and the argument to the absolute path of `scripts/launch.mjs`.
 
 ### Give the AI its instructions

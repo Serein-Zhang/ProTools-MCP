@@ -10,6 +10,7 @@
 
 ## 记录
 
+- 2026-12-01 `main` [流程] 界面桥申请两项权限：辅助功能（macOS 27 改名为 System & App Protection Override）和完全磁盘访问。服务启动时自动申请一次缺少的权限（每个构建一次，`PT_MCP_REQUEST_PERMISSIONS=0` 关闭）；`ui_request_permission` 随时可再申请，返回新增 `full_disk_access`、`full_disk_access_settings_opened`；`ui_get_state` 新增 `full_disk_access`。需重跑 `native/build.sh`。
 - 2026-12-01 `main` [改参数] `ui_get_state` 的 `mix_groups` 修正：编组列表每行的选中状态指示按钮（`Track selection partially contains group` 等）不再被当成组名，组名按钮（`Active a - BGM`）才算；某一行认不出组名时 `mix_groups` 与 `active_mix_groups` 为 `null`（未知），不再给出可能漏掉启用编组的列表。需重跑 `native/build.sh`。
 - 2026-12-01 `main` [流程] 界面桥的正本移到本仓库 `native/ui-bridge/`（Swift 源码、协议说明、命令清单 `commands.json`、单元测试），`native/build.sh` 不再读取任何别的工程；`PT_MCP_PLUGIN_NATIVE`、`PT_MCP_PLUGIN_CATALOG` 两个环境变量取消。工具与参数不变。
 

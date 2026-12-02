@@ -11,6 +11,54 @@ private let null = NSNull()
 // report the focused element. A confirmed text field still blocks them.
 private let focusUnknownEditorNavigation: Set<String> = ["window_edit", "window_mix"]
 private func now() -> Double { Date().timeIntervalSince1970 * 1000 }
+
+// 权限：macOS 27 起「辅助功能」在系统设置里改名为「System & App Protection Override」，
+// 底层仍是 kTCCServiceAccessibility。完全磁盘访问（kTCCServiceSystemPolicyAllFiles）没有系统弹窗，
+// 只能打开对应设置页，并在访达里选中本 app，让用户拖进列表或打开开关。
+private let accessibilityPane = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+private let fullDiskAccessPane = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+
+/// 读只有完全磁盘访问才能打开的文件来判断是否已授权，以第一个存在的为准；都不存在时返回 nil。
+/// macOS 27 上用户级 TCC.db 已不存在，所以先试系统级 TCC.db。
+private func fullDiskAccessGranted() -> Bool? {
+    let home = NSHomeDirectory()
+    let probes = ["/Library/Application Support/com.apple.TCC/TCC.db",
+                  home + "/Library/Application Support/com.apple.TCC/TCC.db",
+                  home + "/Library/Safari/Bookmarks.plist"]
+    for probe in probes {
+        let fd = Darwin.open(probe, O_RDONLY)
+        if fd >= 0 { Darwin.close(fd); return true }
+        if errno == EPERM || errno == EACCES { return false }
+    }
+    return nil
+}
+
+/// 申请两项权限。只对缺少的权限动作：辅助功能弹系统提示；完全磁盘访问打开设置页并在访达里选中本 app。
+/// automatic 为真时（服务启动时自动调用）每个构建只打扰一次，记录在本 app 的偏好设置里；
+/// 用户通过 ui_request_permission 主动调用时不受此限制。
+private func requestPermissions(automatic: Bool) -> [String: Any] {
+    let bundleURL = Bundle.main.bundleURL
+    let executable = Bundle.main.executableURL ?? bundleURL
+    let attributes = try? FileManager.default.attributesOfItem(atPath: executable.path)
+    let build = "\(executable.path)|\((attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
+    let defaults = UserDefaults.standard, stampKey = "permissionRequestBuild"
+    if automatic && defaults.string(forKey: stampKey) == build {
+        return ["trusted": AXIsProcessTrusted(), "fullDiskAccess": fullDiskAccessGranted() as Any? ?? null, "skipped": "already_requested_for_this_build"]
+    }
+    var trusted = AXIsProcessTrusted()
+    if !trusted {
+        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        trusted = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+    }
+    let disk = fullDiskAccessGranted()
+    var paneOpened = false
+    if disk == false, let url = URL(string: fullDiskAccessPane) {
+        paneOpened = NSWorkspace.shared.open(url)
+        NSWorkspace.shared.activateFileViewerSelecting([bundleURL])
+    }
+    if automatic { defaults.set(build, forKey: stampKey); defaults.synchronize() }
+    return ["trusted": trusted, "fullDiskAccess": disk as Any? ?? null, "fullDiskAccessPaneOpened": paneOpened, "bundlePath": bundleURL.path]
+}
 private func attr(_ element: AXUIElement, _ name: String) -> Any? {
     AXUIElementSetMessagingTimeout(element, 0.05)
     var result: CFTypeRef?
@@ -1494,7 +1542,7 @@ private final class Bridge {
             "pid": app.map { Int($0.processIdentifier) } as Any? ?? null, "frontmost": app.map { frontmost($0) } ?? false,
             "appHidden": app?.isHidden as Any? ?? null, "appActive": app?.isActive as Any? ?? null,
             "appActivationPolicy": app?.activationPolicy.rawValue as Any? ?? null, "appFinishedLaunching": app?.isFinishedLaunching as Any? ?? null,
-            "canPostEvents": CGPreflightPostEventAccess(),
+            "canPostEvents": CGPreflightPostEventAccess(), "fullDiskAccess": fullDiskAccessGranted() as Any? ?? null,
             "modal": null, "dialogs": null, "textFocus": null, "sessionOpen": null, "sessionToken": null, "windowKind": null, "appVersion": null,
             "transport": ["playing": null, "recording": null], "backend": "macos-accessibility",
             "menuScanComplete": false, "controls": [:], "selectedTrackToken": null, "selectedTrackName": null, "mixGroups": null]
@@ -1868,9 +1916,9 @@ private final class Bridge {
             return ["id": id, "ok": frontmost(app), "delivered": false, "verified": frontmost(app), "activationAccepted": accepted, "unhideAccepted": unhidden, "outcome": frontmost(app) ? "activated" : "activation_not_granted", "state": state]
         }
         if op == "requestPermission" {
-            let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-            let trusted = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
-            return ["id": id, "ok": true, "trusted": trusted, "state": snapshot()]
+            var result = requestPermissions(automatic: false)
+            result["id"] = id; result["ok"] = true; result["state"] = snapshot()
+            return result
         }
         if op == "inspect" {
             // Read-only diagnostic (2026-11-25): dump the accessibility tree of open AudioSuite windows so a
@@ -2237,6 +2285,12 @@ private func runL10nSelfTest() -> Int32 {
 
 if CommandLine.arguments.contains("--self-test-l10n") {
     exit(runL10nSelfTest())
+}
+
+// 服务启动时以此模式运行一次：申请缺少的权限，输出一行结果后退出。
+if CommandLine.arguments.contains("--request-permissions") {
+    output(requestPermissions(automatic: true))
+    exit(0)
 }
 
 private let bridge = Bridge()

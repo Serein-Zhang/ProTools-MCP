@@ -9,8 +9,18 @@ macOS 13+, ad-hoc signed for local development). Developer ID signing,
 notarization and other architectures are not part of this preview build.
 
 The helper reads one JSON object per stdin line and writes one JSON response per
-stdout line. It never opens Pro Tools or requests Accessibility permission on
-startup. Passive snapshots never activate Pro Tools.
+stdout line. It never opens Pro Tools or requests permissions on its own.
+Passive snapshots never activate Pro Tools.
+
+Permissions: Accessibility (shown as "System & App Protection Override" in
+System Settings on macOS 27; still `kTCCServiceAccessibility`) and Full Disk
+Access (`kTCCServiceSystemPolicyAllFiles`). `requestPermission` and the
+one-shot `--request-permissions` mode act only on what is missing: the system
+Accessibility prompt, and for Full Disk Access (which has no prompt) the
+settings page plus a Finder selection of the bundle. The MCP server runs
+`--request-permissions` once at startup; that mode bothers the user once per
+build (stamp in the bundle's user defaults). Snapshots report `fullDiskAccess`
+(true/false, null when unknown).
 
 Requests:
 
