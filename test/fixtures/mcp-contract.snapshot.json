@@ -239,6 +239,47 @@
       }
     },
     {
+      "name": "get_track_automation_curve",
+      "description": "Read exact track control automation breakpoints through PTSL. Give track_id or track_name, not both. Defaults to main-output volume; use control_id for another native control, not together with control_type. Requires a matching command catalog and Avid Private API entitlement. Returns raw timeline locations and values, never HUI samples.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "track_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "track_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "control_type": {
+            "type": "string",
+            "const": "volume"
+          },
+          "control_id": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
       "name": "get_signal_paths",
       "description": "List signal-path names by kind (bus, output, physical_out, renderer; from the export source list) and the output IDs tracks use, with the tracks per ID and likely_folder_input when all of them sit in one routing folder. PTSL offers no name↔ID mapping, so names and IDs are reported side by side; the folder link is inferred. One host read per track.",
       "inputSchema": {

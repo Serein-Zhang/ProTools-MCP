@@ -13,9 +13,8 @@ export interface HuiContext {
 const SETUP = 'In Pro Tools open Setup > Peripherals > MIDI Controllers and add one controller: Type HUI, Receive From "Pro Tools MCP HUI (to Pro Tools)", Send To "Pro Tools MCP HUI (from Pro Tools)", # Ch\'s 8. The two ports exist only while this server is running.';
 
 /**
- * A virtual HUI control surface: the public substitute for the private track-control
- * and automation-breakpoint API. Pro Tools shows eight tracks at a time on a HUI; every
- * write names the strip it expects so a changed bank cannot redirect it to another track.
+ * A virtual HUI control surface, not an automation-curve reader. Pro Tools shows
+ * eight tracks at a time; every write names the strip it expects to address.
  * Fader values are raw 14-bit HUI positions (0–16383), not decibels.
  */
 export class HuiTools {

@@ -80,6 +80,22 @@
 | 报错正文里有 `URegionListSelection` | `spot_clips` 触发了主机内部断言 | 没有放上去。停，报告。换用导入到新轨，或请用户手动放 |
 | `CreateSignalPath` 返回“尚未实现”或同义的英文提示 | 建总线没实现 | 界面里建 |
 
+## 轨道自动化曲线工具报错
+
+`get_track_automation_curve` 失败时返回 MCP `isError:true`；以下已归类的情况可从 `structuredContent.error_code` 读取。保留完整 `structuredContent`，包括可用的 PTSL 详情和 `authorization` 字段。
+
+| `structuredContent.error_code` | 含义 | 怎么办 |
+| --- | --- | --- |
+| `private_api_not_enabled` | 宿主未授予 Avid Private API entitlement | 停止调用，不尝试激活或绕过。把 `authorization.contact`（`audiosdk@avid.com`）和 `authorization.sdk_url`（`https://developer.avid.com/scripting/`）告知用户，并保留 PTSL 详情 |
+| `unsupported_command` | 宿主不支持所需命令，或当前目录中没有这条命令 | 根据错误正文区分宿主与目录，确认版本匹配；不要改走通用 `execute_command` |
+| `session_changed` | 解析轨道和发送命令期间工程发生变化 | 丢弃本次结果，重新读 `get_session_info` 和轨道列表，再用当前工程的轨道重新调用 |
+| `track_not_found` | 当前工程的完整轨道列表中没有匹配目标 | 刷新 `get_track_list`，核对轨道 ID 或名称，不要沿用过期 ID |
+| `ambiguous_track` | 轨道名对应多个目标 | 用唯一 `track_id`；不要任意挑一个同名轨 |
+| `invalid_track` | 缺少轨道选择器，同时提供了两种选择器，或选择器不合法 | 只传一个有效的 `track_id` 或 `track_name` |
+| `invalid_control` | 控件参数不符合当前版本的描述符 | 核对当前目录中的 `section`、`control_type` 和可选字段；缺省主输出音量时可不传控件参数 |
+| `catalog_unavailable` | 没有版本匹配的 PTSL 命令目录，或校验式命令通道不可用 | 确认 `PTSL_CATALOG_PATH` 或 `.local/ptsl-descriptor.json` 所使用的目录和本机 Pro Tools 版本一致；不要猜参数 |
+| `invalid_host_response` | 宿主返回无法按预期解析的数据 | 保留完整错误详情并报告；不要解释成成功，也不要用 HUI 静默替代 |
+
 ## 连不上
 
 | 现象 | 原因 | 怎么办 |

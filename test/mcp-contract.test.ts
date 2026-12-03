@@ -18,7 +18,7 @@ import type { UiGateway } from '../src/ui-bridge.js';
 
 const execFileAsync = promisify(execFile);
 
-test('MCP initialize and 58-tool tools/list contract match snapshot', async () => {
+test('MCP initialize and 59-tool tools/list contract match snapshot', async () => {
   const root = projectRoot(import.meta.url);
   const snapshot = JSON.parse(
     await readFile(join(root, 'test/fixtures/mcp-contract.snapshot.json'), 'utf8'),
@@ -51,8 +51,8 @@ test('MCP initialize and 58-tool tools/list contract match snapshot', async () =
       annotations: t.annotations,
       execution: t.execution,
     }));
-    assert.equal(actualTools.length, 58);
-    assert.equal(snapshot.tools.length, 58);
+    assert.equal(actualTools.length, 59);
+    assert.equal(snapshot.tools.length, 59);
     assert.deepEqual(actualTools, snapshot.tools);
   } finally {
     await client.close();

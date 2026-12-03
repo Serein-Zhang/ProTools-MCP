@@ -1,6 +1,6 @@
 # 工具说明
 
-58 个工具，按用途分组。客户端里的全名带服务前缀，例如 `mcp__protools_mcp_control__get_session_info`；这里只写短名。
+59 个工具，按用途分组。客户端里的全名带服务前缀，例如 `mcp__protools_mcp_control__get_session_info`；这里只写短名。
 
 同一个客户端里如果出现两套前缀（`protools_mcp_control` 和 `protools-mcp-control` 各一套），说明这个服务被登记了两次，起了两个互不相通的进程：整个任务只用其中一套，并把这件事告诉用户。
 
@@ -8,6 +8,7 @@
 
 - [通用约定](#通用约定)
 - [开工与服务状态](#开工与服务状态)
+- [get_track_automation_curve](#get_track_automation_curve)
 - [只读：轨道、片段、时间线、报告](#只读轨道片段时间线报告)
 - [轨道：建、删、改名、属性、状态](#轨道建删改名属性状态)
 - [路由](#路由)
@@ -119,6 +120,34 @@
 - 只有音频轨。MIDI、片段增益、音频内容都不在里面。
 - 多声道轨每个声道一行，数行数时注意。
 - 大工程一次导出要几秒，别在循环里反复调；用 `track_ids` 加范围一次取够。
+
+### `get_track_automation_curve`
+
+只读，始终注册。读取一条轨道的自动化断点；不需要 `expected_session_path` 或写权限。需要版本匹配的完整命令目录和 Avid 私有接口授权。工具唯一解析轨道后调用 `GetTrackControlInfo` 和 `GetTrackControlBreakpoints`，并核对会话有没有改变。
+
+参数：
+
+| 参数 | 说明 |
+| --- | --- |
+| `track_id` / `track_name` | 必须且只能提供一个。轨道名必须唯一；优先使用刚读取的轨道 ID |
+| `control_type` | 可选；目前可指定 `"volume"`。不传 `control_type` 和 `control_id` 时默认主输出音量 |
+| `control_id` | 可选；必须是当前命令描述符验证通过的原生控件对象，与 `control_type` 互斥。对象至少包含描述符定义的 `section`、`control_type`；`pan`、`plugin` 等字段仅在该版本目录明确支持时照抄，不要自行拼造 |
+
+```json
+{ "track_id": "<TRACK_ID>" }
+```
+
+上例读取主输出音量；也可明确选择音量控件：
+
+```json
+{ "track_name": "DX_01", "control_type": "volume" }
+```
+
+选择其他控件时，先从匹配的完整命令目录查看 `GetTrackControlInfo` / `GetTrackControlBreakpoints` 的描述符（`list_commands` 的完整详情或 `describe_command`），再把经描述符验证的对象传给 `control_id`。没有匹配目录或无法唯一解析命令时不要发送请求。
+
+返回 `track_id`、`track_name`、`control_id`、原始 `control_info`、`breakpoints`、`source:"ptsl"`、`exact:true`、`value_unit:"host_unspecified"`、`ptsl`、`session`、`warnings`。`ptsl` 是宿主的 PTSL 版本，不是 Pro Tools 应用版本。断点升序排列；需要统一时间单位时，宿主换算出的样本位置只用于排序，同一排序位置仍按宿主顺序保留全部断点。原始 `TimelineLocation` 和数值不变，没有断点时返回 `[]`。宿主没有声明数值单位，不要按 dB 解释。
+
+失败时查看 MCP `isError:true` 与可用的 `structuredContent.error_code`；错误和授权处理见[轨道自动化曲线工具报错](errors.md#轨道自动化曲线工具报错)。不要改用 HUI 读取。
 
 ### `get_session_report`
 
@@ -374,7 +403,7 @@
 - 64 位整数：安全整数范围内用 JSON 数字（时间运算类命令主机只收数字），超过才用字符串。
 - 结果永远 `verified:false`，自己读回。
 - 被禁止的：`QuitProTools`、API 激活与授权类、批处理作业。有工程打开时的 `OpenSession`（用 `session_command open`）。
-- 主机拒绝的（私有接口，别试）：`GetPlaylistElements`、`GetTrackControlInfo`、`GetTrackControlBreakpoints`。`GetDynamicProperties` 主机不支持。`CreateSignalPath` 建不了总线，建对象要内置渲染器。
+- 主机拒绝或受限的：`GetPlaylistElements` 是私有接口，曾被宿主拒绝；`GetDynamicProperties` 曾返回命令不支持。读轨道曲线优先用 `get_track_automation_curve`，不要在明确拒绝后改走通用入口。`CreateSignalPath` 建不了总线，建对象要内置渲染器。
 - 目录里有某个命令，只说明结构存在，不说明这台主机允许。
 
 ## 界面命令 ui_*

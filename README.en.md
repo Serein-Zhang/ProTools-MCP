@@ -100,7 +100,7 @@ The date, test method, and every pitfall behind each cell are in the [validation
 - All 11 write categories are enabled by default. If you want it to look but not touch, add the line `PT_MCP_PERMISSIONS=` (empty value) to `.env.local` and reconnect your client.
 - When groups are active in the session, mute and solo follow the group. In one test, a group covering every track turned "mute one track" into "mute everything". Suspend groups before changing these states.
 - "Read-back matches" only means the fields it checked line up. Whether it sounds right is still up to your ears.
-- Reading and writing automation curves directly needs a private API that Avid hasn't opened up, so that's not possible; volume automation goes through the virtual HUI instead.
+- Automation curves: `get_track_automation_curve` reads breakpoints through Avid's Private API. Without entitlement, it returns `private_api_not_enabled` with Avid's authorization contact; this project does not bypass that. There is no high-level tool that writes breakpoints directly; the virtual HUI can write volume automation live during playback. Reads after authorization have not been verified on a live session.
 - The server itself never goes online, but the track names, markers, and paths it reads are passed through your agent to the model behind it.
 - This is an independent project, not an official Avid product.
 
@@ -115,7 +115,8 @@ The date, test method, and every pitfall behind each cell are in the [validation
 | Conforming to a recut | Parses EDLs, compares old and new versions, and generates a conform change list |
 | Delivery QC | Checks loudness, true peak, silent stretches, and file formats, and generates a delivery manifest; runs offline, no Pro Tools needed |
 | Menu commands | Runs 129 menu, window, and AudioSuite commands that PTSL doesn't expose, including RX Connect send and render |
-| Fader control | Controls faders, selection, mute, and solo through a virtual HUI, and writes volume automation live during playback |
+| Fader control | Controls faders, selection, mute, and solo through a virtual HUI, and writes volume automation live during playback. Not yet verified on a live session |
+| Automation reads | `get_track_automation_curve` returns a track's volume (or another control's) automation breakpoints in time order and preserves the host's raw values, whose unit is unspecified. Requires Avid Private API access and reports a clear error without it. Reads after authorization are not yet verified on a live session |
 
 </details>
 
@@ -187,7 +188,7 @@ Connecting the tools doesn't mean the AI knows how to use them. It has to know h
 npm run install-skill -- --client codex      # or claude, antigravity, omp, agents; separate several with commas
 ```
 
-Restart the client afterwards. The skill covers how Pro Tools itself works, all 58 tools, parameters you can copy as they are, the work that can only be done in the UI, and an error lookup. Run the same command again after updating the repo; add `--check` to see whether the installed copy is current.
+Restart the client afterwards. The skill covers how Pro Tools itself works, all 59 tools, parameters you can copy as they are, the work that can only be done in the UI, and an error lookup. Run the same command again after updating the repo; add `--check` to see whether the installed copy is current.
 
 ### First query
 
@@ -215,6 +216,8 @@ zsh native/build.sh
 All of the UI bridge's source lives in this repository under `native/ui-bridge/`; it depends on no other project. `zsh native/build.sh --test` also runs the bridge's unit test. Once a local signing certificate is configured (`PT_MCP_SIGN_KEYCHAIN`, `PT_MCP_SIGN_IDENTITY`, `PT_MCP_SIGN_PASSWORD_FILE`), rebuilding no longer requires granting Accessibility access again.
 
 The virtual HUI's MIDI port is created and destroyed with the MCP process, so it disappears when the client quits. Until there's a persistent setup, don't add this controller under Pro Tools' Peripherals; otherwise Pro Tools may complain that it can't communicate with the HUI when the client quits.
+
+Limits of the virtual HUI: fader values are raw HUI positions (0–16383), not dB; it has no sampling entry, so it can't read back an existing automation curve, and `get_track_automation_curve` does not fall back to the HUI; volume automation can only be written live during playback. None of this has been verified on a live session yet.
 
 ## Development
 

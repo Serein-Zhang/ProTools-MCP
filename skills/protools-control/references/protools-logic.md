@@ -260,7 +260,7 @@ Pro Tools 里叫内存位置（Memory Location）。分两种：点标记（Mark
 
 在 MCP 里：
 
-- 自动化曲线读不到也写不了（私有接口）。
+- `get_track_automation_curve` 在宿主授予 Avid 私有接口权限时可精确读取已有的轨道自动化断点，默认读主输出音量。不提供直接写入断点的高层工具。
 - `ui_invoke` 能切所选轨道的模式（`automation_read`、`automation_touch`、`automation_latch`、`automation_off` 等）和各类写入开关（`automation_enable_volume` 等）。命令表里故意没有 Write。
 - `hui_write_fader_ramp` 可以在播放中实时“推”出一条音量曲线，前提是用户已经配置了虚拟 HUI，见 [界面与限制](ui-and-limits.md#虚拟-hui)。
 - 轨道处于 Touch/Latch 且在播放时，任何推子动作（`ui_adjust selected_fader`、`hui_set_fader`）都会被记成自动化。

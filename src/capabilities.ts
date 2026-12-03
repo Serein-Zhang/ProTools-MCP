@@ -9,6 +9,7 @@ export interface CapabilityFamily {
   reads: readonly string[];
   writes: readonly string[];
   deletes: readonly string[];
+  mcp_read_tool?: string;
 }
 interface ReadMapping {
   relationship: ReadRelationship;
@@ -87,7 +88,8 @@ export const CAPABILITY_FAMILIES: readonly CapabilityFamily[] = [
   { id: 'routing', title: 'Output routing', description: 'Inspect routing and assign track outputs. A monitor/renderer path query is not evidence of a corresponding direct setter.',
     reads: ['GetTrackMainOutputAssignments', 'GetMonitorOutputPath', 'GetRendererOutSignalPath'],
     writes: ['CreateSignalPath', 'SetTrackMainOutputAssignments', 'ShowRendererWindow'], deletes: ['ClearTrackMainOutputAssignments', 'DeleteSignalPaths'] },
-  { id: 'control-automation', title: 'Track and plugin control automation', description: 'Describe controls and inspect/write breakpoints. Schema presence alone does not grant access or establish plugin parameter support.',
+  { id: 'control-automation', title: 'Track and plugin control automation', description: 'Read exact control breakpoints with get_track_automation_curve when the host grants Private API access. Schema presence does not establish entitlement or plugin parameter support.',
+    mcp_read_tool: 'get_track_automation_curve',
     reads: ['GetTrackControlInfo', 'GetTrackControlBreakpoints'], writes: ['SetTrackControlBreakpoints'], deletes: [] },
   { id: 'color-palette', title: 'Available colors', description: 'Read palette choices; SetTrackColor applies a choice without changing the palette.',
     reads: ['GetColorPalette'], writes: [], deletes: [] },

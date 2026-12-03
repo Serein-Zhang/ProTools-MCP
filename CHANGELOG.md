@@ -2,6 +2,14 @@
 
 ## 未发布
 
+### 2026-12-03 · 新增只读自动化曲线工具，写清虚拟 HUI 的不足
+
+- 新增 `get_track_automation_curve`（只读）：按轨道读取音量（默认主输出）或指定控件的自动化断点，走 PTSL 的 `GetTrackControlInfo` 与 `GetTrackControlBreakpoints`，按时间升序返回。值的单位由宿主定义，不标注为 dB。工具数 58 → 59。
+- 受限：这两个命令属于 Avid 的私有接口。宿主没有为本插件开启授权时，工具返回 `private_api_not_enabled`，并附 Avid 的授权联系方式和 SDK 页面。本项目不绕过授权，失败时也不改用 HUI 采样代替。
+- 虚拟 HUI 的不足已写进 README：没有采样入口，读不回已有曲线；推子值是 HUI 原始位置 0–16383，不是 dB；音量自动化只能播放时实时写入。
+- 验证：本条没有在实机上验证。授权成功后的曲线读取没有实测，虚拟 HUI 的自动化写入仍未实机验证。历史条目中的工具数和验证结果保持原样。
+- 接口细节见 `INTERFACE_CHANGES.md`。Skill 同步到新工具后，已装的客户端需重跑 `npm run install-skill -- --client <客户端>`。
+
 ### 2026-12-02 · 界面桥权限改为按需申请
 
 - 服务启动时不申请系统权限。仅明确调用 `ui_request_permission`，或由用户从仓库根目录显式执行 `native/build/self-responsible native/build/PTUIBridge.app/Contents/MacOS/PTUIBridge --request-permissions` 时才申请缺失的权限；辅助功能在 macOS 27 上显示为 System & App Protection Override，完全磁盘访问没有弹窗，缺少时打开设置页并在访达里选中界面桥。

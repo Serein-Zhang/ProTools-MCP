@@ -10,6 +10,8 @@
 
 ## 记录
 
+- 2026-12-03 `main` [新增] `get_track_automation_curve`（只读，58→59 个工具）：`track_id` / `track_name` 二选一。不传控件参数或传 `control_type:"volume"` 时读主输出音量；也可单独传版本匹配的目录所定义的 `control_id`。返回 `track_id`、`track_name`、`control_id`、`control_info`、`breakpoints`、`ptsl`（宿主 PTSL 版本）、`session`、`warnings`，以及 `source:"ptsl"`、`exact:true`、`value_unit:"host_unspecified"`。保留宿主原始 `TimelineLocation` 和数值，不按 dB 解释；按时间升序，同一排序位置保留宿主顺序，无点返回 `[]`。
+  失败返回 `isError:true`；已归类的失败可读 `structuredContent.error_code`。`private_api_not_enabled` 附 `authorization.contact`（`audiosdk@avid.com`）、`authorization.sdk_url` 与宿主原始错误，不换用 HUI。其他错误码：`unsupported_command`、`session_changed`、`track_not_found`、`ambiguous_track`、`invalid_track`、`invalid_control`、`catalog_unavailable`、`invalid_host_response`。
 - 2026-12-02 `main` [流程] 服务启动不再申请界面桥权限；移除 `PT_MCP_REQUEST_PERMISSIONS` 与 MCPB `request_permissions` 配置。仅显式调用 `ui_request_permission` 或由用户从仓库根目录运行 `native/build/self-responsible native/build/PTUIBridge.app/Contents/MacOS/PTUIBridge --request-permissions` 时申请缺失权限：辅助功能（macOS 27 名为 System & App Protection Override）可弹系统提示，完全磁盘访问缺失时打开设置页并在访达选中桥。工具返回字段不变：`ui_request_permission` 保留 `trusted`、`full_disk_access`、`full_disk_access_settings_opened`，`ui_get_state` 保留 `full_disk_access`。
 - 2026-12-01 `main` [改参数] `ui_get_state` 的 `mix_groups` 修正：编组列表每行的选中状态指示按钮（`Track selection partially contains group` 等）不再被当成组名，组名按钮（`Active a - BGM`）才算；某一行认不出组名时 `mix_groups` 与 `active_mix_groups` 为 `null`（未知），不再给出可能漏掉启用编组的列表。需重跑 `native/build.sh`。
 - 2026-12-01 `main` [流程] 界面桥的正本移到本仓库 `native/ui-bridge/`（Swift 源码、协议说明、命令清单 `commands.json`、单元测试），`native/build.sh` 不再读取任何别的工程；`PT_MCP_PLUGIN_NATIVE`、`PT_MCP_PLUGIN_CATALOG` 两个环境变量取消。工具与参数不变。

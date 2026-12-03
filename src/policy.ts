@@ -38,8 +38,9 @@ add(['GetMemoryLocations', 'GetMemoryLocationsManageMode'], 'read',
 add(['GetTrackList', 'GetTrackPlaylists', 'GetPlaylistElements', 'GetClipList', 'GetMediaFileInfo',
   'GetFileLocation'], 'read',
   'Reads tracks, playlists, clips, or source-file metadata without refreshing, importing, or editing media.');
-add(['GetTrackControlInfo', 'GetTrackControlBreakpoints', 'GetColorPalette'], 'read',
-  'Reads control descriptions, existing automation points, or available colors.');
+add(['GetTrackControlInfo', 'GetTrackControlBreakpoints'], 'read',
+  'Read-only control metadata and existing automation breakpoints. The host independently enforces Private API entitlement.');
+add(['GetColorPalette'], 'read', 'Reads the set of available track colors.');
 add(['GetExportMixSourceList', 'GetMonitorOutputPath', 'GetRendererOutSignalPath',
   'GetTrackMainOutputAssignments'], 'read',
   'Reads signal paths and assignments without changing routing or starting a bounce.');

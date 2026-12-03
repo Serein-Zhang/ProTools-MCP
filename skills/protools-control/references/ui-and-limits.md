@@ -204,7 +204,7 @@ PTSL 没有这个命令，`ui_invoke` 的命令表里也没有。
 
 ## 虚拟 HUI
 
-`hui_*` 五个工具通过一个虚拟的 HUI 控台动推子、静音、独奏，用来替代读不到的轨道控制接口。
+`hui_*` 五个工具通过一个虚拟的 HUI 控台动推子、静音、独奏，并能在走带时实时写入音量自动化；它不是可靠的、按时间读取自动化曲线的接口。
 
 **默认不要用，也不要建议用户去配。** 原因：
 
@@ -218,7 +218,7 @@ PTSL 没有这个命令，`ui_invoke` 的命令表里也没有。
 2. 每个写操作都要带 `channel`（0–7，这一页里的位置）和 `expected_strip_name`（那一条显示的 4 字符名）。对不上就拒绝，防止翻页后写错轨。
 3. `hui_bank` 翻页（`direction` 左右，`by` 按 8 条或 1 条），返回翻页前后的名字。
 4. `hui_set_fader` 设一个位置；`hui_strip_switch` 按 select/mute/solo（都是开关，同样会被编组连带）。
-5. `hui_write_fader_ramp` 在播放中实时推出一条音量曲线：轨道先切到 Touch 或 Latch，开始播放，再调用，`points` 是 `{ms, value}` 序列。调用会持续曲线那么长（最长 10 分钟）。结果不验证，要看音量自动化线。
+5. `hui_write_fader_ramp` 在播放中实时写入音量自动化：轨道先切到 Touch 或 Latch，开始播放，再调用；`points` 是 `{ms, value}` 序列。调用会持续曲线那么长（最长 10 分钟），返回不验证写入结果。HUI 不能可靠读回已有曲线的时间点；需要读受支持的 PTSL 曲线时用 `get_track_automation_curve`。
 6. 同一时间只能一个 AI 客户端占用虚拟 HUI。
 
 4 个字符的名字很容易撞（`DX_01` 和 `DX_02` 都显示成 `DX_0`）。名字分不清就不要写。
@@ -227,10 +227,10 @@ PTSL 没有这个命令，`ui_invoke` 的命令表里也没有。
 
 | 事情 | 原因 | 能做的替代 |
 | --- | --- | --- |
-| 读、写自动化曲线 | 私有接口（`GetTrackControlBreakpoints` 等被主机拒绝）| 切自动化模式；用户已配 HUI 时实时写音量 |
+| 读轨道自动化曲线 | 专用只读工具 `get_track_automation_curve` 按匹配版本目录解析，且需要 Avid Private API entitlement | 只读工具拒绝时停止，不尝试绕过 |
+| 用 HUI 可靠地按时间读取曲线 | HUI 没有可靠的带时间读回能力 | `hui_write_fader_ramp` 可在播放中实时写入音量自动化，但不能当作曲线读取工具 |
+| 读片段增益数值、播放列表内部、备选播放列表的内容 | 没有可用接口 / 私有接口 | `get_timeline_clips` 读当前播放列表；`ui_adjust clip_gain` 只能相对调片段增益 |
 | 读推子电平、声像、发送电平 | 私有接口 | `ui_adjust` 相对微调；HUI 读原始推子位置 |
-| 读片段增益的数值 | 没有接口 | `ui_adjust clip_gain` 相对调 |
-| 读播放列表内部、备选播放列表的内容 | 私有接口（`GetPlaylistElements`）| `get_timeline_clips` 读当前播放列表 |
 | 挂插件、调插件参数、存插件预设 | 没有接口 | `get_session_report` 读每条轨挂了什么 |
 | 建总线、建输出、改 I/O | `CreateSignalPath` 主机未实现 | 界面，见上 |
 | 建发送、改输入 | 没有接口 | 界面 |

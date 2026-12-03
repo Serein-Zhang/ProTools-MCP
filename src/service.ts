@@ -1,8 +1,8 @@
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { normalizeTaskStatus, PtslCommandError, type PtslGateway, type PtslResult } from './ptsl.js';
-import { COMMANDS } from './commands.js';
-import type { PtslCatalog } from './catalog.js';
+import { COMMANDS, type CommandEffect } from './commands.js';
+import type { CatalogCommand, PtslCatalog } from './catalog.js';
 import { commandPolicy, type Permission } from './policy.js';
 import { frameRate, noAudioPull, parseTimecode, sampleRate, samplesToTimecode } from './timecode.js';
 import { TrackTools } from './track-tools.js';
@@ -15,6 +15,7 @@ import { huiToolNames, type HuiTools } from './hui-tools.js';
 import { MarkerTools, type MarkerContext } from './marker-tools.js';
 import { WorkflowTools, type WorkflowContext } from './workflow-tools.js';
 import { InspectionTools, fieldList, pickField, type InspectionContext } from './inspection-tools.js';
+import { AutomationCurveError, readAutomationCurve } from './automation-tools.js';
 import { TrackStateTools, trackState, type TrackStateContext } from './track-state-tools.js';
 import { samePath } from './session-path.js';
 
@@ -39,7 +40,7 @@ const timeTypes = { samples: 'TLType_Samples', ticks: 'TLType_Ticks', frames: 'T
   timecode: 'TLType_TimeCode', bars_beats: 'TLType_BarsBeats', feet_frames: 'TLType_FeetFrames', seconds: 'TLType_Seconds' } as const;
 const tools = new Set(['get_session_info', 'get_track_list', 'get_timeline_clips', 'get_session_report', 'get_timeline_selection',
   'get_markers', 'get_transport_state', 'get_clip_list', 'convert_time', 'get_task_status', 'set_track_state',
-  'get_capabilities', 'get_track_outputs', 'get_signal_paths', 'set_track_properties', 'get_edit_selection',
+  'get_capabilities', 'get_track_outputs', 'get_track_automation_curve', 'get_signal_paths', 'set_track_properties', 'get_edit_selection',
   'session_command', 'media_command', 'history_command', ...settingsToolNames,
   'list_commands', 'describe_command', 'execute_command', ...uiToolNames, ...huiToolNames, ...Object.keys(permissionFor)]);
 const rec = (v: unknown): Row => typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Row : {};
@@ -169,6 +170,7 @@ export class ProToolsService {
         note: 'Read functions remain read-only. Related write/delete commands are distinct operations; metadata never grants host entitlement.' };
     }
     if (toolName === 'get_task_status') return this.getTaskStatus(args);
+    if (toolName === 'get_track_automation_curve') return this.trackAutomationCurve(args);
     const ui = (uiToolNames as readonly string[]).includes(toolName) ? this.requireUi() : undefined;
     // UI state and the permission prompt do not depend on PTSL or an open session.
     if (ui && (toolName === 'ui_get_state' || toolName === 'ui_request_permission')) return { ...await ui.execute(toolName, args, this.uiContext()), warnings: this.warnings };
@@ -303,6 +305,27 @@ export class ProToolsService {
       } };
   }
 
+  private async trackAutomationCurve(args: Row): Promise<Row> {
+    if (!this.catalog || !this.gateway.requestKnownCommand) throw new AutomationCurveError('catalog_unavailable',
+      'Track automation requires the validated PTSL catalog transport and a command catalog matching Pro Tools (PTSL_CATALOG_PATH or .local/ptsl-descriptor.json).');
+    const session = await this.identity();
+    const result = await readAutomationCurve(args, {
+      catalog: this.catalog,
+      tracks: () => this.trackSnapshot(),
+      assertIdentity: async () => {
+        const current = await this.identityOrNone();
+        if (!current || !same(session, current)) throw new AutomationCurveError('session_changed',
+          'Session changed during the automation read; discard this result and inspect the current session.');
+      },
+      nativeRead: (command, body) => {
+        this.preflightSignal?.throwIfAborted();
+        return this.dispatchNative(command, body, 'read');
+      },
+      request: (command, body) => this.request(command, body),
+    });
+    return { session, ...result, warnings: this.warnings };
+  }
+
   private requireCatalog(): CatalogAccess {
     if (!this.catalog) throw new Error('Full PTSL command catalog is unavailable; configure a matching SDK descriptor or proto before using command discovery or execution');
     return this.catalog;
@@ -311,13 +334,17 @@ export class ProToolsService {
   private async requestNative(name: string, body: Row = {}): Promise<Row> {
     const catalog = this.requireCatalog(), command = catalog.getCommand(name), policy = commandPolicy(command.name);
     if (policy.permission === 'blocked') throw new Error(`Command ${name} is blocked`);
-    const params = catalog.validateRequest(command.name, body), write = policy.permission !== 'read';
-    if (write && !this.permissions.has(policy.permission as Permission)) throw new Error(`Permission denied: ${policy.permission}`);
+    return this.dispatchNative(command, catalog.validateRequest(command.name, body), policy.permission);
+  }
+
+  private async dispatchNative(command: CatalogCommand, params: Row, effect: CommandEffect): Promise<Row> {
+    if (effect !== 'read' && !this.permissions.has(effect)) throw new Error(`Permission denied: ${effect}`);
+    const write = effect !== 'read';
     if (write) this.assertNoPendingWrite();
     if (!this.gateway.requestKnownCommand) throw new Error('Catalog command transport unavailable');
     if (write) this.beginWrite();
     try {
-      const result = await this.gateway.requestKnownCommand({ id: command.id, name: command.name, effect: policy.permission }, params);
+      const result = await this.gateway.requestKnownCommand({ id: command.id, name: command.name, effect }, params);
       this.warnings.push(...result.warnings); return result.body;
     } catch (error) { this.rememberPendingWrite(error, write, command.name); throw error; }
   }
@@ -496,7 +523,7 @@ export class ProToolsService {
 
   private async trackSnapshot(): Promise<Row[]> {
     const page = await this.collect('GetTrackList', 'track_list');
-    if (!page.complete) throw new Error('A complete track list is required before changing tracks');
+    if (!page.complete) throw new Error('A complete track list is required to resolve tracks safely');
     for (const track of page.rows) { str(track.id, 'track ID'); str(track.name, 'track name'); }
     return page.rows;
   }
