@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { projectRoot } from './project-root.js';
+import { isQuitProToolsName, QUIT_PRO_TOOLS_ID } from './policy.js';
 
 type Row = Record<string, unknown>;
 export interface CatalogCommand {
@@ -76,6 +77,7 @@ export class PtslCatalog {
       for (const name of [command.name, ...command.aliases]) {
         if (typeof name !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(name) ||
             (this.names.has(name) && this.names.get(name)!.id !== command.id)) throw new Error('Invalid or duplicate PTSL command alias.');
+        if (isQuitProToolsName(name) !== (command.id === QUIT_PRO_TOOLS_ID)) throw new Error('Invalid PTSL catalog QuitProTools name and ID mapping.');
         this.names.set(name, command);
       }
       for (const type of [command.requestType, command.responseType]) {
@@ -98,6 +100,10 @@ export class PtslCatalog {
       if (!object(enumeration) || enumeration.name !== name || !Array.isArray(enumeration.values) ||
           enumeration.values.some(value => typeof value.name !== 'string' || !Number.isInteger(value.number))) {
         throw new Error(`Invalid PTSL enum: ${name}`);
+      }
+      if (name === `${this.data.package}.CommandId` && enumeration.values.some(value =>
+        isQuitProToolsName(value.name) !== (value.number === QUIT_PRO_TOOLS_ID))) {
+        throw new Error('Invalid PTSL catalog QuitProTools name and ID mapping.');
       }
     }
   }

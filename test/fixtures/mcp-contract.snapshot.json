@@ -9,7 +9,7 @@
         "listChanged": true
       }
     },
-    "instructions": "Pro Tools control through PTSL, a fixed set of UI commands (ui_*) and a virtual HUI (hui_*). Write tools need the exact path from get_session_info and are never retried automatically.\nUsage guide: the agent skill \"protools-control\" (skills/protools-control/SKILL.md in this server's repository; get_server_status returns its absolute path as usage_guide.path). It gives the call order, ready-made parameters, how Pro Tools itself behaves, UI-only work and an error lookup. Load or read it before the first write instead of guessing parameters or searching the server source.\nNo tool can do these; they need the Pro Tools UI (full steps: docs/ui-workflows.md in this server's repository):\n- Moving existing tracks into a folder: select them, Track menu \"Move to New Folder…\" (Chinese UI: 移动至新文件夹...). The dialog ignores background input, so it needs Pro Tools in front: ask the user first.\n- Dolby Atmos objects with an external renderer: CreateSignalPath cannot make them. Outputs and objects are made in Setup > I/O (Output page, then Renderer page: renderer ID = bridge channel, tick Map to Output). A track becomes an object in the Edit window Object column (object path selector, then the Bus/Object toggle), not through set_track_outputs. Keep an LFE track on the bed LFE.\n- In the I/O Setup window Esc means Cancel and discards every change in it; do not press Esc there, even when the UI seems stuck. Open a popup first, then choose with arrow keys and Return (Return with the popup closed presses the default button, e.g. Create).\nDo not restructure what the user asked for: a multichannel file imported as one mono track per channel stays that way unless the user asks to combine it."
+    "instructions": "Pro Tools control through PTSL, a fixed set of UI commands (ui_*) and a virtual HUI (hui_*). Write tools need the exact path from get_session_info and are never retried automatically.\nUsage guide: the agent skill \"protools-control\" (skills/protools-control/SKILL.md in this server's repository; get_server_status returns its absolute path as usage_guide.path). It gives the call order, ready-made parameters, how Pro Tools itself behaves, UI-only work and an error lookup. Load or read it before the first write instead of guessing parameters or searching the server source.\nExperimental UI workflows can activate Pro Tools and open dialogs. They require explicit foreground acknowledgement, and refuse unrecognisable controls rather than guessing. They have not been verified in a live session.\n- Track moves and reordering use ui_track_structure_experimental; the Move to New Folder workflow and other foreground steps are documented in docs/ui-workflows.md. Its native workflow requires a provably matching selection and structure. Confirm foreground control with the user first.\n- External Renderer Object mapping uses ui_atmos_object_experimental, not CreateSignalPath or set_track_outputs. Keep an LFE track on the bed LFE; the tool requires an explicit non-LFE acknowledgement.\n- In the I/O Setup window Esc means Cancel and discards every change in it; do not press Esc there, even when the UI seems stuck. Open a popup first, then choose with arrow keys and Return (Return with the popup closed presses the default button, e.g. Create).\nDo not restructure what the user asked for: a multichannel file imported as one mono track per channel stays that way unless the user asks to combine it."
   },
   "tools": [
     {
@@ -38,7 +38,7 @@
     },
     {
       "name": "create_tracks",
-      "description": "Create 1–32 tracks at the end of the session, then identify new IDs and verify count/properties. Requires tracks permission and stopped, unarmed transport. Does not save. Pro Tools picks the new tracks' outputs (observed: another routing folder's bus, which can loop back), and tracks created inside a routing folder are not routed to its bus: the reply lists default_outputs and routing_warnings; set outputs explicitly. Moving existing tracks into a folder has no PTSL command: it is the Track menu \"Move to New Folder…\" in the Pro Tools UI (see docs/ui-workflows.md).",
+      "description": "Create 1–32 tracks at the end of the session by default. To insert new tracks, choose TIPoint_First, TIPoint_Last, TIPoint_Before or TIPoint_After; only Before and After require a unique insertion_point_track_name. Verifies new tracks and any explicit insertion by reading the track list. Requires tracks permission and stopped, unarmed transport. Does not save, reorder existing tracks, or move them into folders. Pro Tools chooses the new tracks' outputs; see default_outputs and routing_warnings and assign outputs explicitly if needed.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -69,6 +69,20 @@
           "timebase": {
             "type": "string",
             "pattern": "^TTimebase_"
+          },
+          "insertion_point_position": {
+            "type": "string",
+            "enum": [
+              "TIPoint_Before",
+              "TIPoint_After",
+              "TIPoint_First",
+              "TIPoint_Last"
+            ]
+          },
+          "insertion_point_track_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
           }
         },
         "required": [
@@ -239,6 +253,155 @@
       }
     },
     {
+      "name": "get_track_playlists",
+      "description": "Read one PTSL page of playlist metadata for exactly one uniquely resolved track_id or track_name. Returns the native playlist rows and pagination without changing the selection or session. Defaults: limit 50, offset 0; use next_offset to continue.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "track_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "track_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "get_playlist_elements",
+      "description": "Read one native PTSL page of playlist elements. Give exactly one of playlist_id or playlist_name (prefer ID). Supply both start_time and end_time in the same native time unit or omit both. The independent time_format defaults to TLType_Samples. Requires Avid Private API entitlement; never substitutes an edit-timeline export or UI result.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "playlist_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "playlist_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "start_time": {
+            "type": "object",
+            "properties": {
+              "location": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "time_type": {
+                "type": "string",
+                "enum": [
+                  "TLType_Samples",
+                  "TLType_Ticks",
+                  "TLType_Frames",
+                  "TLType_MinSecs",
+                  "TLType_TimeCode",
+                  "TLType_BarsBeats",
+                  "TLType_FeetFrames",
+                  "TLType_Seconds"
+                ]
+              }
+            },
+            "required": [
+              "location",
+              "time_type"
+            ],
+            "additionalProperties": false
+          },
+          "end_time": {
+            "type": "object",
+            "properties": {
+              "location": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "time_type": {
+                "type": "string",
+                "enum": [
+                  "TLType_Samples",
+                  "TLType_Ticks",
+                  "TLType_Frames",
+                  "TLType_MinSecs",
+                  "TLType_TimeCode",
+                  "TLType_BarsBeats",
+                  "TLType_FeetFrames",
+                  "TLType_Seconds"
+                ]
+              }
+            },
+            "required": [
+              "location",
+              "time_type"
+            ],
+            "additionalProperties": false
+          },
+          "time_format": {
+            "type": "string",
+            "enum": [
+              "TLType_Samples",
+              "TLType_Ticks",
+              "TLType_Frames",
+              "TLType_MinSecs",
+              "TLType_TimeCode",
+              "TLType_BarsBeats",
+              "TLType_FeetFrames",
+              "TLType_Seconds"
+            ]
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
       "name": "get_track_automation_curve",
       "description": "Read exact track control automation breakpoints through PTSL. Give track_id or track_name, not both. Defaults to main-output volume; use control_id for another native control, not together with control_type. Requires a matching command catalog and Avid Private API entitlement. Returns raw timeline locations and values, never HUI samples.",
       "inputSchema": {
@@ -315,13 +478,13 @@
             "description": "Single-level file name ending in .json."
           }
         },
-        "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false,
         "required": [
           "expected_session_path",
           "output_directory",
           "file_name"
-        ]
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -2392,6 +2555,534 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "set_track_automation_curve_experimental",
+      "description": "Experimental native breakpoint write. Requires mix permission, explicit acknowledgement and a stopped, unarmed session. Host acceptance is not proof of write semantics; no retry or save.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expected_session_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "acknowledge_unverified_write_semantics": {
+            "type": "boolean",
+            "const": true
+          },
+          "params": {
+            "type": "object",
+            "properties": {
+              "track_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "track_name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "control_id": {
+                "type": "object",
+                "properties": {
+                  "section": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      }
+                    ]
+                  },
+                  "control_type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      }
+                    ]
+                  },
+                  "pan": {
+                    "type": "object",
+                    "properties": {
+                      "pan_space": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": -2147483648,
+                            "maximum": 2147483647
+                          }
+                        ]
+                      },
+                      "parameter": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": -2147483648,
+                            "maximum": 2147483647
+                          }
+                        ]
+                      },
+                      "channel": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": -2147483648,
+                            "maximum": 2147483647
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "plugin": {
+                    "type": "object",
+                    "properties": {
+                      "multimono_index": {
+                        "type": "integer",
+                        "minimum": -2147483648,
+                        "maximum": 2147483647
+                      },
+                      "control_id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "control_name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "section",
+                  "control_type"
+                ],
+                "additionalProperties": false
+              },
+              "breakpoints": {
+                "maxItems": 1024,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "time": {
+                      "type": "object",
+                      "properties": {
+                        "location": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        "time_type": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 8
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "TLType_Samples",
+                                "TLType_Ticks",
+                                "TLType_Frames",
+                                "TLType_MinSecs",
+                                "TLType_TimeCode",
+                                "TLType_BarsBeats",
+                                "TLType_FeetFrames",
+                                "TLType_Seconds"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "location",
+                        "time_type"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "time",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "track_role": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "const": 0
+                  },
+                  {
+                    "type": "number",
+                    "const": 1
+                  },
+                  {
+                    "type": "string",
+                    "const": "TRole_Unknown"
+                  },
+                  {
+                    "type": "string",
+                    "const": "TRole_Renderer"
+                  }
+                ]
+              },
+              "start_time": {
+                "type": "object",
+                "properties": {
+                  "location": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "time_type": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 8
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "TLType_Samples",
+                          "TLType_Ticks",
+                          "TLType_Frames",
+                          "TLType_MinSecs",
+                          "TLType_TimeCode",
+                          "TLType_BarsBeats",
+                          "TLType_FeetFrames",
+                          "TLType_Seconds"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "location",
+                  "time_type"
+                ],
+                "additionalProperties": false
+              },
+              "end_time": {
+                "type": "object",
+                "properties": {
+                  "location": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "time_type": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 8
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "TLType_Samples",
+                          "TLType_Ticks",
+                          "TLType_Frames",
+                          "TLType_MinSecs",
+                          "TLType_TimeCode",
+                          "TLType_BarsBeats",
+                          "TLType_FeetFrames",
+                          "TLType_Seconds"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "location",
+                  "time_type"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "control_id",
+              "breakpoints",
+              "track_role"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "expected_session_path",
+          "acknowledge_unverified_write_semantics",
+          "params"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "create_signal_path_experimental",
+      "description": "Experimental native signal-path creation. Requires routing permission and explicit acknowledgement of host limitations. External Atmos mappings are not created. No retry or save.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expected_session_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "acknowledge_host_limitations": {
+            "type": "boolean",
+            "const": true
+          },
+          "params": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "type": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": -2147483648,
+                    "maximum": 2147483647
+                  }
+                ]
+              },
+              "format": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": -2147483648,
+                    "maximum": 2147483647
+                  }
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "type",
+              "format"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "expected_session_path",
+          "acknowledge_host_limitations",
+          "params"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "ui_clip_gain_experimental",
+      "description": "Experimental foreground Clip Gain read or edit bound to an exact selected clip. Requires editing permission and foreground acknowledgement. Unsupported structures fail closed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "ui_send_experimental",
+      "description": "Experimental foreground Send assignment or static level on the selected track and slot. Requires routing permission and foreground acknowledgement.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "ui_plugin_experimental",
+      "description": "Experimental foreground insert or parameter operation bound to the selected track, insert slot and plugin. Requires mix permission and foreground acknowledgement.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "ui_track_structure_experimental",
+      "description": "Experimental foreground move to folder or reorder. Requires tracks and navigation permissions; routing permission is additionally required for routing folder assignment.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "ui_atmos_object_experimental",
+      "description": "Experimental foreground external Renderer output mapping and Object assignment. Requires routing and navigation permissions and explicit confirmation that the track is not LFE.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expected_session_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "acknowledge_foreground_control": {
+            "type": "boolean",
+            "const": true
+          },
+          "action": {
+            "type": "string",
+            "const": "create_map_and_assign"
+          },
+          "track_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "output_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "object_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "renderer_id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 128
+          },
+          "object_group": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "acknowledge_track_is_not_lfe": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "expected_session_path",
+          "acknowledge_foreground_control",
+          "action",
+          "track_id",
+          "output_name",
+          "object_name",
+          "renderer_id",
+          "acknowledge_track_is_not_lfe"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
         "openWorldHint": false
       },
       "execution": {

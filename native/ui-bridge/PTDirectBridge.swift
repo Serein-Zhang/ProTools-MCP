@@ -384,6 +384,11 @@ private final class Bridge {
     private var selectedTrackRow: AXUIElement?
     private var selectedTrackName: String?
     private var selectedTrackGeneration = 0
+    private var selectedTrackHeader: AXUIElement?
+    #if PT_EXPERIMENTAL_WORKFLOWS
+    private var workflowPreviousRows: [AXUIElement] = []
+    private var workflowSelectionGeneration = 0
+    #endif
     private var trackHeaderCache: [(header: AXUIElement, name: String, headerLabel: String)] = []
     private var trackHeaderCacheAt: Double = 0
     private var trackHeaderCacheWindow: AXUIElement?
@@ -400,7 +405,8 @@ private final class Bridge {
     }
 
     private func running() -> NSRunningApplication? {
-        NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first { !$0.isTerminated }
+        let instances = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter { !$0.isTerminated }
+        return instances.count == 1 ? instances[0] : nil
     }
     private func updateApplication(_ app: NSRunningApplication) -> AXUIElement {
         if app.processIdentifier != cachedPid || application == nil {
@@ -411,6 +417,10 @@ private final class Bridge {
             menuEntries = []; specTargets = [:]; closeSessionEntry = nil; windowMixEntry = nil
             scanAt = 0; scanComplete = false; controls = [:]; controlsAt = 0
             sessionGeneration += 1; sessionIdentity = nil; sessionWindows = []; sessionWindowIDs = []
+            selectedTrackName = nil; selectedTrackRow = nil; selectedTrackHeader = nil
+            #if PT_EXPERIMENTAL_WORKFLOWS
+            workflowPreviousRows.removeAll()
+            #endif
             trackHeaderCache = []; trackHeaderCacheAt = 0; trackHeaderCacheWindow = nil; trackHeaderCacheCount = 0
             mixGroupsCache = nil; mixGroupsCacheAt = 0; mixGroupsCacheToken = nil
             closedSuiteWindowIDs = []
@@ -838,8 +848,9 @@ private final class Bridge {
             matchedPair = matches[0]
         }
         guard let (header, name) = matchedPair else { return nil }
-        if selectedTrackName != name || selectedTrackRow.map({ CFEqual($0, rows[0]) }) != true {
-            selectedTrackGeneration += 1; selectedTrackName = name; selectedTrackRow = rows[0]
+        if selectedTrackName != name || selectedTrackRow.map({ CFEqual($0, rows[0]) }) != true ||
+            selectedTrackHeader.map({ CFEqual($0, header) }) != true {
+            selectedTrackGeneration += 1; selectedTrackName = name; selectedTrackRow = rows[0]; selectedTrackHeader = header
         }
         let digest = SHA256.hash(data: Data("\(sessionSalt):\(token):\(selectedTrackGeneration):\(name)".utf8))
         let trackToken = digest.map { String(format: "%02x", $0) }.joined()
@@ -1696,6 +1707,9 @@ private final class Bridge {
         state["commands"] = commandStates
         let selected = selectedTrack(ax, token: token, cache: cache)
         state["selectedTrackToken"] = selected?.token as Any? ?? null
+        #if PT_EXPERIMENTAL_WORKFLOWS
+        state["selectedTracksToken"] = workflowMultiSelectionToken(selected == nil ? workflowSelectedRows(cache.windows) : nil, session: token) as Any? ?? null
+        #endif
         state["selectedTrackName"] = selected?.name as Any? ?? null
         let counterToken = editCounterToken(ax, sessionToken: token, track: selected, cache: cache)
         state["editCounterToken"] = counterToken as Any? ?? null
@@ -1791,7 +1805,8 @@ private final class Bridge {
               CGPreflightPostEventAccess(), raiseEditWindow(ax, deadline: deadline) else { return result(false, "clip_gain_context_unavailable") }
         for _ in 0..<abs(ticks) {
             let stopped = request["transportState"] as? String == "TransportStopped" || (request["transportState"] == nil && request["transportStopped"] as? Bool == true)
-            guard now() < deadline, stopped, transportEvidenceAllowsAdjustment(request, maxAge: 1500), frontmost(app), windowKind(ax) == "edit", modal(ax) == false, textFocus(ax) == false,
+            guard now() < deadline, running()?.processIdentifier == app.processIdentifier, stopped,
+                  transportEvidenceAllowsAdjustment(request, maxAge: 1500), frontmost(app), windowKind(ax) == "edit", modal(ax) == false, textFocus(ax) == false,
                   sessionToken(ax, session: sessionOpen()) == token, let track = selectedTrack(ax, token: token), track.token == trackToken,
                   editCounterToken(ax, sessionToken: token, track: track) == expectedCounter else { return result(false, "clip_gain_selection_changed") }
             // Fixed Avid default shortcut only. No caller-provided keys, flags or
@@ -1879,6 +1894,9 @@ private final class Bridge {
             return out
         }
         guard let op = request["op"] as? String else { return failure("invalid_request") }
+        #if PT_EXPERIMENTAL_WORKFLOWS
+        if op == "workflow" { return handleExperimentalWorkflow(request) }
+        #endif
         if op == "snapshot" { return ["id": id, "ok": true, "state": snapshot()] }
         if op == "guard" {
             let state = guardState()

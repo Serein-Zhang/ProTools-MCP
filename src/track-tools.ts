@@ -24,6 +24,73 @@ export const TRACK_FORMATS = ['Mono', 'Stereo', 'LCR', 'LCRS', 'Quad', '5_0', '5
 export const TRACK_TIMEBASES = ['TTimebase_Samples', 'TTimebase_Ticks', 'TTimebase_None'] as const;
 export const TRACK_HEIGHTS = ['THeight_Micro', 'THeight_Mini', 'THeight_Small', 'THeight_Medium', 'THeight_Large',
   'THeight_Jumbo', 'THeight_Extreme', 'THeight_FitToWindow'] as const;
+export const trackInsertionPositions = ['TIPoint_Before', 'TIPoint_After', 'TIPoint_First', 'TIPoint_Last'] as const;
+type TrackInsertionPosition = typeof trackInsertionPositions[number];
+type TrackInsertionErrorCode = 'invalid_insertion' | 'reference_track_not_found' | 'ambiguous_reference_track' | 'insertion_unverified';
+
+export class TrackInsertionError extends Error {
+  constructor(readonly errorCode: TrackInsertionErrorCode, message: string) {
+    super(message);
+    this.name = 'TrackInsertionError';
+  }
+}
+
+const isTrackInsertionPosition = (value: unknown): value is TrackInsertionPosition =>
+  typeof value === 'string' && trackInsertionPositions.some(position => position === value);
+const parentFolderId = (track: Row): string | undefined => {
+  const value = track.parent_folder_id;
+  return value === null || value === undefined || value === '' ? '' : typeof value === 'string' ? value : undefined;
+};
+function knownNewTrackIds(response: Row, created: Row[] = []): string[] {
+  const returned = Array.isArray(response.created_track_ids) ? response.created_track_ids.filter((id): id is string => typeof id === 'string') : [];
+  const readback = created.flatMap(track => typeof track.id === 'string' ? [track.id] : []);
+  return [...new Set([...returned, ...readback])];
+}
+
+const INVALID_TRACK_INDEX = 'The complete track snapshot must have a unique, non-negative integer index for every track';
+function tracksInIndexOrder(tracks: Row[]): Row[] | undefined {
+  const indices = new Set<number>();
+  let previous = -1;
+  let ordered = true;
+  for (const track of tracks) {
+    const index = track.index;
+    if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0 || indices.has(index)) return undefined;
+    indices.add(index);
+    if (index < previous) ordered = false;
+    previous = index;
+  }
+  return ordered ? tracks : [...tracks].sort((a, b) => (a.index as number) - (b.index as number));
+}
+
+
+function insertionMismatch(before: Row[], after: Row[], created: Row[], position: TrackInsertionPosition,
+  referenceId: string | undefined, expectedParentId: string): string | undefined {
+  const previousIds = new Set(before.map(track => track.id));
+  const survivingIds = after.filter(track => previousIds.has(track.id)).map(track => track.id);
+  if (!isDeepStrictEqual(survivingIds, before.map(track => track.id))) return 'Existing track order changed';
+  const afterById = new Map(after.map(track => [track.id, track]));
+  for (const old of before) {
+    const oldParent = parentFolderId(old), actual = afterById.get(old.id);
+    const actualParent = actual ? parentFolderId(actual) : undefined;
+    if (oldParent === undefined || actualParent === undefined || oldParent !== actualParent) return `Parent folder changed for existing track ${String(old.id)}`;
+  }
+  if (created.some(track => parentFolderId(track) !== expectedParentId)) return 'New tracks were not read back in the requested parent folder';
+  const previousSiblings = before.filter(track => parentFolderId(track) === expectedParentId).map(track => track.id);
+  const actualSiblings = after.filter(track => parentFolderId(track) === expectedParentId).map(track => track.id);
+  const insertedIds = after.filter(track => !previousIds.has(track.id) && parentFolderId(track) === expectedParentId).map(track => track.id);
+  let insertionIndex: number;
+  if (position === 'TIPoint_First') insertionIndex = 0;
+  else if (position === 'TIPoint_Last') insertionIndex = previousSiblings.length;
+  else {
+    const referenceIndex = previousSiblings.indexOf(referenceId);
+    if (referenceIndex < 0) return 'Reference track was not present in its expected parent folder';
+    insertionIndex = referenceIndex + (position === 'TIPoint_After' ? 1 : 0);
+  }
+  const expectedSiblings = [...previousSiblings];
+  expectedSiblings.splice(insertionIndex, 0, ...insertedIds);
+  if (!isDeepStrictEqual(actualSiblings, expectedSiblings)) return 'New tracks were not read back at the requested sibling position';
+  return undefined;
+}
 
 const obj = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const tracksById = (tracks: Row[]): Map<unknown, Row> => new Map(tracks.map(track => [track.id, track]));
@@ -108,9 +175,12 @@ export class TrackTools {
     return target;
   }
 
-  private async preflight(before: Row[]): Promise<void> {
+  private async preflight(before: Row[], orderByIndex = false): Promise<void> {
     await this.context.assertIdentity();
-    if (!isDeepStrictEqual(await this.snapshot(), before)) throw new Error('Tracks changed during preflight; no mutation was sent');
+    const snapshot = await this.snapshot();
+    const current = orderByIndex ? tracksInIndexOrder(snapshot) : snapshot;
+    if (!current) throw new TrackInsertionError('invalid_insertion', `${INVALID_TRACK_INDEX}; no mutation was sent`);
+    if (!isDeepStrictEqual(current, before)) throw new Error('Tracks changed during preflight; no mutation was sent');
     await this.context.requireStopped();
   }
 
@@ -128,16 +198,87 @@ export class TrackTools {
     const type = choice(args.type, 'type', TRACK_TYPES);
     const format = choice(args.format, 'format', TRACK_FORMATS);
     const timebase = choice(args.timebase, 'timebase', TRACK_TIMEBASES);
+    const explicitInsertion = args.insertion_point_position !== undefined;
+    let insertionPosition: TrackInsertionPosition = 'TIPoint_Last';
+    let referenceName: string | undefined;
+    if (explicitInsertion) {
+      if (!isTrackInsertionPosition(args.insertion_point_position)) {
+        throw new TrackInsertionError('invalid_insertion', 'Invalid insertion_point_position');
+      }
+      insertionPosition = args.insertion_point_position;
+      const needsReference = insertionPosition === 'TIPoint_Before' || insertionPosition === 'TIPoint_After';
+      if (needsReference) {
+        try {
+          referenceName = text(args.insertion_point_track_name, 'insertion_point_track_name');
+        } catch {
+          throw new TrackInsertionError('invalid_insertion', 'Before/After insertion requires a valid insertion_point_track_name');
+        }
+      } else if (Object.hasOwn(args, 'insertion_point_track_name')) {
+        throw new TrackInsertionError('invalid_insertion', 'First/Last insertion does not accept insertion_point_track_name');
+      }
+    } else if (Object.hasOwn(args, 'insertion_point_track_name')) {
+      throw new TrackInsertionError('invalid_insertion', 'insertion_point_track_name requires an explicit Before/After insertion position');
+    }
+
     await this.context.requireStopped();
     const before = await this.snapshot();
-    await this.preflight(before);
-    const response = await this.context.request('CreateNewTracks', { number_of_tracks: count, track_name: name,
-      track_type: type, track_format: format, track_timebase: timebase, insertion_point_position: 'TIPoint_Last' });
-    await this.context.assertIdentity();
-    const after = await this.snapshot();
-    this.assertSurvivors(before, tracksById(after));
-    const previousIds = new Set(before.map(t => t.id));
-    const created = after.filter(t => !previousIds.has(t.id));
+    let orderedBefore = before;
+    let reference: Row | undefined;
+    let expectedParentId = '';
+    if (explicitInsertion) {
+      const ordered = tracksInIndexOrder(before);
+      if (!ordered) throw new TrackInsertionError('invalid_insertion', `${INVALID_TRACK_INDEX}; no mutation was sent`);
+      orderedBefore = ordered;
+      if (before.some(track => parentFolderId(track) === undefined)) {
+        throw new TrackInsertionError('invalid_insertion', 'The complete track snapshot has an unreadable parent folder ID');
+      }
+      if (referenceName !== undefined) {
+        const matches = before.filter(track => track.name === referenceName);
+        if (matches.length === 0) throw new TrackInsertionError('reference_track_not_found', `No track has the exact name "${referenceName}"`);
+        if (matches.length > 1) throw new TrackInsertionError('ambiguous_reference_track', `More than one track has the exact name "${referenceName}"`);
+        reference = matches[0]!;
+        expectedParentId = parentFolderId(reference)!;
+      }
+    }
+    await this.preflight(orderedBefore, explicitInsertion);
+    const params: Row = { number_of_tracks: count, track_name: name, track_type: type, track_format: format,
+      track_timebase: timebase, insertion_point_position: insertionPosition };
+    if (referenceName !== undefined) params.insertion_point_track_name = referenceName;
+    const response = await this.context.request('CreateNewTracks', params);
+    const insertionFailure = (reason: string, created: Row[] = []): TrackInsertionError => {
+      const ids = knownNewTrackIds(response, created);
+      const knownIds = ids.length ? JSON.stringify(ids) : 'unavailable from the host response and track-list readback';
+      return new TrackInsertionError('insertion_unverified', `${reason}. New track IDs: ${knownIds}. Do not resubmit automatically.`);
+    };
+    try {
+      await this.context.assertIdentity();
+    } catch (error) {
+      if (!explicitInsertion) throw error;
+      throw insertionFailure(`Track creation returned, but session identity could not be verified: ${String(error instanceof Error ? error.message : error)}`);
+    }
+    let after: Row[];
+    try {
+      after = await this.snapshot();
+    } catch (error) {
+      if (!explicitInsertion) throw error;
+      throw insertionFailure(`Track creation could not be verified because the complete track snapshot failed: ${String(error instanceof Error ? error.message : error)}`);
+    }
+    const previousIds = new Set(before.map(track => track.id));
+    if (explicitInsertion) {
+      const ordered = tracksInIndexOrder(after);
+      if (!ordered) {
+        throw insertionFailure(`Track creation could not be verified: ${INVALID_TRACK_INDEX}`,
+          after.filter(track => !previousIds.has(track.id)));
+      }
+      after = ordered;
+    }
+    const created = after.filter(track => !previousIds.has(track.id));
+    try {
+      this.assertSurvivors(before, tracksById(after));
+    } catch (error) {
+      if (!explicitInsertion) throw error;
+      throw insertionFailure(String(error instanceof Error ? error.message : error), created);
+    }
     let mismatch = created.length !== count || after.length !== before.length + count;
     if (response.number_of_tracks !== undefined && response.number_of_tracks !== count) mismatch = true;
     for (const track of created) {
@@ -147,13 +288,28 @@ export class TrackTools {
       if (response[field] !== undefined) {
         const returned = response[field];
         if (!Array.isArray(returned) || returned.length !== count || new Set(returned).size !== count ||
-            !isDeepStrictEqual([...returned].sort(), created.map(t => t[key]).sort())) mismatch = true;
+            !isDeepStrictEqual([...returned].sort(), created.map(track => track[key]).sort())) mismatch = true;
       }
     }
-    if (mismatch) throw new Error(`Track creation readback did not match count/type/format/timebase or returned IDs. New track IDs: ${JSON.stringify(created.map(t => t.id))}. Do not resubmit automatically.`);
+    const placementMismatch = explicitInsertion
+      ? insertionMismatch(orderedBefore, after, created, insertionPosition, reference?.id as string | undefined, expectedParentId)
+      : undefined;
+    if (mismatch || placementMismatch) {
+      if (explicitInsertion) {
+        throw insertionFailure(`Track creation readback did not match count/type/format/timebase/returned IDs or requested placement${placementMismatch ? `: ${placementMismatch}` : ''}`, created);
+      }
+      throw new Error(`Track creation readback did not match count/type/format/timebase or returned IDs. New track IDs: ${JSON.stringify(created.map(track => track.id))}. Do not resubmit automatically.`);
+    }
+    const insertion = explicitInsertion
+      ? { insertion_point_position: insertionPosition,
+        ...(reference ? { insertion_point_track_id: reference.id, insertion_point_track_name: reference.name } : {}) }
+      : undefined;
     return { changed: true, created_tracks: created, requested_name: name,
-      exact_names: created.every(t => t.name === name), response, verified: true, ...await this.defaultRouting(created, before),
-      verification_scope: 'New track identities, count, name prefix, type, format and timebase. Pro Tools may suffix names and change selection. default_outputs are read once and reported, not chosen by this tool.' };
+      exact_names: created.every(track => track.name === name), response, ...(insertion ? { insertion } : {}),
+      verified: true, ...await this.defaultRouting(created, before),
+      verification_scope: explicitInsertion
+        ? 'New track identities, count, name prefix, type, format and timebase; the complete track readback verified the requested parent folder and sibling position, with existing track order and parent folders unchanged. Pro Tools may suffix names and change selection. default_outputs are read once and reported, not chosen by this tool.'
+        : 'New track identities, count, name prefix, type, format and timebase. Pro Tools may suffix names and change selection. default_outputs are read once and reported, not chosen by this tool.' };
   }
 
   private async delete(args: Row): Promise<Row> {

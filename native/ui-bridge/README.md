@@ -23,6 +23,14 @@ settings page and selects the app in Finder. The command may open a system
 prompt or Settings and must be run explicitly by the user. The MCP server does
 not invoke it at startup. Snapshots report `fullDiskAccess` (true/false, null
 when unknown).
+## Experimental workflow protocol
+
+`op:"workflow"` uses `workflowVersion:1` and one of `clip_gain`, `send`, `plugin`, `track_structure`, or `atmos_object`. The server supplies fresh PID, session token, selected-track evidence, stopped/unarmed transport timestamp, an eight-second native deadline, and explicit foreground acknowledgement. Arguments are fixed domain fields; callers cannot supply scripts, coordinates, menus, keystrokes, or AX paths. JSONL requests remain limited to 16384 bytes.
+
+Each request runs one bounded workflow. Guards and semantic AX identity checks are repeated; only the workflow's own identifiable dialogs and text fields are allowed. Stages distinguish foreground, navigation and target effects. A timeout, partially delivered action, changed session or uncertain AX result is `outcome_unknown`; do not replay or automatically cancel/undo. The service retains its UI lock until the matching helper reply or helper exit. An older helper without workflow support reports `unknown_command`.
+
+These workflows have not been tested on a live Pro Tools session. A missing or ambiguous structure is refused, not guessed. Point insertion or update requires identifiable sample-bound controls, visible ruler anchors and a successful hit test; multi-track drag is refused when preserving selection cannot be established. Atmos output verification is not a claim of external Renderer connectivity.
+
 
 Requests:
 

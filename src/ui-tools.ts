@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'node:util';
 import { readFileSync } from 'node:fs';
 import type { Permission } from './policy.js';
 import type { UiGateway } from './ui-bridge.js';
@@ -22,8 +21,6 @@ export interface UiContext {
   assertIdentity(): Promise<void>;
   /** Check for cancellation immediately before the first native action. */
   beginWrite?(): void;
-  /** Fresh PTSL edit selection (samples and per-track selection flags) for comparing before and after a clip-gain nudge. */
-  editSelection?(): Promise<unknown>;
 }
 const rec = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 
@@ -45,6 +42,15 @@ export function loadUiCatalog(path: string): UiCommand[] {
 export class UiTools {
   private readonly commands: Map<string, UiCommand>;
   constructor(private readonly ui: UiGateway, catalog: readonly UiCommand[]) { this.commands = new Map(catalog.map(command => [command.id, command])); }
+
+  /** Passive workflow preflight; no activation or permission prompt. */
+  async workflowSnapshot(): Promise<Row> { return this.snapshot(); }
+
+  /** The settlement signal outlives a client timeout, so the caller can retain the UI lock. */
+  workflow(fields: Row): { response: Promise<Row>; settled: Promise<void> } {
+    if (!this.ui.requestWorkflow) throw new Error('The UI helper transport does not support workflow requests');
+    return this.ui.requestWorkflow(fields, 9000);
+  }
 
   /** Permission a tool call needs before any helper or host contact; undefined for reads. */
   permissionFor(tool: string, args: Row): Permission | undefined {
@@ -208,38 +214,18 @@ export class UiTools {
         fields.expectedEditCounterToken = state.editCounterToken;
       }
     }
-    const selectionBefore = control === 'clip_gain' ? await context.editSelection?.() : undefined;
     context.beginWrite?.();
-    let response = await this.ui.request('adjust', { ...fields, deadline: Date.now() + 8000 }, 9000);
-    let continued: Row | undefined;
-    const first = response.stepsCompleted;
-    // Observed: the first clip-gain nudge after a selection change stops part-way with
-    // clip_gain_selection_changed although PTSL shows the same range and tracks. The edit window's
-    // counters refresh only once the helper brings it forward, so the token taken before was stale.
-    // The stop is exact (stepsCompleted keys were sent), so when PTSL confirms nothing changed the
-    // remaining steps are sent once against a fresh token.
-    if (control === 'clip_gain' && response.outcome === 'clip_gain_selection_changed' && typeof first === 'number' && Number.isInteger(first) &&
-        first >= 0 && first < Math.abs(ticks) && response.delivered === (first > 0) && selectionBefore !== undefined) {
-      const selectionAfter = await context.editSelection!();
-      const fresh = await this.snapshot();
-      const same = isDeepStrictEqual(selectionBefore, selectionAfter) && fresh.sessionToken === state.sessionToken && fresh.pid === state.pid &&
-        fresh.selectedTrackToken === state.selectedTrackToken && typeof fresh.editCounterToken === 'string' && fresh.modal === false && fresh.textFocus === false;
-      continued = { first_outcome: response.outcome, first_steps: first, selection_unchanged: same };
-      if (same) {
-        await context.assertIdentity();
-        const remaining = Math.sign(ticks) * (Math.abs(ticks) - first);
-        const second = await this.ui.request('adjust', { ...fields, ticks: remaining, expectedEditCounterToken: fresh.editCounterToken,
-          ...await this.transportEvidence(context, true), deadline: Date.now() + 8000 }, 9000);
-        response = { ...second, stepsCompleted: first + Number(second.stepsCompleted ?? 0), delivered: first > 0 ? true : second.delivered };
-      }
-    }
-    const steps = Number(response.stepsCompleted ?? 0);
-    return this.outcome(response, { control, ticks, selected_track_name: state.selectedTrackName ?? null,
+    const response = await this.ui.request('adjust', { ...fields, deadline: Date.now() + 8000 }, 9000);
+    const reported = response.stepsCompleted;
+    const steps = typeof reported === 'number' && Number.isInteger(reported) && reported >= 0 && reported <= Math.abs(ticks)
+      ? reported : response.delivered === false ? 0 : null;
+    const result = this.outcome(response, { control, ticks, selected_track_name: state.selectedTrackName ?? null,
       ...(control === 'clip_gain'
         // The helper reports the control's label here ("Clip Gain"), not a level; the clip's dB is not readable through it.
-        ? { value_before: typeof live.value === 'number' ? live.value : null, estimated_change_db: Number.isInteger(steps) ? Math.sign(ticks) * steps * 0.5 : null,
-          estimate_note: 'Assumes the Pro Tools default Clip Gain Nudge of 0.5 dB per step (Preferences > Editing); the clip\'s absolute gain is not read.',
-          ...(continued ? { continued_after_selection_check: continued, ...(continued.selection_unchanged ? {} : { remaining_ticks: Math.sign(ticks) * (Math.abs(ticks) - Number(first)) }) } : {}) }
+        ? { value_before: typeof live.value === 'number' ? live.value : null, estimated_change_db: steps === null ? null : Math.sign(ticks) * steps * 0.5,
+          estimate_note: 'Assumes the Pro Tools default Clip Gain Nudge of 0.5 dB per step (Preferences > Editing); the clip\'s absolute gain is not read.' }
         : { value_before: live.value ?? null }) });
+    if (control === 'clip_gain') result.stepsCompleted = steps;
+    return result;
   }
 }

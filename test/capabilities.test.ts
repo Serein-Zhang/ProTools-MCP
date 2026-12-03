@@ -124,5 +124,10 @@ test('static discovery data does not embed session paths, user paths or SDK desc
 test('CreateSignalPath carries the observed 26.11 host limitation and points to the UI route', () => {
   const capability = getCapabilityForCommand('CreateSignalPath')!;
   assert.equal(capability.availability, 'known-host-limitation');
-  assert.ok(capability.notes.some(n => /not yet implemented/.test(n) && /New Track/.test(n)));
+  const notes = capability.notes.join(' ');
+  assert.match(notes, /SPType_Bus.*not yet implemented/);
+  assert.match(notes, /SPType_RendererObject\/RendererBed.*internal global renderer/);
+  assert.match(notes, /New Track/);
+  assert.match(notes, /create_signal_path_experimental/);
+  assert.match(getCapabilityForCommand('SetTrackControlBreakpoints')!.notes.join(' '), /set_track_automation_curve_experimental/);
 });

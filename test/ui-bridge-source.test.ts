@@ -12,7 +12,7 @@ const root = projectRoot(import.meta.url);
 const bridge = join(root, 'native/ui-bridge');
 
 test('the UI bridge sources and command list are all in this repository', () => {
-  for (const file of ['PTDirectBridge.swift', 'WindowVisibility.swift', 'README.md', 'commands.json', 'tests/window-visibility/main.swift']) {
+  for (const file of ['PTDirectBridge.swift', 'WindowVisibility.swift', 'WorkflowCore.swift', 'WorkflowAX.swift', 'ClipGainWorkflow.swift', 'SendWorkflow.swift', 'PluginWorkflow.swift', 'TrackStructureWorkflow.swift', 'AtmosWorkflow.swift', 'README.md', 'commands.json', 'tests/window-visibility/main.swift', 'tests/workflow/main.swift']) {
     assert.ok(existsSync(join(bridge, file)), `native/ui-bridge/${file} is missing`);
   }
   const build = readFileSync(join(root, 'native/build.sh'), 'utf8').split('\n').filter(line => !line.trimStart().startsWith('#')).join('\n');

@@ -1,9 +1,9 @@
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { normalizeTaskStatus, PtslCommandError, type PtslGateway, type PtslResult } from './ptsl.js';
+import { normalizeTaskStatus, PtslCommandError, ptslReadRejection, type PtslGateway, type PtslResult } from './ptsl.js';
 import { COMMANDS, type CommandEffect } from './commands.js';
 import type { CatalogCommand, PtslCatalog } from './catalog.js';
-import { commandPolicy, type Permission } from './policy.js';
+import { assertQuitProToolsBlocked, commandPolicy, type Permission } from './policy.js';
 import { frameRate, noAudioPull, parseTimecode, sampleRate, samplesToTimecode } from './timecode.js';
 import { TrackTools } from './track-tools.js';
 import { SettingsTools, settingsToolNames } from './settings-tools.js';
@@ -16,15 +16,20 @@ import { MarkerTools, type MarkerContext } from './marker-tools.js';
 import { WorkflowTools, type WorkflowContext } from './workflow-tools.js';
 import { InspectionTools, fieldList, pickField, type InspectionContext } from './inspection-tools.js';
 import { AutomationCurveError, readAutomationCurve } from './automation-tools.js';
+import { PlaylistError, readPlaylistPage, type PlaylistCommand, type PlaylistTool } from './playlist-tools.js';
 import { createPtslCurveDocument } from './automation-curve-document.js';
 import { prepareCurveDestination, publishCurveFile } from './automation-curve-file.js';
 import { encodeCurveDocument } from './automation-curve-schema.js';
 import { TrackStateTools, trackState, type TrackStateContext } from './track-state-tools.js';
 import { samePath } from './session-path.js';
+import { experimentalFailure, experimentalToolDefinitions, experimentalToolNames } from './experimental-contract.js';
+import { createSignalPath, ExperimentalError, writeAutomation } from './experimental-ptsl.js';
+import { runUiWorkflow } from './ui-workflow-tools.js';
 
 export type { Permission } from './policy.js';
 export type CatalogAccess = Pick<PtslCatalog, 'search' | 'describe' | 'describeType' | 'validateRequest' | 'getCommand'>;
-export interface ServiceOptions { permissions?: Permission[]; expectedSessionPath?: string; catalog?: CatalogAccess; ui?: UiTools; hui?: HuiTools; host?: HostProbe }
+export interface ServiceOptions { permissions?: Permission[]; expectedSessionPath?: string; catalog?: CatalogAccess; ui?: UiTools; hui?: HuiTools; host?: HostProbe;
+  uiWorkflowLock?: () => Promise<() => Promise<void>> }
 type Row = Record<string, unknown>;
 type CommandName = Parameters<PtslGateway['request']>[0];
 interface Identity { name: string; path: string }
@@ -42,11 +47,14 @@ const permissionFor: Record<string, Permission> = {
 };
 const timeTypes = { samples: 'TLType_Samples', ticks: 'TLType_Ticks', frames: 'TLType_Frames', min_secs: 'TLType_MinSecs',
   timecode: 'TLType_TimeCode', bars_beats: 'TLType_BarsBeats', feet_frames: 'TLType_FeetFrames', seconds: 'TLType_Seconds' } as const;
+// Pin read-only native IDs independently of the configured descriptor.
+const playlistCommandIds: Record<PlaylistCommand, number> = { GetTrackPlaylists: 154, GetPlaylistElements: 158 };
 const tools = new Set(['get_session_info', 'get_track_list', 'get_timeline_clips', 'get_session_report', 'get_timeline_selection',
   'get_markers', 'get_transport_state', 'get_clip_list', 'convert_time', 'get_task_status', 'set_track_state',
   'get_capabilities', 'get_track_outputs', 'get_track_automation_curve', 'get_signal_paths', 'set_track_properties', 'get_edit_selection',
+  'get_track_playlists', 'get_playlist_elements',
   'session_command', 'media_command', 'history_command', ...settingsToolNames,
-  'list_commands', 'describe_command', 'execute_command', ...uiToolNames, ...huiToolNames, ...Object.keys(permissionFor)]);
+  'list_commands', 'describe_command', 'execute_command', ...uiToolNames, ...huiToolNames, ...experimentalToolNames, ...Object.keys(permissionFor)]);
 const rec = (v: unknown): Row => typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Row : {};
 function str(v: unknown, label: string, allowEmpty = false): string {
   if (typeof v !== 'string' || (!allowEmpty && !v.trim()) || v.includes('\0')) throw new Error(`Invalid ${label}`);
@@ -79,13 +87,17 @@ export class ProToolsService {
   private preflightSignal?: AbortSignal;
   private lastIdentity?: Identity;
   private pendingWrite?: { command: string; taskId?: string; openPath?: string };
+  private pendingSelectionRelease?: () => Promise<void>;
+  private uiWorkflowPending = false;
   private readonly host: HostProbe;
+  private readonly uiWorkflowLock?: () => Promise<() => Promise<void>>;
 
   constructor(private readonly gateway: PtslGateway, options: ServiceOptions = {}) {
     this.permissions = new Set(options.permissions ?? []);
     this.ui = options.ui;
     this.hui = options.hui;
     this.configuredPath = options.expectedSessionPath === undefined ? undefined : validPath(options.expectedSessionPath);
+    this.uiWorkflowLock = options.uiWorkflowLock;
     this.catalog = options.catalog;
     this.host = options.host ?? systemHost;
   }
@@ -132,20 +144,25 @@ export class ProToolsService {
   }
 
   private rememberPendingWrite(error: unknown, write: boolean, command: string): void {
-    if (!write || !(error instanceof PtslCommandError) || error.command.replace(/^CId_/, '') !== command.replace(/^CId_/, '')) return;
-    // A malformed body must not hide an explicitly running envelope status.
-    // Registration failures are a different command, before the write is sent.
+    if (!write) return;
+    if (!(error instanceof PtslCommandError)) {
+      if (error instanceof Error && /deadline exceeded/i.test(error.message)) this.pendingWrite = { command };
+      return;
+    }
+    if (error.command.replace(/^CId_/, '') !== command.replace(/^CId_/, '')) return;
+    // Preserve task handles even for malformed or otherwise ambiguous responses.
     const status = normalizeTaskStatus(error.header.status);
-    if (['pending', 'waiting_for_user_input'].includes(error.outcome) || status !== undefined && [0, 1, 2, 5].includes(status)) {
+    if (error.outcome !== 'failed' || status !== undefined && [0, 1, 2, 5].includes(status)) {
       this.pendingWrite = { command: error.command, taskId: error.taskId };
     }
   }
 
   private assertNoPendingWrite(): void {
+    if (this.uiWorkflowPending) throw new Error('Mutations blocked: a native UI workflow is still running after its caller stopped waiting. Do not replay it.');
     if (!this.pendingWrite) return;
     const { command, taskId, openPath } = this.pendingWrite;
     if (openPath) throw new Error(`Mutations blocked: Pro Tools may still be opening ${openPath}. Call get_session_info; it lifts this block once that session is open or the open has clearly ended. Do not send open again.`);
-    throw new Error(`Mutations blocked: ${command} is still pending or waiting for user input. ${taskId ? `Query task_id ${taskId} with get_task_status; do not resubmit the original command.` : 'No task_id was returned. Inspect Pro Tools; this process remains blocked until restart.'}`);
+    throw new Error(`Mutations blocked: the outcome of ${command} is not settled. ${taskId ? `Query task_id ${taskId} with get_task_status; do not resubmit the original command.` : `No task_id was returned. Inspect Pro Tools; this process remains blocked until restart.${this.pendingSelectionRelease ? ' The UI lock must also be recovered manually after confirming Pro Tools is idle.' : ''}`}`);
   }
 
   private async identity(): Promise<Identity> {
@@ -164,6 +181,7 @@ export class ProToolsService {
   private async run(toolName: string, args: Row): Promise<Row> {
     if (!tools.has(toolName)) throw new Error(`Unknown tool: ${toolName}`);
     this.warnings = [];
+    if (experimentalToolNames.includes(toolName)) return this.runExperimental(toolName, args);
     if (toolName === 'list_commands' || toolName === 'describe_command') return this.discover(toolName, args);
     if (toolName === 'execute_command') return this.executeCommand(args);
     if (['session_command', 'media_command', 'history_command'].includes(toolName)) return new WorkflowTools(this.workflowContext()).workflow(toolName, args);
@@ -175,6 +193,7 @@ export class ProToolsService {
     }
     if (toolName === 'get_task_status') return this.getTaskStatus(args);
     if (toolName === 'get_track_automation_curve') return this.trackAutomationCurve(args);
+    if (toolName === 'get_track_playlists' || toolName === 'get_playlist_elements') return this.playlistPage(toolName, args);
     const ui = (uiToolNames as readonly string[]).includes(toolName) ? this.requireUi() : undefined;
     // UI state and the permission prompt do not depend on PTSL or an open session.
     if (ui && (toolName === 'ui_get_state' || toolName === 'ui_request_permission')) return { ...await ui.execute(toolName, args, this.uiContext()), warnings: this.warnings };
@@ -279,6 +298,124 @@ export class ProToolsService {
     return { session, ...result, warnings: this.warnings };
   }
 
+  private async runExperimental(toolName: string, args: Row): Promise<Row> {
+    const definition = experimentalToolDefinitions.find(value => value.name === toolName)!;
+    const parsed = definition.schema.safeParse(args);
+    const isUi = toolName.startsWith('ui_');
+    const extra = isUi ? { stages: [], foreground_effect: false }
+      : toolName === 'set_track_automation_curve_experimental'
+        ? { command: 'SetTrackControlBreakpoints', command_id: 150, track_id: null, track_name: null, value_unit: 'host_unspecified',
+          host_accepted: null, raw_host_response: null, snapshot_before: null, snapshot_after: null }
+        : { command: 'CreateSignalPath', command_id: 146, host_accepted: null, raw_host_response: null, signalpath_info: null };
+    if (!parsed.success) return experimentalFailure('invalid_request', 'Invalid experimental tool arguments.', extra);
+    const permissions: Permission[] = toolName === 'set_track_automation_curve_experimental' || toolName === 'ui_plugin_experimental' ? ['mix']
+      : toolName === 'ui_clip_gain_experimental' ? ['editing', 'navigation']
+      : toolName === 'ui_track_structure_experimental' ? ['tracks', 'navigation']
+      : toolName === 'ui_atmos_object_experimental' ? ['routing', 'navigation'] : ['routing'];
+    if (toolName === 'ui_track_structure_experimental' && args.folder_type === 'routing' && args.assign_tracks_to_folder === true) permissions.push('routing');
+    try {
+      for (const permission of permissions) {
+        if (!this.permissions.has(permission)) throw new ExperimentalError('permission_denied', `Permission denied: ${permission}.`);
+      }
+      try { this.assertNoPendingWrite(); } catch { throw new ExperimentalError('pending_write', 'A previous write is still pending; do not resubmit it.'); }
+      let expected: string;
+      try { expected = validPath(args.expected_session_path); } catch { throw new ExperimentalError('invalid_request', 'An exact absolute .ptx session path is required.'); }
+      if (this.configuredPath && this.configuredPath !== expected) throw new ExperimentalError('session_mismatch', 'The supplied path differs from the fixed session restriction.');
+      const session = await this.identityOrNone();
+      if (!session) throw new ExperimentalError('session_required', 'An open saved session is required.');
+      this.lastIdentity = session;
+      if (session.path !== expected) throw new ExperimentalError('session_mismatch', 'The supplied path does not exactly match the current session.');
+      const assertSession = async () => {
+        const current = await this.identityOrNone();
+        if (!current || current.path !== session.path || current.name !== session.name) throw new ExperimentalError('session_changed', 'The session changed during the operation.');
+      };
+      const requireStopped = async () => {
+        try { await this.requireStopped(); } catch { throw new ExperimentalError('stopped_unarmed_transport_required', 'The transport must be exactly stopped and unarmed.'); }
+      };
+      await assertSession(); await requireStopped();
+      let result: Row;
+      if (isUi) {
+        if (!this.ui) throw new ExperimentalError('ui_bridge_unavailable', 'The UI helper is not available.');
+        result = await runUiWorkflow(toolName, args, {
+          ui: this.ui, tracks: () => this.trackSnapshot(), assertSession, transport: () => this.transport(),
+          hasPermission: permission => this.permissions.has(permission),
+          holdPending: settled => {
+            this.uiWorkflowPending = true;
+            void settled.then(() => { this.uiWorkflowPending = false; }, () => { this.uiWorkflowPending = false; });
+          },
+          acquireLock: this.uiWorkflowLock,
+          editSelection: () => this.requestNative('GetEditSelection', { location_type: 'TLType_Samples' }),
+          trackOutputs: ids => this.requestNative('GetTrackMainOutputAssignments', { track_ids: ids }),
+          beginWrite: () => this.beginWrite(),
+          select: async (ids, onDispatch, retainLock) => {
+            const signal = this.preflightSignal;
+            try {
+              return await new EditTools({
+                request: async (name, body = {}) => {
+                  if (name !== 'SelectTracksByName') return this.requestNative(name, body);
+                  await assertSession(); await requireStopped();
+                  const catalog = this.catalog;
+                  if (!catalog || !this.gateway.requestKnownCommand) throw new ExperimentalError('catalog_unavailable', 'Validated selection requires the PTSL catalog.');
+                  let command: CatalogCommand;
+                  try { command = catalog.getCommand(name); } catch { throw new ExperimentalError('unsupported_command', 'The selection command is not available in the catalog.'); }
+                  if (command.id !== 73 || command.name.replace(/^CId_/, '') !== name || command.requestType !== 'ptsl.SelectTracksByNameRequestBody') {
+                    throw new ExperimentalError('catalog_unavailable', 'The selection command does not match the expected descriptor.');
+                  }
+                  const params = catalog.validateRequest(name, body);
+                  this.assertNoPendingWrite(); this.beginWrite();
+                  onDispatch();
+                  try {
+                    const response = await this.gateway.requestKnownCommand({ id: command.id, name: command.name, effect: 'navigation' }, params);
+                    this.warnings.push(...response.warnings);
+                    return response.body;
+                  } catch (error) {
+                    this.rememberPendingWrite(error, true, command.name);
+                    if (this.pendingWrite) {
+                      this.pendingSelectionRelease = retainLock();
+                      if (error instanceof Error) {
+                        const taskId = this.pendingWrite.taskId;
+                        error.message += taskId ? ` UI lock retained; query task_id ${taskId} with get_task_status before any further writes.`
+                          : ' No task_id was returned. Confirm Pro Tools is idle, then recover the retained /tmp/cw-pt-ui.lock manually and restart the service.';
+                      }
+                    }
+                    throw error;
+                  }
+                },
+                tracks: () => this.trackSnapshot(), clips: async () => [], assertIdentity: assertSession, requireStopped,
+              }).execute('select_tracks', { track_ids: ids, mode: 'replace' });
+            } finally { this.preflightSignal = signal; }
+          },
+        });
+      } else {
+        if (!this.catalog || !this.gateway.requestKnownCommand) throw new ExperimentalError('catalog_unavailable', 'A matching PTSL catalog and transport are required.');
+        const context = {
+          catalog: this.catalog, tracks: () => this.trackSnapshot(), assertSession, requireStopped,
+          read: (command: CatalogCommand, body: Row) => this.dispatchNative(command, body, 'read'),
+          send: async (command: CatalogCommand, body: Row, permission: 'mix' | 'routing') => {
+            assertQuitProToolsBlocked(command.name, command.id);
+            this.assertNoPendingWrite(); this.beginWrite();
+            try {
+              const response = await this.gateway.requestKnownCommand!({ id: command.id, name: command.name, effect: permission }, body);
+              this.warnings.push(...response.warnings);
+              return response;
+            } catch (error) {
+              this.rememberPendingWrite(error, true, command.name);
+              if (error instanceof PtslCommandError) this.warnings.push(...error.warnings);
+              throw error;
+            }
+          },
+        };
+        result = toolName === 'set_track_automation_curve_experimental'
+          ? await writeAutomation(args.params as Row, context) : await createSignalPath(args.params as Row, context);
+      }
+      return { ...result, warnings: this.warnings };
+    } catch (error) {
+      const code = error instanceof ExperimentalError ? error.code
+        : error instanceof Error && /permission denied/i.test(error.message) ? 'permission_denied' : 'outcome_unknown';
+      return experimentalFailure(code, error instanceof Error ? error.message : String(error), { ...extra, warnings: this.warnings });
+    }
+  }
+
   private inspectionContext(session: Identity): InspectionContext {
     return {
       sessionName: session.name,
@@ -299,15 +436,59 @@ export class ProToolsService {
     return this.hui;
   }
 
-  private uiContext(session?: Identity): { beginWrite(): void; transport(): Promise<{ state: string; record_armed: boolean }>; assertIdentity(): Promise<void>; editSelection(): Promise<unknown> } {
+  private uiContext(session?: Identity): { beginWrite(): void; transport(): Promise<{ state: string; record_armed: boolean }>; assertIdentity(): Promise<void> } {
     return { beginWrite: () => this.beginWrite(), transport: async () => await this.transport() as { state: string; record_armed: boolean },
-      assertIdentity: async () => { if (session) await this.assertIdentity(session); },
-      editSelection: async () => {
-        const selection = await this.requestNative('GetEditSelection', { location_type: 'TLType_Samples' });
-        const tracks = await this.trackSnapshot();
-        return { in: selection.in_time, out: selection.out_time,
-          tracks: tracks.map(t => [t.id, rec(t.track_attributes).has_edit_selection, rec(t.track_attributes).is_selected]) };
-      } };
+      assertIdentity: async () => { if (session) await this.assertIdentity(session); } };
+  }
+
+  private async playlistPage(tool: PlaylistTool, args: Row): Promise<Row> {
+    const catalog = this.catalog;
+    if (!catalog || !this.gateway.requestKnownCommand) {
+      throw new PlaylistError('catalog_unavailable', 'Playlist reads require the validated PTSL catalog transport and a command catalog matching Pro Tools.');
+    }
+    const name: PlaylistCommand = tool === 'get_track_playlists' ? 'GetTrackPlaylists' : 'GetPlaylistElements';
+    let command: CatalogCommand;
+    try { command = catalog.getCommand(name); }
+    catch (error) {
+      throw new PlaylistError('unsupported_command', `The configured PTSL catalog does not define ${name}.`, name, error);
+    }
+    if (command.id !== playlistCommandIds[name] || command.name.replace(/^CId_/, '') !== name ||
+        command.requestType !== `ptsl.${name}RequestBody` || commandPolicy(command.name).permission !== 'read') {
+      throw new PlaylistError('catalog_unavailable', `The configured PTSL catalog does not match the verified read-only contract for ${name}.`, name);
+    }
+    const session = await this.identity();
+    const assertSession = async () => {
+      const current = await this.identityOrNone();
+      if (!current || !same(session, current)) {
+        throw new PlaylistError('session_changed', 'Session changed during the playlist read; discard the result and inspect the current session.', name);
+      }
+    };
+    const result = await readPlaylistPage(tool, args, {
+      tracks: () => this.trackSnapshot(),
+      read: async (native, body) => {
+        if (native !== name) throw new PlaylistError('catalog_unavailable', 'Unexpected PTSL playlist command.', native);
+        let params: Row;
+        try { params = catalog.validateRequest(name, body); }
+        catch (error) {
+          throw new PlaylistError('catalog_unavailable', `The configured PTSL catalog rejected the ${name} request shape.`, name, error);
+        }
+        if (tool === 'get_track_playlists') await assertSession();
+        this.preflightSignal?.throwIfAborted();
+        try { return await this.dispatchNative(command, params, 'read'); }
+        catch (error) {
+          const rejection = ptslReadRejection(error, name);
+          if (rejection === 'private_api_not_enabled') {
+            throw new PlaylistError(rejection, `Pro Tools denied ${name}: Private API is not enabled for this PTSL session. Obtain access through Avid; no fallback was used.`, name, error);
+          }
+          if (rejection === 'unsupported_command') {
+            throw new PlaylistError(rejection, `This Pro Tools host does not support ${name}.`, name, error);
+          }
+          throw error;
+        }
+      },
+    });
+    await assertSession();
+    return { session, ...result, warnings: this.warnings };
   }
 
   private async trackAutomationCurve(args: Row, initialSession?: Identity, includeSamplePositions = false): Promise<Row> {
@@ -361,6 +542,7 @@ export class ProToolsService {
   }
 
   private async dispatchNative(command: CatalogCommand, params: Row, effect: CommandEffect): Promise<Row> {
+    assertQuitProToolsBlocked(command.name, command.id);
     if (effect !== 'read' && !this.permissions.has(effect)) throw new Error(`Permission denied: ${effect}`);
     const write = effect !== 'read';
     if (write) this.assertNoPendingWrite();
@@ -380,11 +562,15 @@ export class ProToolsService {
       requireStopped: () => this.requireStopped(),
       requireCatalog: () => this.requireCatalog(),
       hasKnownCommandTransport: () => Boolean(this.gateway.requestKnownCommand),
-      requestKnownCommand: (command, body, options) => { this.beginWrite(); return this.gateway.requestKnownCommand!(command, body, options); },
+      requestKnownCommand: (command, body, options) => {
+        assertQuitProToolsBlocked(command.name, command.id);
+        this.assertNoPendingWrite(); this.beginWrite();
+        return this.gateway.requestKnownCommand!(command, body, options);
+      },
       executeCommand: (args, timeoutMs) => this.executeCommand(args, timeoutMs),
       identityOrNone: () => this.identityOrNone(),
       rememberPendingWrite: (error, write, command) => this.rememberPendingWrite(error, write, command),
-      setPendingOpen: openPath => { this.pendingWrite = { command: 'OpenSession', openPath }; },
+      setPendingOpen: openPath => { this.pendingWrite = { command: 'OpenSession', openPath, taskId: this.pendingWrite?.taskId }; },
       clearPendingWrite: () => { this.pendingWrite = undefined; },
       pendingOpenPath: () => this.pendingWrite?.openPath,
       pushWarnings: warnings => { this.warnings.push(...warnings); },
@@ -420,7 +606,14 @@ export class ProToolsService {
 
   private async executeCommand(args: Row, timeoutMs?: number): Promise<Row> {
     const catalog = this.requireCatalog();
-    const command = catalog.getCommand(str(args.command, 'command'));
+    const name = str(args.command, 'command');
+    assertQuitProToolsBlocked(name);
+    const command = catalog.getCommand(name);
+    assertQuitProToolsBlocked(command.name, command.id);
+    const dedicated = command.id === 150 || command.name.replace(/^CId_/, '') === 'SetTrackControlBreakpoints'
+      ? 'set_track_automation_curve_experimental'
+      : command.id === 146 || command.name.replace(/^CId_/, '') === 'CreateSignalPath' ? 'create_signal_path_experimental' : undefined;
+    if (dedicated) throw new ExperimentalError('dedicated_tool_required', `Use ${dedicated}; the generic command cannot bypass its safety checks.`);
     const policy = commandPolicy(command.name);
     if (policy.permission === 'blocked') throw new Error(`Command ${command.name} is blocked: ${policy.reason}`);
     if (args.params !== undefined && (args.params === null || typeof args.params !== 'object' || Array.isArray(args.params))) {
@@ -496,7 +689,11 @@ export class ProToolsService {
     }
     const terminal = status === 3 || status === 4;
     const released = terminal && this.pendingWrite?.taskId === taskId;
-    if (released) this.pendingWrite = undefined;
+    if (released) {
+      await this.pendingSelectionRelease?.();
+      this.pendingSelectionRelease = undefined;
+      this.pendingWrite = undefined;
+    }
     return { task_id: taskId, task_found: found, status: found ? body.status : null, status_code: status ?? null,
       progress: body.progress ?? null, terminal, completed: status === 3, pending_write_released: released,
       mutation_blocked: this.pendingWrite !== undefined, pending_write: this.pendingWrite ?? null,

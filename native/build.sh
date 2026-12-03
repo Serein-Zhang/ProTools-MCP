@@ -26,6 +26,11 @@ if [[ "${1:-}" == "--test" ]]; then
   xcrun swiftc -swift-version 5 -O -target arm64-apple-macosx13.0 -module-cache-path "$STAGE/modcache" \
     "$BRIDGE_SRC/WindowVisibility.swift" "$BRIDGE_SRC/tests/window-visibility/main.swift" -o "$STAGE/window-visibility-test"
   "$STAGE/window-visibility-test"
+  xcrun swiftc -swift-version 5 -O -target arm64-apple-macosx13.0 -module-cache-path "$STAGE/modcache" \
+    "$BRIDGE_SRC/WorkflowCore.swift" "$BRIDGE_SRC/ClipGainWorkflow.swift" "$BRIDGE_SRC/SendWorkflow.swift" \
+    "$BRIDGE_SRC/PluginWorkflow.swift" "$BRIDGE_SRC/TrackStructureWorkflow.swift" "$BRIDGE_SRC/AtmosWorkflow.swift" \
+    "$BRIDGE_SRC/tests/workflow/main.swift" -o "$STAGE/workflow-test"
+  "$STAGE/workflow-test"
 fi
 
 KEYCHAIN="${PT_MCP_SIGN_KEYCHAIN:-}"
@@ -49,8 +54,11 @@ cp "$STAGE/self-responsible" "$OUT/self-responsible"
 
 APP="$STAGE/PTUIBridge.app"
 mkdir -p "$APP/Contents/MacOS"
-cat "$BRIDGE_SRC/WindowVisibility.swift" "$BRIDGE_SRC/PTDirectBridge.swift" > "$STAGE/PTUIBridgeCombined.swift"
-xcrun swiftc -swift-version 5 -O -target arm64-apple-macosx13.0 -module-cache-path "$STAGE/modcache" \
+cat "$BRIDGE_SRC/WindowVisibility.swift" "$BRIDGE_SRC/WorkflowCore.swift" \
+  "$BRIDGE_SRC/ClipGainWorkflow.swift" "$BRIDGE_SRC/SendWorkflow.swift" "$BRIDGE_SRC/PluginWorkflow.swift" \
+  "$BRIDGE_SRC/TrackStructureWorkflow.swift" "$BRIDGE_SRC/AtmosWorkflow.swift" "$BRIDGE_SRC/WorkflowAX.swift" \
+  "$BRIDGE_SRC/PTDirectBridge.swift" > "$STAGE/PTUIBridgeCombined.swift"
+xcrun swiftc -swift-version 5 -D PT_EXPERIMENTAL_WORKFLOWS -O -target arm64-apple-macosx13.0 -module-cache-path "$STAGE/modcache" \
   -framework AppKit -framework ApplicationServices "$STAGE/PTUIBridgeCombined.swift" -o "$APP/Contents/MacOS/PTUIBridge"
 cp "$ROOT/UIBridge-Info.plist" "$APP/Contents/Info.plist"
 sign "$APP" com.serein.protools-mcp.uibridge

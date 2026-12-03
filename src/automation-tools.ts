@@ -5,7 +5,7 @@ import {
   orderAutomationBreakpointsWithSamples,
 } from './automation-breakpoints.js';
 import { commandPolicy } from './policy.js';
-import { PtslCommandError, ptslErrorDetails } from './ptsl.js';
+import { ptslErrorDetails, ptslPrivateApiAuthorization, ptslReadRejection } from './ptsl.js';
 
 type Row = Record<string, unknown>;
 type ErrorCode = 'invalid_track' | 'track_not_found' | 'ambiguous_track' | 'invalid_control' | 'catalog_unavailable'
@@ -23,10 +23,7 @@ export function automationCurveErrorDetails(error: unknown): Row | undefined {
   return {
     ...ptslErrorDetails(error.cause), error_code: error.errorCode,
     ...(error.command ? { command: error.command } : {}),
-    ...(error.errorCode === 'private_api_not_enabled' ? { authorization: {
-      contact: 'audiosdk@avid.com', sdk_url: 'https://developer.avid.com/scripting/',
-      instructions: 'Ask Avid about Private API eligibility, required licenses or certificates, and the official enablement process for these two commands and your Pro Tools/PTSL versions. A public SDK download alone does not grant Private API access.',
-    } } : {}),
+    ...(error.errorCode === 'private_api_not_enabled' ? { authorization: ptslPrivateApiAuthorization } : {}),
   };
 }
 
@@ -59,19 +56,11 @@ function resolveCommand(catalog: AutomationContext['catalog'], name: AutomationC
 }
 
 function classifyHostError(error: unknown, name: AutomationCommand): unknown {
-  if (!(error instanceof PtslCommandError) || error.outcome !== 'failed' || error.command.replace(/^CId_/, '') !== name) return error;
-  let unsupported = false;
-  for (const detail of error.commandErrors) {
-    if (!object(detail)) continue;
-    const type = detail.command_error_type ?? detail.type;
-    const message = detail.command_error_message ?? detail.message;
-    if ((type === 135 || type === 'CEType_PT_CannotBeDone' || type === 'PT_CannotBeDone') &&
-        typeof message === 'string' && /^Private API has not been enabled in this session\.?$/i.test(message.trim())) {
-      return new AutomationCurveError('private_api_not_enabled', `Pro Tools denied ${name}: Private API is not enabled for this PTSL session. Obtain access through Avid; no HUI result was substituted.`, name, error);
-    }
-    if (type === 133 || type === 'CEType_PT_UnsupportedCommand' || type === 'PT_UnsupportedCommand') unsupported = true;
+  const rejection = ptslReadRejection(error, name);
+  if (rejection === 'private_api_not_enabled') {
+    return new AutomationCurveError(rejection, `Pro Tools denied ${name}: Private API is not enabled for this PTSL session. Obtain access through Avid; no HUI result was substituted.`, name, error);
   }
-  return unsupported ? new AutomationCurveError('unsupported_command', `This Pro Tools host does not support ${name}.`, name, error) : error;
+  return rejection ? new AutomationCurveError(rejection, `This Pro Tools host does not support ${name}.`, name, error) : error;
 }
 
 export async function readAutomationCurve(args: Row, context: AutomationContext, includeSamplePositions = false): Promise<Row> {

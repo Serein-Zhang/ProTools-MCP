@@ -1,6 +1,6 @@
-# PTSL 做不到、要在 Pro Tools 界面里做的事
+# Pro Tools 界面工作流与历史手工路线
 
-给**调用本 MCP 的 AI** 看：下面这些操作没有对应的工具，`execute_command` 也做不了，只能在 Pro Tools 界面里完成。照这里的路线做，别去网上翻 Reference Guide，也别反复试点。
+五个 `ui_*_experimental` 工作流尝试片段增益、发送、插件、轨道结构和外部 Renderer Object；它们尚未实机验证，要求用户事先同意前台控制并传入明确确认。可辨识的辅助功能结构不足时拒绝，不能通过任意坐标或脚本绕过。下文保留 26.11 的手工路线。
 
 来源：2026-11-26 在 Pro Tools 26.11 上实测（外部 Dolby Atmos Renderer，经 Dolby Audio Bridge 连接），以及 2026-11-28 一次 GPT 会话里踩到的坑。界面标签是中文版 Pro Tools 的原文。
 
@@ -8,12 +8,12 @@
 
 - 走界面就会抢焦点。`ui_invoke` 可能把 Pro Tools 切到前台，后台合成输入在弹窗里经常没反应。切到前台或者动用户的鼠标之前，先征得用户同意。
 - 2026-11-28 那次会话里，后台输入试验期间 Pro Tools 崩溃过一次。后台合成输入别当成可靠路线，失败了就停下来说明情况。
-- 同一时间只能有一个会话操作界面：开始前 `mkdir /tmp/cw-pt-ui.lock`，结束后 `rmdir`。
+- 旧界面命令和手工流程开始前 `mkdir /tmp/cw-pt-ui.lock`，结束后 `rmdir`；实验工作流自己持锁，调用前不要预取。超时后锁会保留到原生请求结束或辅助进程退出。
 - 改完用 PTSL 读回来核对（`get_track_list`、`get_track_outputs`），不要只看界面上的样子。
 
 ## 把已有轨道放进文件夹
 
-- PTSL 没有“把轨道移进文件夹”的命令。`create_tracks` 能建 `TType_RoutingFolder` / `TType_BasicFolder`，但不能把已有轨道移进去；直接建在文件夹里的轨道也不会自动接到文件夹总线上。`ui_invoke` 的命令表里目前也还没有这一条。
+- PTSL 没有“把轨道移进文件夹”的命令。`create_tracks` 能建 `TType_RoutingFolder` / `TType_BasicFolder`，但不能把已有轨道移进去；直接建在文件夹里的轨道也不会自动接到文件夹总线上。`ui_invoke` 没有这条固定命令，`ui_track_structure_experimental` 可在结构可辨识时尝试，尚未实机验证。
 - 界面路线：先用 `select_tracks` 选中这些轨道，然后点轨道菜单里的“移动至新文件夹...”，在弹出的“移动到新文件夹”对话框里选路由文件夹和格式（勾着“将轨道分配至新文件夹”），再确认。
 - 这个对话框收不到后台输入（2026-11-28 实测），只能在前台操作，所以要先征得用户同意。
 - 在界面里改完路由后，`get_track_outputs` 头几秒可能还是旧值，过一会儿再读一次。

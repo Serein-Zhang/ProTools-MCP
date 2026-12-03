@@ -2,6 +2,23 @@
 
 ## 未发布
 
+### 2026-12-03 · 实验性原生与界面工作流
+
+- 增加两个原生实验写入口和五个参数化界面入口，工具数 62→69；权限、精确工程、走带、目标与读回证据分开检查，未知结果不重试。
+- `set_track_automation_curve_experimental` 不推断替换/合并或空点语义；`create_signal_path_experimental` 保留 26.11 的 Bus 与 Renderer 限制，不把宿主回包当作创建证明。通用命令入口不得绕过二者。
+- 界面工作流可激活 Pro Tools 或打开对话框，必须事先取得用户同意并传前台确认；身份或结构不可信时拒绝，部分送达或超时报告未知。外部 Atmos 结果不代表 Renderer 输入配置或实际声音。
+- 离线验收通过：TypeScript 364/364、Swift 工作流夹具 27/27、统一插件 CTest 1/1、打包测试 7/7，并完成 MCPB、原生桥、Standalone 与最终 ZIP 构建；未连接或操作 Pro Tools，七个实验工具没有新增实机会话验证。更新 Skill 后需重新安装客户端副本，并重建界面桥。
+
+### 2026-12-03 · 新增播放列表读取与轨道插入位置控制
+
+- 新增只读 `get_track_playlists` 与 `get_playlist_elements`，工具总数 60→62。前者按 `track_id` / `track_name` 二选一，轨道名须在完整快照中精确唯一，PTSL 154 只接收 `track_id`；后者按 `playlist_id` / `playlist_name` 二选一，名称原样交宿主且不保证全工程唯一。结果保留宿主原始播放列表/元素，并附选择器、`session`、`warnings` 与分页信息。
+- 两工具每次请求一页，默认 `offset=0`、`limit=50`（`offset` 非负 int32，`limit` 1–500），按本页实际行数推进，不以 `total` 与页行数相等误判结束。`get_playlist_elements` 的 `start_time` / `end_time` 须同时提供或同时省略；每项严格为 `{location,time_type}` 且单位相同。`time_format` 限八个具名 `TLType_*`（不含 Unknown，默认 `TLType_Samples`）。
+- 服务始终注册这两个工具，并在调用前后核对工程身份；保留 PTSL 错误明细。`private_api_not_enabled` 只匹配目标命令 `Failed` + `CannotBeDone` 和精确宿主提示，`unsupported_command` 独立返回；MCP 错误为 `isError:true`、`verified:false`。
+- `create_tracks` 增加可选 `insertion_point_position`（`TIPoint_Before`、`TIPoint_After`、`TIPoint_First`、`TIPoint_Last`）。省略仍沿用原有 `Last` 行为和返回；Before/After 需给 `insertion_point_track_name`，First/Last 禁止该锚点。显式位置写后按完整轨道列表核对父文件夹、精确同级位置及原有顺序/父文件夹；成功增加 `insertion`，预检不符不发送，保留 `tracks`、精确工程路径与 armed 写保护及单次发送，核对不符返回 `insertion_unverified` 且不重发。26.11 历史验证限原生 After：文件夹成员为锚时插入既有非空文件夹，文件夹自身为锚时同级排列。
+- 本次不新增高层 `set_track_automation_curve`：150 仅有请求形状，替换/合并、范围端点、空数组和角色语义未明；149 的私有 API 门控不能证明 150 的响应契约。也不新增 `create_signal_path`：146 回包不足以自证创建，导出仅给名称、分配仅给 ID、`renderer-out` 非完整清单；26.11 Bus 未实现，Object/Bed 需内置渲染器且不等于 Atmos 映射。两项留待后续实验或界面桥实施，不作为永久能力结论。
+- 该阶段尚未交付 Clip Gain 绝对值/包络、send、轨道插件插入及静态参数、已有轨道移动/排序、完整 Atmos；后续新增的实验入口见上节。`Quit` 仍由写保护硬阻止。既有证据：`docs/validation.md:14-15`、`work/protools-private-api-20261202/mcp-contract/report.md`、`INTERFACE_CHANGES.md` 历史记录及 `skills/protools-control/references/recipes.md`。
+- Skill 同步本次接口变更后，已安装客户端需重新安装/更新：`npm run install-skill -- --client <客户端>`，随后重启客户端。
+
 ### 2026-12-03 · 新增自动化曲线文件导出器
 
 - 新增 `export_track_automation_curve`（`export` 权限）：要求匹配当前已打开工程的 `expected_session_path`，按 `track_id` / `track_name` 二选一选轨，并指定已存在的绝对 `output_directory` 和单层 `.json` `file_name`。只导出主输出 Volume 的 PTSL 断点；写成新文件，不覆盖目标，也不修改 Pro Tools 工程。

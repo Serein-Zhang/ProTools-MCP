@@ -7,12 +7,13 @@ type Row = Record<string, unknown>;
 /** One JSON object per line in each direction; see native/ui-bridge/README.md for the operations. */
 export interface UiGateway {
   request(op: string, fields?: Row, timeoutMs?: number): Promise<Row>;
+  requestWorkflow?(fields: Row, timeoutMs?: number): { response: Promise<Row>; settled: Promise<void> };
   close(): void;
 }
 export interface UiBridgeLocation { binary: string; launcher: string | null }
 
 const executable = (path: string): boolean => { try { accessSync(path, constants.X_OK); return true; } catch { return false; } };
-const mutations = new Set(['invoke', 'adjust', 'requestPermission', 'fader', 'ramp', 'switch', 'bank', 'vpot']);
+const mutations = new Set(['invoke', 'adjust', 'requestPermission', 'workflow', 'fader', 'ramp', 'switch', 'bank', 'vpot']);
 
 /**
  * Find the Accessibility helper. PT_MCP_UI_BRIDGE overrides the default build output.
@@ -33,7 +34,7 @@ export function locateUiBridge(env: NodeJS.ProcessEnv = process.env): UiBridgeLo
 /** Long-lived helper process. A crash or exit rejects every waiting request; nothing is replayed. */
 export class UiBridge implements UiGateway {
   private child: ChildProcessWithoutNullStreams | null = null;
-  private readonly pending = new Map<string, { resolve: (value: Row) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
+  private readonly pending = new Map<string, { resolve: (value: Row) => void; reject: (error: Error) => void; timer: NodeJS.Timeout; settle?: () => void }>();
   private counter = 0;
   private buffer = '';
   constructor(private readonly location: UiBridgeLocation) {}
@@ -55,7 +56,7 @@ export class UiBridge implements UiGateway {
         if (message === null || typeof message !== 'object' || Array.isArray(message)) continue;
         const id = (message as Row).id;
         const waiting = typeof id === 'string' || typeof id === 'number' ? this.pending.get(String(id)) : undefined;
-        if (waiting) { clearTimeout(waiting.timer); this.pending.delete(String(id)); waiting.resolve(message as Row); }
+        if (waiting) { clearTimeout(waiting.timer); this.pending.delete(String(id)); waiting.resolve(message as Row); waiting.settle?.(); }
       }
     });
     // Helper diagnostics can contain session and track names; they are not logged.
@@ -72,6 +73,7 @@ export class UiBridge implements UiGateway {
     for (const waiting of this.pending.values()) {
       clearTimeout(waiting.timer);
       waiting.reject(new Error('The native helper stopped before answering; the outcome of a pending action is unknown'));
+      waiting.settle?.();
     }
     this.pending.clear();
   }
@@ -89,6 +91,27 @@ export class UiBridge implements UiGateway {
         clearTimeout(timer); this.pending.delete(id); reject(new Error('The native helper is not accepting requests'));
       });
     });
+  }
+
+  /** A timed-out caller gets an unknown outcome, but ownership remains until the reply or helper exit. */
+  requestWorkflow(fields: Row, timeoutMs = 9000): { response: Promise<Row>; settled: Promise<void> } {
+    const allowed = new Set(['workflowVersion', 'workflow', 'arguments', 'targetEvidence', 'expectedPid',
+      'expectedSessionToken', 'acknowledgeForegroundControl', 'transportState', 'recordArmed', 'transportObservedAt', 'deadline']);
+    if (Object.keys(fields).some(key => !allowed.has(key))) throw new Error('Invalid workflow envelope field');
+    const id = String(++this.counter);
+    const line = JSON.stringify({ id, op: 'workflow', ...fields }) + '\n';
+    if (Buffer.byteLength(line, 'utf8') > 16384) throw new Error('Workflow request exceeds the 16384-byte JSONL limit');
+    const response = Promise.withResolvers<Row>();
+    const settled = Promise.withResolvers<void>();
+    const child = this.start();
+    const timer = setTimeout(() => {
+      response.reject(new Error('The workflow timed out; its outcome is unknown and it must not be replayed.'));
+    }, timeoutMs);
+    this.pending.set(id, { resolve: response.resolve, reject: response.reject, timer, settle: settled.resolve });
+    child.stdin.write(line, error => {
+      if (error) response.reject(new Error('The workflow delivery is uncertain; inspect Pro Tools before any further action.'));
+    });
+    return { response: response.promise, settled: settled.promise };
   }
 
   close(): void {

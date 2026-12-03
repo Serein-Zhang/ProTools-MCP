@@ -32,9 +32,10 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 
 - **写操作失败不重试。** 超时、`deadline exceeded`、断连都表示结果未知：改动可能已经发生。先只读查清现状，再决定下一步。同样的写调用原样重发，是这套工具里最危险的动作。
 - **不改变用户要求的结构。** 没让你合并就不合并，没让你拆就不拆，没点名的轨道不改名、不删、不挪。多声道文件导入后拆成一轨一声道，就保持那样。
+- **用户调好的东西先记原值、先问再改。** 已有的插件参数、发送电平、推子、声像、返回轨的设置，都是用户的混音决定。要改时先把原值读出来，连同打算改成的值一起列给用户，等点头。用户只说了“加点混响”这类效果，不等于同意覆盖已有的混响设置：现有返回轨是别的用途（长混响、特殊空间）时，建议另建一条，不动原来的。改了的东西在汇报里写“原值 → 新值”，方便用户改回去。
 - **不擅自保存、关闭、切换工程。** 用户说了“做完保存”才保存；保存了要在汇报里写明。`session_command open` 默认不保存当前工程就关掉它。
 - **走带在播、或录音待命时不写。** 工具会拒绝，不要想办法绕。
-- **走界面之前先拿锁、先问人。** `mkdir /tmp/cw-pt-ui.lock` 建不出来说明别的会话在用界面，等或者换活干；做完 `rmdir`。要把 Pro Tools 切到前台、要动鼠标键盘，先征得用户同意。
+- **走界面之前先问人。** 旧 `ui_invoke` / `ui_adjust` 或手工界面流程由客户端先建 `/tmp/cw-pt-ui.lock`、做完再移除；五个 `ui_*_experimental` 自己持锁，调用前不要预取该锁。它们需要逐次传 `acknowledge_foreground_control:true`，这不是用户同意的替代品；可能激活 Pro Tools 或打开窗口。
 - **I/O 设置窗口里不按 Esc。** Esc 等于取消，整个窗口里的改动全丢。界面卡住也不按。
 - **权限不够就停。** 报 `Permission denied` 时告诉用户缺哪一类权限，不要改配置文件给自己开权限，不要碰 API 激活或私有接口。
 - **遇到弹窗就停。** 缺失文件、PACE 授权、“储存工程为”这类对话框由用户处理，处理完你再调 `get_session_info`。
@@ -48,11 +49,20 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 | 时间线上有什么 | `get_timeline_clips` | 只含音频轨；判断静音看 `muted`，不看本地化的 `state` |
 | 素材库里有什么 | `get_clip_list` | 包含未使用的片段，不代表在时间线上 |
 | 改轨道名 | `rename_track` | 拒绝重名 |
-| 建轨、删轨 | `create_tracks` / `delete_tracks` | 新轨的默认输出是 Pro Tools 自己挑的，建完看 `default_outputs` |
+| 读轨道的备选播放列表 | `get_track_playlists` | `track_id` / `track_name` 二选一；优先用刚读到的唯一 `track_id` |
+| 读播放列表里的片段 | `get_playlist_elements` | `playlist_id` / `playlist_name` 二选一；需要 Avid Private API entitlement，拒绝后不要改走通用命令 |
+| 建轨、删轨 | `create_tracks` / `delete_tracks` | 新轨默认建在末尾；可用 `insertion_point_position` 显式定位新轨，写后核对位置；输出仍由 Pro Tools 选择 |
 | 轨道高度、颜色、时基 | `set_track_properties` | 一次只改一项；`color_index` 从 1 开始 |
 | 静音、独奏、隐藏、未激活、展开文件夹 | `set_track_state` | 编组启用时静音/独奏会连带整组，先看 [界面与限制](references/ui-and-limits.md#编组) |
 | 读轨道自动化曲线 | `get_track_automation_curve` | 只读；`track_id` / `track_name` 选一；不传控件参数默认主输出音量，也可传 `control_type:"volume"`；其他控件用目录验证的 `control_id`（与 `control_type` 互斥）；见[工具说明](references/tools.md#get_track_automation_curve) |
 | 导出轨道自动化曲线 | `export_track_automation_curve` | 需 `export` 权限；仅导出主输出 Volume 到新 `.json`，不改工程、不覆盖；依赖 Avid Private API，未实机验证 |
+| 写自动化断点（实验） | `set_track_automation_curve_experimental` | 需 `mix` 和 `acknowledge_unverified_write_semantics:true`；宿主接受不等于语义验证，不重试 |
+| 建信号路径（实验） | `create_signal_path_experimental` | 需 `routing` 和 `acknowledge_host_limitations:true`；26.11 的 Bus 曾不实现，外部 Atmos 需单独流程 |
+| 片段增益（实验） | `ui_clip_gain_experimental` | 精确片段身份与样本范围，`editing`；包络插入/更新须可辨识控件、标尺和命中位置 |
+| 发送与静态电平（实验） | `ui_send_experimental` | `routing`；源轨必须已经是唯一选中轨 |
+| 插入与插件参数（实验） | `ui_plugin_experimental` | `mix`；源轨必须已经是唯一选中轨，插件和参数需精确识别 |
+| 移动或重排已有轨道（实验） | `ui_track_structure_experimental` | `tracks` 与 `navigation`，路由分配另需 `routing`；无法证明多轨拖动时拒绝 |
+| 外部 Renderer Object（实验） | `ui_atmos_object_experimental` | `routing` 与 `navigation`；确认非 LFE，独立检查外部 Renderer |
 | 查主输出、查总线使用 | `get_track_outputs`（多条用 `track_ids`）/ `get_signal_paths` | 输出是 ID，不是名字；两者只能并排对照 |
 | 改主输出 | `set_track_outputs` / `clear_track_outputs` | 未激活的轨要 `activate_temporarily:true`；建不了总线 |
 | 选轨道 | `select_tracks` | `mode`: `replace` / `add` / `subtract` |
@@ -74,21 +84,22 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 | 响度、true peak、静音、文件格式 | `qc_audio_files` | 不需要 Pro Tools；需要 ffmpeg |
 | 两版 EDL 对比 | `parse_edl` / `compare_edl` | 只出清单，不动工程 |
 | 交付文件夹清点 | `delivery_manifest` | 文件名规则、缺失、多余、校验和 |
-| 上面都没有 | `get_capabilities` → `describe_command` → `execute_command` | 通用入口，结果永远是 `verified:false` |
+| 上面都没有 | `get_capabilities` → `describe_command` → `execute_command` | 不得用通用入口绕过专用实验工具、宿主拒绝或安全阻断 |
 
 每个工具的参数、权限和返回字段见 [工具说明](references/tools.md)。**第一次用某个写工具前，先读它在那份文件里的条目**，不要去翻服务器源码，也不要靠试错猜参数。
 
-## 没有工具能做的事
+## 仍须特别注意的边界
 
 | 事情 | 怎么办 |
 | --- | --- |
-| 把已有轨道移进文件夹 | 界面：选中轨道 → 轨道菜单“移动至新文件夹...”。对话框不吃后台输入，要 Pro Tools 在前台 |
-| 建总线、建发送 | 界面：发送选择器里的“新轨道…”一步建好辅助轨、总线和发送 |
-| 杜比全景声 Object（外部渲染器）| 全程界面：I/O 的输出页和渲染器页建对象，编辑窗口“对象”列切换 |
-| 挂插件、调插件参数 | 做不到。能读每条轨挂了什么（`get_session_report`），改只能用户来 |
-| 未授权时读取已有的轨道自动化曲线 | 先用 `get_track_automation_curve`；明确返回 `private_api_not_enabled` 时走 Avid 的官方授权流程。HUI 不能按工程时间可靠地读回曲线 |
-| 读片段增益数值、播放列表内部 | 没有可用接口；不要尝试绕过 |
-| 给已有轨道排序、拖动 | 没有工具。`create_tracks` 把新轨建在最后 |
+| 把已有轨道移进文件夹、给已有轨道排序 | `ui_track_structure_experimental` 是未实机验证的界面工作流；无法证明控件或多轨拖动安全时拒绝 |
+| 新建轨道并指定位置 | `create_tracks` 支持 `TIPoint_Before` / `After` / `First` / `Last`；26.11 历史验证只覆盖原生 `After`，新封装及其他位置尚未实机验证 |
+| 建总线、建发送、调发送电平 | `create_signal_path_experimental` 或 `ui_send_experimental` 依赖宿主及界面结构；26.11 原生 Bus 曾返回未实现 |
+| 杜比全景声完整 Object / Bed 路由 | `ui_atmos_object_experimental` 是未实机验证的外部 Renderer Object 流程，不修改外部 Renderer 输入表，也不证明实际音频通断 |
+| 挂插件、调插件参数 | `ui_plugin_experimental` 只处理准确轨/槽和可辨识的参数控件；`get_session_report` 仍可读插件名称 |
+| 读轨道自动化曲线 | `get_track_automation_curve` 需要 Avid Private API entitlement；未授权时停止，不尝试激活或绕过 |
+| 写轨道自动化曲线 | `set_track_automation_curve_experimental` 需要显式确认；写入语义和宿主授权仍未知，不用 `execute_command` 绕过 |
+| 读片段增益绝对数值 | `ui_clip_gain_experimental` 仅当准确片段和带 dB 单位的 AX 控件可识别时读出；`ui_adjust` 仍只是相对步进 |
 | 退出 Pro Tools | 被禁止 |
 
 完整步骤和踩过的坑见 [界面与限制](references/ui-and-limits.md)。
@@ -109,13 +120,15 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 10. **在循环片段的整段上套淡变。** 每个接缝都会被加上淡出加淡入，听得出凹陷。只在头尾各选一小段做。
 11. **把 `verified:true` 当成“做对了”。** 它只表示工具定义的那项读回一致，范围写在 `verification_scope` 里。
 12. **为了找参数去翻源码、搜网页。** 常用操作的参数在 [配方](references/recipes.md) 里；没有的用 `describe_command`。
+13. **“加点混响”就把现有混响的参数改了。** 有一次把用户 2.5 秒的对白混响直接改成 0.5 秒、湿声从 22.5% 改到 100%，汇报里只写了新值。先报原值、先问；或者建议另建一条。
+14. **实验界面流程不可辨识时不要硬磕。** 发送电平、插件参数等实验入口须有精确轨/槽和控件证据；结构不支持就停并列清剩余事项，不猜坐标、不重放。
 
 ## 参考文件
 
 - [Pro Tools 的逻辑](references/protools-logic.md)：工程、轨道、信号、片段、选区、编辑模式、时间、编组、自动化，以及中英文术语对照。不熟 Pro Tools 时先读。
-- [工具说明](references/tools.md)：60 个工具，逐项说明参数、权限和返回值。
+- [工具说明](references/tools.md)：69 个工具，逐项说明参数、权限和返回值。
 - [配方](references/recipes.md)：整套调用顺序和可以直接抄的参数。
-- [界面与限制](references/ui-and-limits.md)：`ui_*`、`hui_*`、只能在界面里做的事、主机限制。
+- [界面与限制](references/ui-and-limits.md)：`ui_*`、`hui_*`、当前需界面处理或后续验证的能力、主机限制。
 - [报错对照](references/errors.md)：看到报错先查这里。
 - [后期工程惯例](references/post-conventions.md)：用户让你“整理工程”“按标准来”时读。
 

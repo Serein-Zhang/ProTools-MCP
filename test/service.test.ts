@@ -287,9 +287,9 @@ test('selection is restored after failed marker readback only when command had a
   assert.equal(timeout.calls.filter(c => c.command === 'SetTimelineSelection').length, 0);
 });
 
-function catalogFixture(): CatalogAccess {
+function catalogFixture(idOverrides: Record<string, number> = {}): CatalogAccess {
   const names = ['GetTrackList', 'SetTrackMuteState', 'UpdateVideo', 'OpaqueFutureCommand', 'EnableAPI', 'CreateBatchJob', 'CreateSession', 'CloseSession', 'TogglePlayState', 'OpenSession', 'HostReadyCheck', 'GetPTSLVersion'];
-  const commands = names.map((name, id) => ({ id: id + 1, name, aliases: [`CId_${name}`], requestType: `${name}RequestBody`, evidence: 'descriptor-only' as const }));
+  const commands = names.map((name, id) => ({ id: idOverrides[name] ?? id + 1, name, aliases: [`CId_${name}`], requestType: `${name}RequestBody`, evidence: 'descriptor-only' as const }));
   function getCommand(name: string) {
     const command = commands.find(c => c.name === name || c.aliases.includes(name));
     if (!command) throw new Error('Unknown catalog command');
@@ -313,6 +313,11 @@ function catalogFixture(): CatalogAccess {
       return body;
     },
   };
+}
+function unknownOutcomeError(command: string, taskId?: string): PtslCommandError {
+  return new PtslCommandError('Timed out; write outcome unknown', {
+    command, outcome: 'unknown', header: taskId ? { task_id: taskId } : {},
+  });
 }
 
 test('catalog discovery works offline and never implies host verification', async () => {
@@ -339,6 +344,12 @@ test('generic request schema validation runs before any RPC', async () => {
   await assert.rejects(service.execute('execute_command', { command: 'GetTrackList', params: { enabled: 'false' } }), /must be boolean/);
   await assert.rejects(service.execute('execute_command', { command: 'GetTrackList', params: [] }), /JSON object/);
   assert.equal(f.calls.length, 0); assert.equal(f.genericCalls.length, 0);
+});
+test('execute_command rejects a read name mapped to command ID 168 before dispatch', async () => {
+  const f = new Fixture(); const service = new ProToolsService(f, { catalog: catalogFixture({ GetTrackList: 168 }) });
+  await assert.rejects(service.execute('execute_command', { command: 'GetTrackList' }));
+  assert.equal(f.genericCalls.length, 0);
+  assert.equal(f.calls.length, 0);
 });
 
 test('generic reads report actual responses with unverified semantics and preserve warnings', async () => {
@@ -396,6 +407,54 @@ test('generic writes never retry and transport permission cannot trigger armed r
   f.armed = true;
   await assert.rejects(service.execute('execute_command', { command: 'TogglePlayState', expected_session_path: sessionPath }), /record-armed/);
   assert.equal(f.genericCalls.length, 1);
+});
+test('generic unknown write timeout blocks retries but allows reads and exact task completion to release', async () => {
+  const f = new Fixture();
+  const service = new ProToolsService(f, { catalog: catalogFixture(), permissions: ['advanced'] });
+  f.genericHook = command => {
+    if (command.name === 'UpdateVideo') throw unknownOutcomeError(command.name, 'write-task');
+  };
+  const args = { command: 'UpdateVideo', expected_session_path: sessionPath };
+  await assert.rejects(service.execute('execute_command', args), /Timed out/);
+  assert.equal(f.genericCalls.filter(c => c.command.name === 'UpdateVideo').length, 1);
+  await assert.rejects(service.execute('execute_command', args), /Mutations blocked/);
+  assert.equal(f.genericCalls.filter(c => c.command.name === 'UpdateVideo').length, 1);
+
+  const read = await service.execute('execute_command', { command: 'GetTrackList' });
+  assert.equal(read.capability_status, 'executed');
+  assert.equal(f.genericCalls.filter(c => c.command.name === 'GetTrackList').length, 1);
+
+  f.taskStatus = { task_id: 'unrelated-task', status: 'TStatus_Completed', progress: 100 };
+  assert.equal((await service.execute('get_task_status', { task_id: 'unrelated-task' })).mutation_blocked, true);
+  await assert.rejects(service.execute('execute_command', args), /Mutations blocked/);
+  f.taskStatus = { task_id: 'write-task', status: 'TStatus_InProgress', progress: 50 };
+  assert.equal((await service.execute('get_task_status', { task_id: 'write-task' })).mutation_blocked, true);
+  f.taskStatus = { task_id: 'write-task', status: 'TStatus_Completed', progress: 100 };
+  const terminal = await service.execute('get_task_status', { task_id: 'write-task' });
+  assert.equal(terminal.pending_write_released, true);
+  assert.equal(terminal.mutation_blocked, false);
+
+  f.genericHook = undefined;
+  assert.equal((await service.execute('execute_command', args)).capability_status, 'executed');
+  assert.equal(f.genericCalls.filter(c => c.command.name === 'UpdateVideo').length, 2);
+});
+
+test('generic unknown write timeout without task ID stays blocked after an unrelated completed task', async () => {
+  const f = new Fixture();
+  const service = new ProToolsService(f, { catalog: catalogFixture(), permissions: ['advanced'] });
+  f.genericHook = command => {
+    if (command.name === 'UpdateVideo') throw unknownOutcomeError(command.name);
+  };
+  const args = { command: 'UpdateVideo', expected_session_path: sessionPath };
+  await assert.rejects(service.execute('execute_command', args), /Timed out/);
+  assert.equal(f.genericCalls.filter(c => c.command.name === 'UpdateVideo').length, 1);
+
+  f.taskStatus = { task_id: 'unrelated-task', status: 'TStatus_Completed', progress: 100 };
+  const status = await service.execute('get_task_status', { task_id: 'unrelated-task' });
+  assert.equal(status.pending_write_released, false);
+  assert.equal(status.mutation_blocked, true);
+  await assert.rejects(service.execute('execute_command', args), /Mutations blocked/);
+  assert.equal(f.genericCalls.filter(c => c.command.name === 'UpdateVideo').length, 1);
 });
 
 test('Close then explicit-null Open serialize and bind the new session without a wildcard', async () => {

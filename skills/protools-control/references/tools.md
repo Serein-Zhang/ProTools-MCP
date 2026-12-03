@@ -1,6 +1,6 @@
 # 工具说明
 
-60 个工具，按用途分组。客户端里的全名带服务前缀，例如 `mcp__protools_mcp_control__get_session_info`；这里只写短名。
+69 个工具，按用途分组。客户端里的全名带服务前缀，例如 `mcp__protools_mcp_control__get_session_info`；这里只写短名。
 
 同一个客户端里如果出现两套前缀（`protools_mcp_control` 和 `protools-mcp-control` 各一套），说明这个服务被登记了两次，起了两个互不相通的进程：整个任务只用其中一套，并把这件事告诉用户。
 
@@ -10,6 +10,8 @@
 - [开工与服务状态](#开工与服务状态)
 - [get_track_automation_curve](#get_track_automation_curve)
 - [export_track_automation_curve](#export_track_automation_curve)
+- [`get_track_playlists`](#get_track_playlists)
+- [`get_playlist_elements`](#get_playlist_elements)
 - [只读：轨道、片段、时间线、报告](#只读轨道片段时间线报告)
 - [轨道：建、删、改名、属性、状态](#轨道建删改名属性状态)
 - [路由](#路由)
@@ -23,6 +25,39 @@
 - [界面命令 ui_*](#界面命令-ui_)
 - [虚拟 HUI hui_*](#虚拟-hui-hui_)
 - [离线文件工具](#离线文件工具)
+- [实验写入与界面工作流](#实验写入与界面工作流)
+
+## 实验写入与界面工作流
+
+七个工具始终注册，但尚未在 Pro Tools 实机验证；调用前按 `get_session_info` 原样传入 `expected_session_path`，确保 stopped 且未 armed。先取得用户对具体写入及前台控制的同意。`delivered`、`host_accepted` 与 `verified` 是不同证据；`outcome_unknown` 或部分送达时先观察，绝不重放。
+
+### `set_track_automation_curve_experimental`
+
+需 `mix` 和 `acknowledge_unverified_write_semantics:true`。`params` 包含 `track_id` / `track_name` 二选一、原生 `control_id`、`track_role` 与最多 1024 个原样 `{time:{location,time_type},value}`；`start_time` 和 `end_time` 成对给或省略。空点数组不解释为清除，值的单位由宿主决定。返回原始宿主回包、前后快照和核对范围；局部范围不能证明范围外未变化。
+
+### `create_signal_path_experimental`
+
+需 `routing` 和 `acknowledge_host_limitations:true`。`params:{name,type,format}` 使用目录定义的非 Unknown 原生枚举；Pro Tools 26.11 的 Bus 曾返回未实现，Renderer 类型要求内置 Renderer。它不建立外部 Atmos 映射；宿主回包或名称出现都不单独证明创建了新 ID。
+
+### `ui_clip_gain_experimental`
+
+需 `editing`、`acknowledge_foreground_control:true` 和 `expected_clip:{track_id,name,start_sample,end_sample}`。`action` 可为 `read`、`set_absolute`（`gain_db`）、`set_display`（`view`、`visible`）、`set_bypass`（`bypassed`）、`clear_envelope` 或 `set_envelope_points`（最多 16 个升序 `{sample,gain_db}`）。样本为非负 int64 十进制文本；点须在片段内。插入或更新要求精确样本控件、带 dB 单位的增益、可见标尺锚点和命中检测；不能从轨道推子估计。
+
+### `ui_send_experimental`
+
+需 `routing`、前台确认以及唯一当前选中 `track_id`；`slot` 为 A–J。`assign` 指定 `{kind:\"bus\"|\"output\",name}` 或 `{kind:\"new_aux\",name,format:\"mono\"|\"stereo\"}`；`read_level` 读取静态电平；`set_level` 给出有限 `value` 与 `value_unit:\"db\"|\"ax_value\"`。电平只能来自绑定到同一轨/槽的发送窗口，主推子不是替代品。
+
+### `ui_plugin_experimental`
+
+需 `mix`、前台确认、唯一当前选中 `track_id`、`slot` A–J 和精确 `plugin_name`。动作是 `insert`、`remove`、`open`、`read_parameter` 或 `set_parameter`；参数操作需精确 `parameter_label`，设置再提供与 AX 原值同类型的 `value`。非空槽不能直接替换。
+
+### `ui_track_structure_experimental`
+
+需 `tracks` 与 `navigation`、前台确认、1–16 个不重复 `track_ids`。`move_to_new_folder` 给 `folder_name` 和 `folder_type`；routing 文件夹另给 `folder_format`、`assign_tracks_to_folder`，选择分配时还需 `routing`。`move_to_folder` 给 `folder_id`；`reorder` 给同父级的 `anchor_track_id` 与 `position:\"before\"|\"after\"`。当前无法证明多轨拖拽会保留选择时拒绝，不拆成多次。
+
+### `ui_atmos_object_experimental`
+
+需 `routing`、`navigation`、前台确认，动作 `create_map_and_assign` 给 `track_id`、`output_name`、`object_name`、1–128 的 `renderer_id`、可选 `object_group` 和 `acknowledge_track_is_not_lfe:true`。仅针对可辨识的单声道轨和外部 Renderer；不会更改 Renderer 自身输入表，不证明声道通断或响度。
 
 ## 通用约定
 
@@ -98,6 +133,28 @@
 - `fields` 里可以直接写属性名：`is_muted`、`is_soloed`、`is_hidden`、`is_inactive`、`is_selected`、`is_open`、`contains_clips`、`has_edit_selection`。
 - `is_hidden`、`is_inactive`、`is_selected`、`has_edit_selection` 是枚举不是布尔：`TAState_None` 为否，其余为是。
 - 常用：`{"fields":["id","name","type","format","parent_folder_name"],"limit":500}`。
+
+### `get_track_playlists`
+
+只读。读取一条轨道的播放列表元数据，每次只请求一页；不改变选择或工程。
+
+参数：`track_id` / `track_name` 二选一；`offset`（默认 0，非负 int32）、`limit`（默认 50，1–500）。
+
+- `track_name` 必须在完整轨道快照中唯一精确匹配；重复名称报 `ambiguous_track`。优先传刚读到的 `track_id`，宿主 `GetTrackPlaylists` 只收到解析后的 `track_id`。
+- 返回实际选择器 `track_id`、`track_name`，原样 `playlists`、原样 `pagination_response`，以及 `offset`、`limit`、`has_more`、`next_offset`。服务在请求前后核对会话身份，并补 `session`、`warnings`。
+- 按返回的行数推进 `offset`；满页不能仅因 `total` 等于本页行数就判断结束。遇到无效分页或宿主回包会报错，不把部分回包当成功。
+- `GetTrackPlaylists` 在 Pro Tools 26.11.1 曾实机读取成功；新工具封装和分页行为尚未在本机实测。
+
+### `get_playlist_elements`
+
+只读。读取一个播放列表的原生片段元素，每次只请求一页；需要宿主授予 Avid Private API entitlement。
+
+参数：`playlist_id` / `playlist_name` 二选一；`start_time` 和 `end_time` 必须同时提供或同时省略，二者各为严格的 `{ "location": "...", "time_type": "TLType_*" }` 对象，位置单位必须一致。可选 `time_format` 与范围端点独立，是 PTSL 的八种具名时间类型：`TLType_Samples`、`TLType_Ticks`、`TLType_Frames`、`TLType_MinSecs`、`TLType_TimeCode`、`TLType_BarsBeats`、`TLType_FeetFrames`、`TLType_Seconds`；默认 `TLType_Samples`。分页参数同 `get_track_playlists`。
+
+- 优先用 `playlist_id`。`playlist_name` 原样交给宿主，不保证全工程唯一。
+- 返回实际选择器、`time_format`、原样 `elements_list`、原样 `pagination_response`，以及 `offset`、`limit`、`has_more`、`next_offset`；服务在请求前后核对会话身份，并补 `session`、`warnings`。
+- 按本页实际行数推进 `offset`；以 `has_more` / `next_offset` 判断是否继续，不用 `total` 和本页行数的相等关系猜结束。
+- 只有 `GetPlaylistElements` 的结果为 `Failed` + `CannotBeDone` 且宿主提示精确为 `Private API has not been enabled in this session` 时才分类为 `private_api_not_enabled`；`UnsupportedCommand` 单独分类，并保留 PTSL 错误明细。明确拒绝后不要改走 `execute_command`。
 
 ### `get_clip_list`
 
@@ -219,11 +276,15 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 
 ### `create_tracks`
 
-权限 `tracks`。参数：`count`（1–32）、`name`、`type`（`TType_Audio`、`TType_Aux`、`TType_Master`、`TType_Vca`、`TType_BasicFolder`、`TType_RoutingFolder`、`TType_Midi`、`TType_Instrument`）、`format`（`TFormat_Mono`、`TFormat_Stereo`、`TFormat_5_1`、`TFormat_7_1_2` …）、`timebase`（音频类用 `TTimebase_Samples`）。
+权限 `tracks`。参数：`count`（1–32）、`name`、`type`（`TType_Audio`、`TType_Aux`、`TType_Master`、`TType_Vca`、`TType_BasicFolder`、`TType_RoutingFolder`、`TType_Midi`、`TType_Instrument`）、`format`（`TFormat_Mono`、`TFormat_Stereo`、`TFormat_5_1`、`TFormat_7_1_2` …）、`timebase`（音频类用 `TTimebase_Samples`）；可选 `insertion_point_position`（`TIPoint_Before` / `TIPoint_After` / `TIPoint_First` / `TIPoint_Last`）和 `insertion_point_track_name`。
 
-- 建在工程末尾。`count` 大于 1 时 Pro Tools 自己加序号后缀，实际名字看 `created_tracks`。
-- **新轨的输出是 Pro Tools 挑的**，可能落到别的路由文件夹的总线上。看 `default_outputs` 和 `routing_warnings`，然后用 `set_track_outputs` 明确设好。
-- 建不出“在文件夹里并接好总线”的轨。
+- 省略 `insertion_point_position` 时保持原有末尾（`TIPoint_Last`）行为和返回。`Before` / `After` 必须提供唯一锚点 `insertion_point_track_name`；`First` / `Last` 禁止该锚点。
+- `count` 大于 1 时 Pro Tools 自己加序号后缀，实际名字看 `created_tracks`。
+- 插入前会检查会话路径、走带已停止且未录音待命，并核对完整轨道快照；前置条件不符时不发送写请求。单次发送，不自动重试。
+- 显式定位后，服务按完整轨道列表核对新轨的父文件夹、精确同级位置、原有轨道顺序及父文件夹未变；返回原字段加 `insertion: {insertion_point_position, insertion_point_track_id?, insertion_point_track_name?}`，并在 `verification_scope` 说明读回范围。核对不符报 `insertion_unverified`；先只读查清现状，绝不重发。
+- 2026-11 的历史原生验证只覆盖 `After`：锚定现有文件夹成员时新轨进入已有非空文件夹；锚定文件夹本身时新轨与文件夹并排。此处新封装及 `Before` / `First` / `Last` 尚未实机验证。
+- 新轨的输出仍由 Pro Tools 挑选，可能落到别的路由文件夹总线上。看 `default_outputs` 和 `routing_warnings`，再用 `set_track_outputs` 明确设好。
+- 不会移动或重排已有轨道，也不会建出“已接好总线”的新轨。
 
 ### `delete_tracks`
 
@@ -434,7 +495,7 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 - 64 位整数：安全整数范围内用 JSON 数字（时间运算类命令主机只收数字），超过才用字符串。
 - 结果永远 `verified:false`，自己读回。
 - 被禁止的：`QuitProTools`、API 激活与授权类、批处理作业。有工程打开时的 `OpenSession`（用 `session_command open`）。
-- 主机拒绝或受限的：`GetPlaylistElements` 是私有接口，曾被宿主拒绝；`GetDynamicProperties` 曾返回命令不支持。读轨道曲线优先用 `get_track_automation_curve`，不要在明确拒绝后改走通用入口。`CreateSignalPath` 建不了总线，建对象要内置渲染器。
+- 主机拒绝或受限的：`GetPlaylistElements`、轨道自动化读取和实验写入仍受宿主授权与版本限制。`SetTrackControlBreakpoints`、`CreateSignalPath` 必须使用专用实验入口；通用入口拒绝这两个写命令及其别名，不能用它绕过宿主拒绝。
 - 目录里有某个命令，只说明结构存在，不说明这台主机允许。
 
 ## 界面命令 ui_*

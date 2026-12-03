@@ -41,7 +41,7 @@
 
    找不到 Pro Tools 的库文件时，问用户 Pro Tools 装在哪，再用 `--library` 指定 `libPTSL.dylib` 的路径。
 
-4. **离线自检。** 每一项都应是“通过”或“跳过”，工具数应为 58。
+4. **离线自检。** 每一项都应是“通过”或“跳过”，工具数应为 62。
 
    ```sh
    npm run doctor -- --offline

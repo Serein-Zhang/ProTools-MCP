@@ -142,7 +142,7 @@ function hero(t) {
   s += `</g>`;
   s += `<circle cx="${px + pw - 30}" cy="${py + ph / 2}" r="15" fill="${t.accent}"/>`;
   s += `<path d="M${px + pw - 30} ${py + ph / 2 + 6}v-12m-5 5 5-5 5 5" fill="none" stroke="${t.onAccent}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
-  s += T(px, 528, L('59 个工具 · 只在本机运行 · macOS', '59 tools · runs locally · macOS'), { fill: t.muted, size: 16, mono: true });
+  s += T(px, 528, L('69 个工具 · 只在本机运行 · macOS', '69 tools · runs locally · macOS'), { fill: t.muted, size: 16, mono: true });
 
   // 右侧编辑窗口
   s += `<g filter="url(#sh)"><rect x="${wx}" y="${wy}" width="${ww}" height="${wh}" rx="14" fill="${t.panel}"/></g>`;
@@ -424,7 +424,7 @@ function flow(t) {
 function coverage(t) {
   const W = 1200, rowH = 46, top = 84;
   const rows = [
-    [L('读取工程、轨道、片段、标记', 'Read session, tracks, clips, markers'), 'full', 'na', ''],
+    [L('读取工程、轨道、片段、标记、播放列表与元素', 'Read session, tracks, clips, markers, playlists & elements'), 'half', 'na', L('名称原样交宿主；元素受私有 API 门控', 'Names passed as-is; elements API-gated')],
     [L('工程报告：离线文件、插件清单', 'Session report: offline files, plug-ins'), 'full', 'na', ''],
     [L('轨道新建、改名、删除、选择', 'Create, rename, delete, select tracks'), 'full', 'full', ''],
     [L('标记增删改、选区设置', 'Edit markers, set selections'), 'full', 'full', ''],
@@ -437,8 +437,8 @@ function coverage(t) {
   ];
   const H = top + rows.length * rowH + 84;
   let s = open(W, H, t, L('验证覆盖', 'Validation coverage'), L(
-    '各功能在真实 Pro Tools 上的验证情况：读取类功能和轨道、标记、选区、主输出的写入已实机验证；轨道状态和界面命令部分验证；剪辑、导入导出和虚拟 HUI 尚未实机验证。',
-    'How each feature has been verified on real Pro Tools: reads, plus writes to tracks, markers, selections, and main outputs, are verified live; track states and UI commands are partly verified; editing, import/export, and the virtual HUI are not yet verified live.'));
+    '实机验证情况：读取类功能（播放列表元素除外）及轨道、标记、选区、主输出写入已验证；播放列表元素仍受宿主私有 API 门控；轨道状态和界面命令部分验证；剪辑、导入导出和虚拟 HUI 尚未实机验证。',
+    'Live validation: reads (except playlist elements) and writes to tracks, markers, selections, and main outputs pass; playlist elements remain gated by the host private API; track states and UI commands are partly verified; editing, import/export, and virtual HUI are not yet live-tested.'));
   const lx = 64, c1 = 600, c2 = 730, nx = 820;
   s += T(c1, 60, L('实机读', 'Live read'), { fill: t.text2, size: 15, anchor: 'middle' });
   s += T(c2, 60, L('实机写', 'Live write'), { fill: t.text2, size: 15, anchor: 'middle' });

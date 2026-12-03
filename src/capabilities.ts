@@ -71,7 +71,7 @@ export const CAPABILITY_FAMILIES: readonly CapabilityFamily[] = [
       'SetTrackMuteState', 'SetTrackSoloState', 'SetTrackSoloSafeState', 'SetTrackRecordEnableState', 'SetTrackRecordSafeEnableState',
       'SetTrackInputMonitorState', 'SetTrackSmartDspState', 'SetTrackHiddenState', 'SetTrackInactiveState', 'SetTrackFrozenState',
       'SetTrackOnlineState', 'SetTrackOpenState', 'SetTrackDSPModeSafeState'], deletes: ['DeleteTracks'] },
-  { id: 'playlists', title: 'Playlists and clip instances', description: 'Inspect playlists and their elements. No direct public playlist-ID editing command is established by this inventory.',
+  { id: 'playlists', title: 'Playlists and clip instances', description: 'Inspect track playlist metadata and read playlist elements when Avid Private API access permits it. No direct public playlist-ID editing command is established by this inventory.',
     reads: ['GetTrackPlaylists', 'GetPlaylistElements'], writes: [], deletes: [] },
   { id: 'clip-library', title: 'Session clip library', description: 'Inspect clip IDs, rename by unique name or create audio clip definitions. This catalog has no RenameClipByID or DeleteClipByID.',
     reads: ['GetClipList'], writes: ['RenameTargetClip', 'CreateAudioClips'], deletes: [] },
@@ -158,9 +158,9 @@ pair('GetMemoryLocationsManageMode', 'SetMemoryLocationsManageMode');
 read('GetTrackList', 'writable-counterpart', CAPABILITY_FAMILIES.find(f => f.id === 'tracks')!.writes, ['DeleteTracks'],
   'Track IDs support specific commands under tracks, navigation, mix or recording permissions. A family is not one permission grant.');
 read('GetTrackPlaylists', 'no-public-counterpart', [], [],
-  'No direct playlist-ID create, switch or delete API is established in this reviewed catalog; editing the current playlist is a separate selection-based workflow.');
+  'get_track_playlists reads native metadata for a uniquely resolved track. No direct playlist-ID create, switch or delete API is established; editing the current playlist is a separate selection-based workflow.');
 read('GetPlaylistElements', 'no-public-counterpart', [], [],
-  'No public element-ID mutation counterpart is established. SpotClipsByID creates placements from clip IDs rather than editing returned element IDs.');
+  'get_playlist_elements reads native elements only, subject to host entitlement; timeline export is not a substitute. SpotClipsByID creates placements from clip IDs rather than editing returned elements.');
 read('GetClipList', 'writable-counterpart', ['RenameTargetClip', 'CreateAudioClips', 'ImportAudioToClipList'], [],
   'RenameTargetClip accepts a name, not a clip ID. An ID-facing wrapper must verify a unique current name and read back the original ID. No clip-library delete-by-ID command is present.');
 read('GetMediaFileInfo', 'no-public-counterpart', [], [],
@@ -203,6 +203,8 @@ export function getCapabilityForCommand(name: string): CommandCapability | undef
   const mapping = readMappings.get(command);
   const privateGate = hostPrivateGate.has(command);
   const limitation = hostLimitations.get(command);
+  const experimentalTool = command === 'SetTrackControlBreakpoints' ? 'set_track_automation_curve_experimental'
+    : command === 'CreateSignalPath' ? 'create_signal_path_experimental' : undefined;
   return {
     command, family_id: entry.family.id, family_title: entry.family.title, operation: entry.operation,
     read_only: policy.permission === 'read', permission: policy.permission,
@@ -214,6 +216,7 @@ export function getCapabilityForCommand(name: string): CommandCapability | undef
       privateGate
         ? 'The observed 2026.4 and 2026.11 hosts rejected this query because their private API was not enabled. This is scoped to those hosts and does not claim every version or account has the same gate.'
         : limitation ?? 'This registry does not establish host acceptance or semantic correctness. Consult separate validation evidence before relying on an operation.',
+      ...(experimentalTool ? [`Use ${experimentalTool}; execute_command cannot invoke this write. Experimental: host acceptance is not independent verification, and no live validation is claimed.`] : []),
       ...(policy.permission === 'blocked' ? [policy.reason] : [])],
   };
 }

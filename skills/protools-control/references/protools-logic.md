@@ -75,7 +75,7 @@ MyFilm/
 - `get_track_list` 一行的字段：`id`、`name`、`type`、`format`、`timebase`、`index`、`color`、`height`、`parent_folder_id`、`parent_folder_name`、`track_attributes{…}`。
 - `track_attributes` 里 `is_muted`、`is_soloed`、`is_open`、`is_frozen`、`contains_clips` 是布尔值；`is_hidden`、`is_inactive`、`is_selected`、`has_edit_selection`、`is_input_monitoring_on` 是枚举：`TAState_None` 表示否，`TAState_SetExplicitly` 表示本轨自己被设置，`TAState_SetImplicitly` 表示被上级文件夹或编组带着。
 - `parent_folder_id` 是上一级文件夹的轨道 ID，据此可以还原整棵文件夹树。
-- `create_tracks` 把新轨建在末尾。已有轨道不能用工具移动、排序、拖进文件夹。
+- `create_tracks` 默认在末尾建轨，也可用 `insertion_point_position` 把**新轨**放在列表开头/末尾或锚点前/后。显式位置会读回核对；2026-11 的历史原生验证只覆盖 `After`，新封装及其他位置尚未实机验证。移动/排序已有轨道与新轨插入不同，目前无已交付工具。
 
 ## 信号怎么走
 
@@ -95,8 +95,7 @@ MyFilm/
 - 主输出能读能改：`get_track_outputs`、`set_track_outputs`、`clear_track_outputs`。它们用的是 **信号路径 ID**（形如 `0x3000006e`），不是名字。
 - 名字来自另一个地方：`get_signal_paths` 的 `names`（按 `bus`/`output`/`physical_out`/`renderer` 分类）。**PTSL 不提供名字和 ID 的对应关系。** 要知道某个 ID 是哪条总线，看 `in_use`：它列出每个 ID 被哪些轨道用着，再对照你知道的“这条轨输出到 DX 总线”来推断。`likely_folder_input` 是工具替你做的同类推断。
 - 想把轨道接到某条总线：找一条已经接在那条总线上的轨，读它的 `signalpath_ids`，把这个 ID 设给目标轨。没有任何轨在用的总线拿不到 ID。
-- 读不到也改不了：输入、发送、插入、推子电平、声像。插入的插件名能从 `get_session_report section:"tracks"` 读到。
-- 建总线、建输出、建发送：只能在界面里做。
+- PTSL 不提供输入、发送、插入和推子/声像的完整参数设置；`get_session_report section:"tracks"` 可读插入的插件名称。`ui_send_experimental` 与 `ui_plugin_experimental` 提供实验性的发送电平及插件参数入口，依赖用户同意前台控制和准确可辨识的轨/槽与控件，尚未实机验证；结构不支持时拒绝，部分送达或超时结果未知，不要重放。历史宿主限制见 [界面与限制](ui-and-limits.md#当前未交付的能力)。
 
 ## 片段、播放列表、片段列表
 
@@ -117,7 +116,7 @@ MyFilm/
 - `get_clip_list` 读片段列表。字段：`clip_id`、`clip_full_name`、`clip_root_name`、`clip_type`、`is_online`、`file_id`、`start_point`、`end_point`、`original_timestamp_point`。这里的 ID 是**素材** ID。
 - `get_timeline_clips` 读时间线。字段：`track_name`、`track_id`、`channel`、`name`、`start_sample`、`end_sample`、`duration_samples`、`start_timecode`、`end_timecode`、`kind`（`clip` 或淡变）、`muted`、`timestamp_sample`。多声道轨每个声道一行。时间线上的每次摆放没有自己的 ID。
 - 这两个列表的数量对不上是正常的：一个是素材，一个是摆放。
-- 读不到：片段增益的数值、MIDI、播放列表内部结构（私有接口）。
+- 备选播放列表元数据用 `get_track_playlists` 读取；原生 `GetTrackPlaylists` 在 26.11.1 曾实机读取。播放列表元素用 `get_playlist_elements` 读取，但依赖 Avid Private API entitlement；`GetPlaylistElements` 在 26.11.1 曾被精确拒绝，拒绝时不要改走通用命令。
 - `rename_clip` 改的是片段名，不改磁盘上的文件名。
 
 ## 两个选区
@@ -260,7 +259,7 @@ Pro Tools 里叫内存位置（Memory Location）。分两种：点标记（Mark
 
 在 MCP 里：
 
-- `get_track_automation_curve` 在宿主授予 Avid 私有接口权限时可精确读取已有的轨道自动化断点，默认读主输出音量。不提供直接写入断点的高层工具。
+- `set_track_automation_curve_experimental` 是已注册的实验性轨道自动化断点写入口，需显式确认、匹配工程和 `mix` 权限。替换/合并、范围端点、空数组与角色语义仍未确定；宿主接受不等于独立验证，也没有实机写入验证。私有接口授权不证明 setter 可用，未知结果不要重放。
 - `ui_invoke` 能切所选轨道的模式（`automation_read`、`automation_touch`、`automation_latch`、`automation_off` 等）和各类写入开关（`automation_enable_volume` 等）。命令表里故意没有 Write。
 - `hui_write_fader_ramp` 可以在播放中实时“推”出一条音量曲线，前提是用户已经配置了虚拟 HUI，见 [界面与限制](ui-and-limits.md#虚拟-hui)。
 - 轨道处于 Touch/Latch 且在播放时，任何推子动作（`ui_adjust selected_fader`、`hui_set_fader`）都会被记成自动化。

@@ -1,6 +1,6 @@
 # 界面与限制
 
-PTSL 做不到的事，一部分能用 `ui_*` 工具发固定的界面命令，一部分只能在 Pro Tools 界面里手动完成，还有一部分根本做不到。这份文件讲清楚各是哪些、怎么做、哪里出过事。
+PTSL、固定界面命令和当前工具封装各自覆盖不同能力。本文件区分：已有工具可做的事、目前需要在界面里处理的步骤、尚未交付而需后续验证或界面桥实现的能力。不要把历史限制写成永久不可能，也不要把待验证能力当作已可用。
 
 ## 目录
 
@@ -9,10 +9,10 @@ PTSL 做不到的事，一部分能用 `ui_*` 工具发固定的界面命令，�
 - [界面命令清单](#界面命令清单)
 - [ui_adjust](#ui_adjust)
 - [编组](#编组)
-- [只能在界面里做的事](#只能在界面里做的事)
+- [当前需界面处理或后续验证的能力](#当前需界面处理或后续验证的能力)
 - [用别的桌面控制工具点 Pro Tools 时](#用别的桌面控制工具点-pro-tools-时)
 - [虚拟 HUI](#虚拟-hui)
-- [做不到的事](#做不到的事)
+- [当前未交付的能力](#当前未交付的能力)
 
 ## 走界面之前
 
@@ -147,31 +147,31 @@ PTSL 看不到编组，也挂不起编组。编组启用时，对一条轨的静
 
 `select_tracks` 报 `readback mismatch` 也可能是编组在带着别的轨一起被选中。
 
-## 只能在界面里做的事
+## 当前需界面处理或后续验证的能力
 
-来源是 2026-11 在 Pro Tools 26.11 上的实际操作（外部 Dolby Atmos Renderer，经 Dolby Audio Bridge 连接）。括号里是中文界面的原文。
+以下界面流程主要来自 2026-11 在 Pro Tools 26.11 的历史操作（外部 Dolby Atmos Renderer，经 Dolby Audio Bridge 连接）。它们说明当时可用的手工步骤，不代表当前 MCP 已交付端到端支持；新工具封装的实机状态另行核实。
 
 ### 把已有轨道放进文件夹
 
-PTSL 没有这个命令，`ui_invoke` 的命令表里也没有。
+`ui_track_structure_experimental` 是未实机验证的有限界面入口；若控件或选择不可证明会拒绝。移动到新文件夹的历史手工流程是：
 
 1. `select_tracks` 选中这些轨道。
 2. 界面：轨道菜单 → “移动至新文件夹...”（Track → Move to New Folder…）。
-3. 在“移动到新文件夹”对话框里选文件夹类型（路由文件夹还是基础文件夹）和格式，勾着“将轨道分配至新文件夹”，填名字，确认。
-4. 这个对话框**收不到后台输入**，Pro Tools 必须在前台。所以先征得用户同意，或者请用户自己点这几下。
-5. 做完读回：`get_track_list` 看 `parent_folder_name`；`get_track_outputs` 看成员的输出是不是都变成了同一个 ID。界面里改完路由后头几秒可能读到旧值，隔几秒再读。
+3. 在对话框里选择路由/基础文件夹类型和格式，勾选“将轨道分配至新文件夹”，填名字并确认。
+4. 这个对话框不接收后台输入，Pro Tools 必须在前台；需要用户处理前台界面时先征得同意。
+5. 做完读回 `get_track_list` 的 `parent_folder_name`，并用 `get_track_outputs` 核对成员输出 ID。界面改路由后头几秒可能读到旧值，再读一次。
 
-移进**已有的**文件夹：界面里是把轨道拖进去，没有菜单命令，交给用户。
+移动进**已有**文件夹与同级重排可尝试 `ui_track_structure_experimental`；无法证明多轨拖拽保留选择时会在拖动前拒绝。
 
-**新建**的轨要进已有文件夹，不用走界面：用 `execute_command CreateNewTracks`，插在该文件夹某个成员后面，见 [配方](recipes.md#通用入口的例子)。只有文件夹还是空的时候行不通。
+新建轨道则可用 `create_tracks` 的显式插入参数，不等于移动已有轨道。2026-11 历史原生验证只覆盖 `After`：锚定已有文件夹成员会进入非空文件夹，锚定文件夹自身会并排。新高层封装和其他位置尚未实机验证，见 [配方](recipes.md#通用入口的例子)。
 
 ### 建总线、建发送
 
-`CreateSignalPath` 在 26.11 上建总线返回“尚未实现”。界面里最省事的办法：在某条轨的发送选择器或输出选择器里选“新轨道…”，一步建好辅助轨、总线和这条分配。路由文件夹建好时也会自带一条总线。
+`CreateSignalPath` 在 Pro Tools 26.11 的历史测试中建总线返回“尚未实现”。`create_signal_path_experimental` 可以在明确确认后尝试原生写入，但宿主限制仍然存在。`ui_send_experimental` 可尝试发送分配、新辅助轨及静态电平，必须已唯一选中目标轨，无法辨识同一轨/槽时拒绝。历史界面方案是在发送或输出选择器里选“新轨道…”，一次建立辅助轨、总线和分配；不要改用通用 `execute_command` 绕过。
 
 ### 杜比全景声 Object（外部渲染器）
 
-`CreateSignalPath` 建 Object 和 Bed 需要内置渲染器处于启用状态，用外部渲染器时建不了。`set_track_outputs` 也不能把轨道设成 Object：Object 不是一种输出分配。整套流程在界面里：
+`ui_atmos_object_experimental` 是未实机验证的外部 Renderer Object 工作流；下面保留 26.11 的历史界面流程，不代表当前控件一定可辨识，也不证明 Renderer 端音频通断。
 
 1. **渲染器连接**在 设置 → I/O 的“渲染器”页，不在“周边设备”里。
 2. **建对象：** 先在 I/O 的“输出”页建单声道输出（勾“添加默认声道分配”，不勾“自动创建相关总线路径”）。再到“渲染器”页建对象：渲染器 ID 必须等于桥接器上的通道号，勾“映射到输出”（会按通道号自动选中对应的输出），设好组（Dialog / Effects / Backgrounds 等）。
@@ -218,28 +218,31 @@ PTSL 没有这个命令，`ui_invoke` 的命令表里也没有。
 2. 每个写操作都要带 `channel`（0–7，这一页里的位置）和 `expected_strip_name`（那一条显示的 4 字符名）。对不上就拒绝，防止翻页后写错轨。
 3. `hui_bank` 翻页（`direction` 左右，`by` 按 8 条或 1 条），返回翻页前后的名字。
 4. `hui_set_fader` 设一个位置；`hui_strip_switch` 按 select/mute/solo（都是开关，同样会被编组连带）。
-5. `hui_write_fader_ramp` 在播放中实时写入音量自动化：轨道先切到 Touch 或 Latch，开始播放，再调用；`points` 是 `{ms, value}` 序列。调用会持续曲线那么长（最长 10 分钟），返回不验证写入结果。HUI 不能可靠读回已有曲线的时间点；需要读受支持的 PTSL 曲线时用 `get_track_automation_curve`。
+5. `hui_write_fader_ramp` 在播放中实时写入音量自动化：轨道先切到 Touch 或 Latch，开始播放，再调用；`points` 是 `{ms, value}` 序列。调用会持续曲线那么长（最长 10 分钟），返回不验证写入结果。它不是按点写自动化曲线的 setter，也不能据此推断 `set_track_automation_curve` 已可用；HUI 不能可靠读回已有曲线时间点。
 6. 同一时间只能一个 AI 客户端占用虚拟 HUI。
 
 4 个字符的名字很容易撞（`DX_01` 和 `DX_02` 都显示成 `DX_0`）。名字分不清就不要写。
 
-## 做不到的事
+## 当前未交付的能力
 
-| 事情 | 原因 | 能做的替代 |
+本表同时保留已经注册但尚未实机验证的实验入口；“未交付”不表示这些入口不存在，是否可用取决于宿主和可辨识结构。
+
+| 能力 | 当前边界与证据 | 现有做法 / 后续方向 |
 | --- | --- | --- |
-| 读轨道自动化曲线 | 专用只读工具 `get_track_automation_curve` 按匹配版本目录解析，且需要 Avid Private API entitlement | 只读工具拒绝时停止，不尝试绕过 |
-| 用 HUI 可靠地按时间读取曲线 | HUI 没有可靠的带时间读回能力 | `hui_write_fader_ramp` 可在播放中实时写入音量自动化，但不能当作曲线读取工具 |
-| 读片段增益数值、播放列表内部、备选播放列表的内容 | 没有可用接口 / 私有接口 | `get_timeline_clips` 读当前播放列表；`ui_adjust clip_gain` 只能相对调片段增益 |
-| 读推子电平、声像、发送电平 | 私有接口 | `ui_adjust` 相对微调；HUI 读原始推子位置 |
-| 挂插件、调插件参数、存插件预设 | 没有接口 | `get_session_report` 读每条轨挂了什么 |
-| 建总线、建输出、改 I/O | `CreateSignalPath` 主机未实现 | 界面，见上 |
-| 建发送、改输入 | 没有接口 | 界面 |
-| 把轨道移进文件夹、给轨道排序 | 没有接口 | 界面 |
-| 轨道编组的建立、启用、读取（经 PTSL）| 没有接口 | `ui_get_state` 读；`track_suspend_groups` 挂起 |
-| 改工程采样率 | 没有接口 | 新建工程再导入 |
-| MIDI 编辑、速度图 | 不在范围内 | 无 |
-| 视频轨的编辑 | 只能导入 | `media_command import_video` |
-| 听 | 你没有耳朵 | `qc_audio_files` 给读数；让用户听 |
-| 退出 Pro Tools、激活 API | 被策略禁止 | 无，也不要找别的办法 |
+| 写轨道自动化断点 | `set_track_automation_curve_experimental` 允许明确确认后尝试；替换/合并、范围端点、空数组和角色语义未知 | 宿主接受不等于核对成功；不走原始 `execute_command` 绕过 |
+| 读 `get_playlist_elements` | 专用工具已注册，但依赖 Avid Private API entitlement；26.11.1 原生调用曾被精确拒绝 | 按 [配方](recipes.md#读备选播放列表) 调用一次；遇到 `private_api_not_enabled` 即停止，不用通用入口绕过 |
+| 读片段增益绝对值 | `ui_clip_gain_experimental` 要求准确片段及带 dB 单位的可读控件 | 控件不可辨识时拒绝，`ui_adjust` 仍只是相对步进 |
+| 读推子电平、声像、发送电平 | 发送电平可尝试 `ui_send_experimental`；HUI 原始推子值不是 dB | 需要同一发送窗口的可读控件 |
+| 插件参数读写 | `ui_plugin_experimental` 只接受可辨识的准确轨/槽、插件和参数 | 不把打开窗口当成参数已验证 |
+| 建总线、建输出、发送与输入设置 | 26.11 原生 Bus 曾不实现；`create_signal_path_experimental` 和 `ui_send_experimental` 为未实机验证的尝试 | 核对每项结果；普通轨道输入修改不由这些工具提供 |
+| 移动/排序已有轨道 | `ui_track_structure_experimental` 为未实机验证的界面流程 | 多轨拖拽不可证明时拒绝 |
+| 完整 Dolby Atmos Object / Bed 工作流 | `ui_atmos_object_experimental` 仅覆盖指定的外部 Renderer Object 路线 | 不涵盖外部 Renderer 设置、Bed 完整路由或音频验收 |
+| 读取自动化曲线 | `get_track_automation_curve` 需 Avid Private API entitlement；HUI 没有可靠的按时间读回 | entitlement 拒绝时停止，不尝试激活或绕过；HUI 写入不是读取替代 |
+| PTSL 读取编组 | 当前 PTSL 不提供组状态 | `ui_get_state` 读取；`track_suspend_groups` 可挂起 |
+| 改工程采样率 | 当前接口未交付 | 新建工程再导入 |
+| MIDI 编辑、速度图 | 不在当前范围 | 无 |
+| 视频轨编辑 | 当前只支持导入 | `media_command import_video` |
+| 听声音 | 工具不提供听感 | `qc_audio_files` 给读数；让用户听 |
+| 退出 Pro Tools、激活 API | 被策略明确禁止 | 不执行，也不寻找其他途径 |
 
-遇到做不到的事，直接告诉用户做不到、为什么、他在界面里怎么做。不要用别的操作凑一个看起来差不多的结果。
+遇到当前未交付的能力，说明具体边界、已知历史证据以及下一步（用户界面、后续实验或界面桥）；不得把暂时未交付说成永久不可能，也不得暗示待验证功能已经可用。被策略禁止的动作（例如退出 Pro Tools）始终不做。

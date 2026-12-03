@@ -2,11 +2,13 @@
 
 [返回首页](../README.md) · [开始使用](quickstart.md) · [精排教程](index.html)
 
-本机运行的 Pro Tools MCP 服务，提供 **60 个 MCP 工具**：工程查询、轨道与选区操作、设置、剪辑及媒体工作流、自动化曲线读取与文件导出，以及按本机 PTSL 描述符发现、查看和调用原生命令的通用入口。专用接口覆盖 **13 种轨道状态、16 个设置组**；能力目录按 **27 个功能组**解释读、写、删除命令之间的关系。
+本机运行的 Pro Tools MCP 服务，提供 **69 个 MCP 工具**：包括七个实验写入/界面工作流，以及工程查询、轨道与选区操作、设置、剪辑及媒体工作流、自动化与播放列表读取和通用原生命令入口。能力目录按 **27 个功能组**解释读、写、删除命令之间的关系。
 
 历史验证（0.3.0）：当时发现 **165 个命令的结构定义**，其中 44 个明确只读命令获得实机 API 成功响应；临时标记、空轨道、主输出分配、精确选区及设置的 **24 种写命令**完成受控读回与清理验证。版本 **0.3.0** 通过 154 项离线测试与新进程的 43 工具发现/只读检查。这不表示 165 个命令均已实机验证，也不表示覆盖 Pro Tools 的全部界面功能。插件界面、AudioSuite、RX Connect 和任意 GUI 控制尚未实现。具体历史证据见 [验证记录](validation.md)。
 
 0.3.0 新增 22 个工具，已实机检查专用轨道、路由、选区与六组设置的写入和恢复；片段编辑、导入导出及工程切换包装尚未在生产素材上试写。工具已注册、离线测试通过或返回 `verified: true`，分别代表不同范围的证据；不能据此宣称所有参数、主机版本和下游音频效果均已验证。功能对应关系及限制见 [能力表](capabilities.md)。
+实验工具要求逐字匹配的工程路径、相应权限和停止且未 armed 的走带。五个 `ui_*_experimental` 还需要用户事先同意前台控制并显式确认，可能激活应用或打开对话框；辅助功能结构不可信时拒绝，不接受调用方坐标或脚本。宿主接受不等于验证，超时或部分送达不要重放。实验项尚未实机验证，具体参数见 [Skill 工具说明](../skills/protools-control/references/tools.md#实验写入与界面工作流)。
+
 
 这是独立实现的项目。`skrul/protools-mcp-server` 用作功能评估参考，本项目不是它的 fork。
 
@@ -58,9 +60,11 @@ node scripts/launch.mjs
 | `get_task_status` | 查询已知任务编号，区分进行中、等待用户与终态 | 只读 |
 | `set_track_state` | 按轨道 ID 修改 13 种状态并读回；具体类别见下表 | `mix` / `navigation` / `tracks` / `recording` |
 | `rename_track` | 按轨道 ID 改名、拒绝重名并读回 | `tracks` |
-| `create_tracks` / `delete_tracks` | 创建并确认新轨道 IDs；按 IDs 和预期名称删除轨道及其内容 | `tracks` |
+| `create_tracks` / `delete_tracks` | 创建并确认新轨道 IDs；可选 `insertion_point_position`（`TIPoint_Before` / `After` / `First` / `Last`）指定位置并核对父文件夹与同级顺序；按 IDs 和预期名称删除轨道及其内容 | `tracks` |
 | `set_track_properties` | 一次修改高度、timebase 或从 1 开始的颜色索引，并读回 | 高度为 `navigation`；其余为 `tracks` |
 | `get_track_outputs` | 查询单个轨道的主输出 signal-path IDs | 只读 |
+| `get_track_playlists` | 按 `track_id` 或唯一 `track_name` 列出轨道的播放列表（原样返回，分页） | 只读 |
+| `get_playlist_elements` | 按 `playlist_id` 或 `playlist_name` 读取播放列表元素，可选时间范围与时间格式，分页；在未开放 Private API 的主机上返回 `private_api_not_enabled`（26.11.1 实测如此） | 只读 |
 | `set_track_outputs` / `clear_track_outputs` | 设置或清除单轨主输出分配并读回；不创建/删除总线 | `routing` |
 | `get_editor_settings` / `set_editor_settings` | 查询/修改 5 个编辑器设置组 | 读取只读；修改为 `navigation` |
 | `get_session_settings` / `set_session_settings` | 查询/修改 9 个工程格式和时间设置组 | 读取只读；修改为 `session` |
@@ -84,6 +88,19 @@ node scripts/launch.mjs
 | `list_commands` | 搜索、分页查看本机命令目录 | 只读、可离线 |
 | `describe_command` | 查看请求结构、枚举、权限及嵌套类型 | 只读、可离线 |
 | `execute_command` | 校验参数并请求执行一个目录中的原生命令 | 按命令分类 |
+| `set_track_automation_curve_experimental` | 原生断点单次写入，保留主机回包并尝试独立读回 | `mix` |
+| `create_signal_path_experimental` | 尝试原生创建信号路径，不提供外部 Atmos 映射 | `routing` |
+| `ui_clip_gain_experimental` | 精确片段的增益/显示/旁通/包络实验流程 | `editing` |
+| `ui_send_experimental` | 当前选中轨的发送分配与静态电平实验流程 | `routing` |
+| `ui_plugin_experimental` | 当前选中轨的插入槽与静态参数实验流程 | `mix` |
+| `ui_track_structure_experimental` | 已有轨道的文件夹移动和重排实验流程 | `tracks` + `navigation`；特定路由分配另需 `routing` |
+| `ui_atmos_object_experimental` | 外部 Renderer Object 的路径、映射与指定轨道实验流程 | `routing` + `navigation` |
+
+## 实验入口的边界
+
+自动化断点、SignalPath、Clip Gain、Send、插件、轨道结构与外部 Renderer Object 已有实验入口，但均未实机验证；它们只在权限、工程、走带及界面身份可证明时尝试，不保证主机接受或可识别全部控件。结果未知时不要重发。`QuitProTools` 继续硬阻止。
+
+原生限制与风险证据照实保留：自动化读写依赖 Avid Private API 授权，未授权时返回 `private_api_not_enabled`，不绕过、不回退 HUI；`SetTrackControlBreakpoints` 的 schema 存在不代表可用；`CreateSignalPath` 的回包本身不能证明输出分配已生效。
 
 ## 自动化曲线读取与导出
 

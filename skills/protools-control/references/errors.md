@@ -14,6 +14,8 @@
 | `task_id` | 主机的任务编号，`get_task_status` 用 |
 | `errors[].command_error_type` | 主机的错误类别，如 `CEType_PT_InvalidParameter` |
 | `helper_state` | 界面工具被拒时桥看到的状态 |
+| `error_code` / `cause_code` | 实验工具的稳定错误和导致未知结果的原因；`unsupported_ui_structure` 表示不能证明控件身份，不能靠猜坐标绕过 |
+| `delivered` / `verified` | 是否送达与独立读回是否匹配；`delivered:null` 表示未知，`host_accepted:true` 不是验证 |
 
 ## 没发出去的（改了就能再调）
 
@@ -78,7 +80,7 @@
 | `CEType_OS_NoLocationFound` | 路径不存在 | 查路径；预设、目标目录、源文件都要真实存在 |
 | `CEType_PT_UnknownError: 无法 另存为` | 另存失败，常见是目标已存在同名工程或目录不可写 | 换名字或位置 |
 | 报错正文里有 `URegionListSelection` | `spot_clips` 触发了主机内部断言 | 没有放上去。停，报告。换用导入到新轨，或请用户手动放 |
-| `CreateSignalPath` 返回“尚未实现”或同义的英文提示 | 建总线没实现 | 界面里建 |
+| `CreateSignalPath` 返回“尚未实现”或同义提示 | Pro Tools 26.11 历史上拒绝创建 Bus | 保留宿主回包；`create_signal_path_experimental` 的接受与读回分开，不能用通用命令绕过 |
 
 ## 轨道自动化曲线工具报错
 
@@ -109,6 +111,27 @@
 | `private_api_not_enabled` | Avid Private API 未授权 | 停止调用，按上表联系 Avid；不要尝试启用、绕过或使用 HUI 代替 |
 
 导出只写新文件，不修改 Pro Tools 工程。在线授权后行为尚无实机验证；不要把离线格式校验当作 Pro Tools 实机证据。
+
+## 播放列表读取与显式建轨位置
+
+播放列表读取工具失败时返回 MCP `isError:true`、`verified:false`。保留完整 PTSL 错误明细，不把拒绝或无效回包解释成空列表或成功。只有目标 `GetPlaylistElements` 请求结果为 `Failed` + `CannotBeDone`，且宿主提示精确为 `Private API has not been enabled in this session`，才归类为 `private_api_not_enabled`。`UnsupportedCommand` 单独分类；明确拒绝后不改走原生 `execute_command`。
+
+| `error_code` | 含义 | 怎么办 |
+| --- | --- | --- |
+| `invalid_track` | 轨道选择器缺失、同时给了两个，或格式无效 | 只给一个有效的 `track_id` 或 `track_name` |
+| `track_not_found` | 完整轨道快照没有匹配目标 | 重新读取 `get_track_list`，核对最新 ID 或名称 |
+| `ambiguous_track` | 轨道名称在完整快照中不唯一 | 改用唯一 `track_id`，不要任意挑同名轨 |
+| `invalid_playlist` | 播放列表选择器缺失、重复提供或无效 | 只给一个有效的 `playlist_id` 或 `playlist_name`；优先用 ID |
+| `invalid_range` | 时间端点只给一侧、单位不一致或范围无效 | 同时省略两个端点，或提供同单位的 `start_time` / `end_time` |
+| `invalid_time_format` | `time_format` / `time_type` 不是支持的具名 `TLType_*` | 使用工具说明中的八种时间类型，不传 `Unknown` |
+| `invalid_pagination` | `offset` 不是非负 int32，或 `limit` 不在 1–500 | 修正分页值；不要把不完整回包当作有效页 |
+| `catalog_unavailable` | 没有与当前 Pro Tools 版本匹配的命令目录 | 先确认目录和主机版本匹配，不猜参数 |
+| `unsupported_command` | 宿主或当前命令目录不支持目标命令 | 与 `private_api_not_enabled` 区分；不要改发原始命令 |
+| `private_api_not_enabled` | 宿主未授予私有接口 entitlement | 停止调用，不尝试激活或绕过，也不改用 `execute_command` |
+| `session_changed` | 解析目标或请求期间工程身份变化 | 丢弃结果，重新读 `get_session_info` 和目标轨道 / 播放列表；不要沿用旧 ID |
+| `invalid_host_response` | 宿主回包缺字段或结构无效 | 保留完整 PTSL 详情并报告；不把部分数据当成功 |
+
+`create_tracks` 显式位置读回不符时报 `insertion_unverified`。轨道可能已建成或部分成功；先用 `get_track_list` 查现状，绝不重发原写调用。
 
 ## 连不上
 

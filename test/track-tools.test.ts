@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PtslCommandError } from '../src/ptsl.js';
-import { TrackTools, type TrackToolRow as Row, type TrackToolsContext } from '../src/track-tools.js';
+import { TrackInsertionError, TrackTools, type TrackToolRow as Row, type TrackToolsContext } from '../src/track-tools.js';
 
 function track(id: string, name: string): Row {
   return { id, name, type: 'TType_Audio', format: 'TFormat_Mono', timebase: 'TTimebase_Samples', height: 'THeight_Small',
@@ -17,9 +17,13 @@ class Fixture implements TrackToolsContext {
   beforeSnapshot?: (read: number) => void;
   beforeRequest?: (command: string, params: Row) => void;
   afterRequest?: (command: string, params: Row, result: Row) => void;
+  createResponseUnknown = false;
   sleeps: number[] = [];
   async sleep(ms: number): Promise<void> { this.sleeps.push(ms); }
-  async tracks(): Promise<Row[]> { this.beforeSnapshot?.(++this.reads); return structuredClone(this.rows); }
+  async tracks(): Promise<Row[]> {
+    this.beforeSnapshot?.(++this.reads);
+    return structuredClone(this.rows.map((row, index) => ({ ...row, index })));
+  }
   async assertIdentity(): Promise<void> { this.identityChecks++; if (!this.identityStable) throw new Error('Session changed'); }
   async requireStopped(): Promise<void> { this.stoppedChecks++; if (!this.stopped) throw new Error('Transport must be stopped'); }
   async request(command: string, params: Row = {}): Promise<Row> {
@@ -27,12 +31,40 @@ class Fixture implements TrackToolsContext {
     let result: Row = {};
     switch (command) {
       case 'CreateNewTracks': {
-        const created: Row[] = [];
-        if (!this.ignored) for (let i = 0; i < Number(params.number_of_tracks); i++) {
-          const id = `created-${i}`; const name = `${params.track_name}${Number(params.number_of_tracks) === 1 ? '' : `.${i + 1}`}`;
-          const row = { ...track(id, name), type: params.track_type, format: params.track_format, timebase: params.track_timebase };
-          this.rows.push(row); this.routes[id] = ['bus-1']; created.push(row);
+        const count = Number(params.number_of_tracks);
+        const position = String(params.insertion_point_position ?? 'TIPoint_Last');
+        let insertionIndex = this.rows.length;
+        let parentId = '', parentName = '';
+        if (position === 'TIPoint_First') insertionIndex = 0;
+        else if (position === 'TIPoint_Before' || position === 'TIPoint_After') {
+          const matches = this.rows.map((row, index) => ({ row, index }))
+            .filter(({ row }) => row.name === params.insertion_point_track_name);
+          if (matches.length !== 1) throw new Error('Insertion reference must match exactly one track');
+          const { row: anchor, index: anchorIndex } = matches[0]!;
+          parentId = String(anchor.parent_folder_id ?? '');
+          parentName = String(anchor.parent_folder_name ?? '');
+          insertionIndex = anchorIndex + (position === 'TIPoint_After' ? 1 : 0);
+          if (position === 'TIPoint_After' && String(anchor.type).endsWith('Folder')) {
+            while (insertionIndex < this.rows.length) {
+              let ancestor = String(this.rows[insertionIndex]!.parent_folder_id ?? '');
+              let descendant = false;
+              while (ancestor) {
+                if (ancestor === String(anchor.id)) { descendant = true; break; }
+                ancestor = String(this.rows.find(row => String(row.id) === ancestor)?.parent_folder_id ?? '');
+              }
+              if (!descendant) break;
+              insertionIndex++;
+            }
+          }
         }
+        const created: Row[] = [];
+        if (!this.ignored) for (let i = 0; i < count; i++) {
+          const id = `created-${i}`; const name = `${params.track_name}${count === 1 ? '' : `.${i + 1}`}`;
+          const row = { ...track(id, name), type: params.track_type, format: params.track_format, timebase: params.track_timebase,
+            parent_folder_id: parentId, parent_folder_name: parentName };
+          this.routes[id] = ['bus-1']; created.push(row);
+        }
+        if (created.length) this.rows.splice(insertionIndex, 0, ...created);
         result = { number_of_tracks: created.length, created_track_ids: created.map(t => t.id), created_track_names: created.map(t => t.name) }; break;
       }
       case 'DeleteTracks': {
@@ -73,6 +105,7 @@ class Fixture implements TrackToolsContext {
       default: throw new Error(`Unexpected command: ${command}`);
     }
     this.afterRequest?.(command, params, result);
+    if (command === 'CreateNewTracks' && this.createResponseUnknown) throw new Error('CreateNewTracks timed out; outcome unknown');
     return result;
   }
 }
@@ -97,6 +130,127 @@ test('create appends tracks and verifies fresh IDs plus host-generated names', a
     track_format: 'TFormat_Mono', track_timebase: 'TTimebase_Samples', insertion_point_position: 'TIPoint_Last' });
 });
 
+test('create verifies all explicit insertion positions and the unique reference mapping', async () => {
+  const cases = [
+    { position: 'TIPoint_Before', reference: 'Existing', order: ['created-0', 'created-1', 'existing'], indices: [0, 1] },
+    { position: 'TIPoint_After', reference: 'Existing', order: ['existing', 'created-0', 'created-1'], indices: [1, 2] },
+    { position: 'TIPoint_First', reference: undefined, order: ['created-0', 'created-1', 'existing'], indices: [0, 1] },
+    { position: 'TIPoint_Last', reference: undefined, order: ['existing', 'created-0', 'created-1'], indices: [1, 2] },
+  ] as const;
+  for (const scenario of cases) {
+    const f = new Fixture();
+    const args = { ...createArgs, insertion_point_position: scenario.position,
+      ...(scenario.reference ? { insertion_point_track_name: scenario.reference } : {}) };
+    const result = await new TrackTools(f).execute('create_tracks', args);
+    const command = writes(f)[0]!;
+    assert.equal(writes(f).length, 1, scenario.position);
+    assert.equal(command.params.insertion_point_position, scenario.position);
+    if (scenario.reference) {
+      assert.equal(command.params.insertion_point_track_name, scenario.reference);
+      assert.deepEqual(result.insertion, { insertion_point_position: scenario.position,
+        insertion_point_track_id: 'existing', insertion_point_track_name: scenario.reference });
+    } else {
+      assert.equal(Object.hasOwn(command.params, 'insertion_point_track_name'), false);
+      assert.deepEqual(result.insertion, { insertion_point_position: scenario.position });
+    }
+    assert.deepEqual((result.created_tracks as Row[]).map(t => t.index), scenario.indices);
+    assert.deepEqual((await f.tracks()).map(t => t.id), scenario.order);
+  }
+});
+
+test('create rejects an ambiguous insertion reference before sending', async () => {
+  const f = new Fixture();
+  f.rows = [track('first', 'Duplicate'), track('second', 'Duplicate')];
+  await assert.rejects(new TrackTools(f).execute('create_tracks', { ...createArgs,
+    insertion_point_position: 'TIPoint_Before', insertion_point_track_name: 'Duplicate' }), (error: unknown) => {
+    assert.ok(error instanceof TrackInsertionError);
+    assert.equal(error.errorCode, 'ambiguous_reference_track');
+    return true;
+  });
+  assert.equal(writes(f).length, 0);
+});
+
+test('explicit insertion rejects missing or duplicate track indices before sending', async () => {
+  for (const defect of ['missing', 'duplicate'] as const) {
+    const f = new Fixture();
+    f.rows = [track('existing', 'Existing'), track('other', 'Other')];
+    const readTracks = f.tracks.bind(f);
+    f.tracks = async () => {
+      const rows = await readTracks();
+      if (defect === 'missing') delete rows[0]!.index;
+      else rows[1]!.index = rows[0]!.index;
+      return rows;
+    };
+    for (const insertion of [
+      { insertion_point_position: 'TIPoint_Before', insertion_point_track_name: 'Existing' },
+      { insertion_point_position: 'TIPoint_After', insertion_point_track_name: 'Existing' },
+      { insertion_point_position: 'TIPoint_First' },
+      { insertion_point_position: 'TIPoint_Last' },
+    ]) {
+      await assert.rejects(new TrackTools(f).execute('create_tracks', { ...createArgs, ...insertion }), (error: unknown) => {
+        assert.ok(error instanceof TrackInsertionError);
+        assert.equal(error.errorCode, 'invalid_insertion');
+        return true;
+      });
+      assert.equal(writes(f).length, 0, `${defect}: ${insertion.insertion_point_position}`);
+    }
+    const result = await new TrackTools(f).execute('create_tracks', createArgs);
+    assert.equal(result.verified, true, defect);
+    assert.equal(writes(f).length, 1, defect);
+  }
+});
+
+test('create verifies folder-member placement and keeps placement beside a folder itself', async () => {
+  const memberFixture = new Fixture();
+  const folder = track('folder', 'Folder'); folder.type = 'TType_BasicFolder';
+  const member = track('member', 'Member'); member.parent_folder_id = 'folder'; member.parent_folder_name = 'Folder';
+  const sibling = track('sibling', 'Sibling'); sibling.parent_folder_id = 'folder'; sibling.parent_folder_name = 'Folder';
+  memberFixture.rows = [folder, member, sibling, track('root', 'Root')];
+  const memberResult = await new TrackTools(memberFixture).execute('create_tracks', { ...createArgs,
+    insertion_point_position: 'TIPoint_After', insertion_point_track_name: 'Member' });
+  assert.deepEqual((memberResult.created_tracks as Row[]).map(t => [t.index, t.parent_folder_id, t.parent_folder_name]),
+    [[2, 'folder', 'Folder'], [3, 'folder', 'Folder']]);
+  assert.deepEqual(memberFixture.rows.map(t => t.id), ['folder', 'member', 'created-0', 'created-1', 'sibling', 'root']);
+  assert.equal(writes(memberFixture).length, 1);
+
+  const folderFixture = new Fixture();
+  const outer = track('outer', 'Outer'); outer.type = 'TType_BasicFolder';
+  const child = track('child', 'Child'); child.parent_folder_id = 'outer'; child.parent_folder_name = 'Outer';
+  const nextChild = track('next-child', 'Next Child'); nextChild.parent_folder_id = 'outer'; nextChild.parent_folder_name = 'Outer';
+  folderFixture.rows = [outer, child, nextChild, track('root', 'Root')];
+  const folderResult = await new TrackTools(folderFixture).execute('create_tracks', { ...createArgs,
+    insertion_point_position: 'TIPoint_After', insertion_point_track_name: 'Outer' });
+  assert.deepEqual((folderResult.created_tracks as Row[]).map(t => [t.index, t.parent_folder_id, t.parent_folder_name]),
+    [[3, '', ''], [4, '', '']]);
+  assert.deepEqual(folderFixture.rows.map(t => t.id), ['outer', 'child', 'next-child', 'created-0', 'created-1', 'root']);
+  assert.equal(writes(folderFixture).length, 1);
+});
+
+test('create reports mismatched insertion readback without resending', async () => {
+  const f = new Fixture();
+  f.afterRequest = command => {
+    if (command !== 'CreateNewTracks') return;
+    const created = f.rows.filter(row => String(row.id).startsWith('created-'));
+    f.rows = [...f.rows.filter(row => !String(row.id).startsWith('created-')), ...created];
+  };
+  await assert.rejects(new TrackTools(f).execute('create_tracks', { ...createArgs,
+    insertion_point_position: 'TIPoint_Before', insertion_point_track_name: 'Existing' }), (error: unknown) => {
+    assert.ok(error instanceof TrackInsertionError);
+    assert.equal(error.errorCode, 'insertion_unverified');
+    assert.match(error.message, /do not resubmit automatically/i);
+    return true;
+  });
+  assert.equal(writes(f).length, 1);
+});
+
+test('create does not resend when the write response is unknown', async () => {
+  const f = new Fixture(); f.createResponseUnknown = true;
+  await assert.rejects(new TrackTools(f).execute('create_tracks', { ...createArgs,
+    insertion_point_position: 'TIPoint_After', insertion_point_track_name: 'Existing' }), /timed out|outcome unknown/i);
+  assert.equal(writes(f).length, 1);
+  assert.equal(f.rows.filter(row => String(row.id).startsWith('created-')).length, createArgs.count);
+});
+
 test('create checks count, response-ID mapping and actual properties rather than trusting completion', async () => {
   for (const scenario of ['ignored', 'partial', 'wrong-id', 'wrong-name', 'wrong-type', 'lost-original']) {
     const f = new Fixture(); if (scenario === 'ignored') f.ignored = true;
@@ -119,7 +273,8 @@ test('create refuses a changed snapshot or active transport before mutation', as
     if (scenario === 'renamed') f.beforeSnapshot = n => { if (n === 2) f.rows[0]!.name = 'Changed'; };
     if (scenario === 'switched') f.identityStable = false;
     if (scenario === 'playing') f.stopped = false;
-    await assert.rejects(new TrackTools(f).execute('create_tracks', createArgs), /preflight|Session changed|stopped/);
+    const args = scenario === 'renamed' ? { ...createArgs, insertion_point_position: 'TIPoint_Before', insertion_point_track_name: 'Existing' } : createArgs;
+    await assert.rejects(new TrackTools(f).execute('create_tracks', args), /preflight|Session changed|stopped/);
     assert.equal(writes(f).length, 0);
   }
 });

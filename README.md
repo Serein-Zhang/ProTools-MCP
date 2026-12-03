@@ -98,7 +98,12 @@ oi！帮我装一下 https://github.com/Serein-Zhang/ProTools-MCP ，然后以�
 - 11 类写权限默认全开。只想让它看、不想让它改，在 `.env.local` 里写一行 `PT_MCP_PERMISSIONS=`（值留空），重连客户端。
 - 工程里开着编组时，静音、独奏会跟着编组走。实测里一个覆盖全部轨道的编组，让“静音一条”变成了“静音全部”。动这类状态前先挂起编组。
 - “读回一致”只说明查过的字段对上了。声音对不对，还得你自己听。
-- 自动化曲线：`get_track_automation_curve` 通过 Avid 私有接口只读断点；`export_track_automation_curve` 需要 `export` 权限，把主输出 Volume 的原始 PTSL 断点写入新的 `automation-curve.v1` JSON 文件。导出要求当前已打开且匹配的工程、既有绝对输出目录及未占用的单层 `.json` 文件名，不修改 Pro Tools 工程，也不覆盖文件。宿主数值单位不明；未授权时返回 `private_api_not_enabled`，不绕过授权、不回退到 HUI。两项功能都没有授权后实机验证；本阶段没有 AAX 产物。
+- 自动化曲线：`get_track_automation_curve` 和 `export_track_automation_curve` 依赖 Avid Private API；宿主数值单位不明，不回退到 HUI。`set_track_automation_curve_experimental` 可在明确确认后尝试原生写入，但替换/合并、范围端点和空数组语义尚未确定，宿主接受不等于验证通过；尚未在实机验证。
+- 播放列表读取分两层且均为只读：`get_track_playlists` 用 `track_id` 或在完整轨道快照中唯一精确匹配的 `track_name` 选轨；`get_playlist_elements` 用 `playlist_id` 或原样交给宿主的 `playlist_name` 选播放列表，名称不保证全工程唯一。元素时间范围须同时提供 `start_time` 和 `end_time`，或都省略；每个值为 `{location,time_type}`，两端使用同一输入单位。分页默认 `offset=0`、`limit=50`，`limit` 最大 500；按实际返回行数推进，满页不代表结束。私有 API 错误仅在目标命令返回 `Failed` + `CannotBeDone` 且宿主提示与授权失败完全匹配时归类为 `private_api_not_enabled`；宿主 `UnsupportedCommand` 单独映射为 `unsupported_command`。MCP 错误为 `isError:true`、`verified:false` 并保留原始 PTSL 明细，不绕过授权。
+- `create_signal_path_experimental` 尝试原生创建：Pro Tools 26.11 的 Bus 曾返回未实现，Object/Bed 要求内置渲染器，不能代替外部 Atmos 映射。另有五个实验界面工作流，覆盖片段增益、发送、插件、轨道结构与外部 Renderer Object；需要前台同意及可辨识的辅助功能结构，不能识别时停止。这些流程尚未实机验证。`QuitProTools` 始终硬阻止。
+- 新工具和参数的说明不等于新增实机验证；离线检查或历史版本记录不代表本轮已在 Pro Tools 实机验证，状态以[验证记录](docs/validation.md)为准。
+- 服务本身不联网，但它读到的轨道名、标记、路径，会经你的智能体发给背后的模型。
+- 独立项目，不是 Avid 官方产品。
 - 服务本身不联网，但它读到的轨道名、标记、路径，会经你的智能体发给背后的模型。
 - 独立项目，不是 Avid 官方产品。
 
@@ -107,15 +112,17 @@ oi！帮我装一下 https://github.com/Serein-Zhang/ProTools-MCP ，然后以�
 
 | 场景 | 内容 |
 | :--- | :--- |
-| 接手工程 | 读取工程格式、轨道、Clip List、时间线片段、标记、选区、走带状态；生成工程报告，列出离线文件和用到的插件 |
-| 批量整理 | 新建、改名、删除轨道，设置颜色、高度和静音、独奏等 13 种状态；新建、修改、删除标记 |
+| 接手工程 | 读取工程格式、轨道、播放列表及其片段、Clip List、时间线片段、标记、选区、走带状态；生成工程报告，列出离线文件和用到的插件 |
+| 批量整理 | 新建、改名、删除轨道，设置颜色、高度和静音、独奏等状态；新轨可指定插入位置；已有轨道移入文件夹或重排有实验界面入口，受控件识别限制 |
+| 播放列表 | `get_track_playlists` 读取轨道的原始播放列表；`get_playlist_elements` 读取所选播放列表的原始元素，支持分页和可选时间范围 |
 | 定位与路由 | 按时间码或样本设置选区；查看和修改轨道主输出 |
 | 改版对位 | 解析 EDL，比较新旧版本，生成 conform 变更清单 |
 | 交付检查 | 响度、true peak、静音段、文件格式 QC，生成交付清单；离线运行，不需要打开 Pro Tools |
 | 菜单命令 | 执行 PTSL 没有开放的 129 条菜单、窗口和 AudioSuite 命令，包括 RX Connect 发送与渲染 |
 | 推子控制 | 通过虚拟 HUI 控制推子、选择、静音、独奏，播放时实时写入音量自动化（尚未实机验证） |
-| 自动化曲线 | `get_track_automation_curve` 读取轨道断点；`export_track_automation_curve` 导出主输出 Volume 断点为新 JSON 文件。需 Avid Private API 授权；宿主数值单位不明；无 HUI 回退。当前均未实机验证 |
+| 自动化曲线 | `get_track_automation_curve` 读取、`export_track_automation_curve` 导出；`set_track_automation_curve_experimental` 在明确确认后尝试写入。授权及宿主语义不由工具保证，值的单位不明 |
 
+- 当前注册 69 个工具，其中七个是实验工具；它们尚未在 Pro Tools 实机验证，可能因宿主授权或界面结构而拒绝。
 </details>
 
 <details>
@@ -123,8 +130,8 @@ oi！帮我装一下 https://github.com/Serein-Zhang/ProTools-MCP ，然后以�
 
 - 写入前核对工程：每个写操作必须带上 `get_session_info` 返回的工程路径，当前打开的不是这个工程就拒绝。
 - 写入后读回比对：与预期不一致时报错，失败不自动重试。
-- 权限分级：11 类写权限可单独开启。退出 Pro Tools、启用私有 API、批处理任务始终禁止；Pro Tools 升级后新增、尚未归类的命令默认禁止。
-- PTSL 之外：菜单命令走辅助功能界面桥，推子和实时自动化走虚拟 HUI，交付检查是不依赖 Pro Tools 的离线工具。
+- 权限分级：11 类写权限可单独开启。退出 Pro Tools、启用私有 API、批处理任务始终禁止；Pro Tools 升级后新增、尚未归类的命令默认禁止。`QuitProTools` 在任何权限下都被拒绝。
+- PTSL 之外：菜单命令走辅助功能界面桥，推子和播放时的实时音量自动化走虚拟 HUI，交付检查是不依赖 Pro Tools 的离线工具。
 - 中文界面：在中文版 Pro Tools 上实测，修过片段列表只认英文表头、标记标尺名称不同等本地化问题。
 
 </details>
@@ -186,7 +193,7 @@ npm run pack-mcpb
 npm run install-skill -- --client codex      # 或 claude、antigravity、omp、agents，多个用逗号隔开
 ```
 
-装完重启客户端。里面有 Pro Tools 的操作逻辑、60 个工具的说明、能直接照抄的参数、只能在界面里做的事和报错对照表。更新仓库或新增工具后，在客户端重装/更新 Skill：重跑 `npm run install-skill -- --client <客户端>`，再重启客户端；加 `--check` 可以看已安装的副本是不是最新的。
+装完重启客户端。里面有 Pro Tools 的操作逻辑、69 个工具的说明、参数、界面限制和报错对照表。更新仓库或新增工具后，在客户端重装/更新 Skill：重跑 `npm run install-skill -- --client <客户端>`，再重启客户端；加 `--check` 可以看已安装的副本是不是最新的。
 
 ### 第一次查询
 

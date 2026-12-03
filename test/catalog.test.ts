@@ -50,6 +50,30 @@ test('catalog searches are bounded and aliases resolve to canonical names', () =
   copy.id = 999;
   assert.equal(catalog.getCommand('ReadExample').id, 0);
 });
+test('preserves metadata for the exact pinned Quit mapping', () => {
+  const data = fixture();
+  data.commands.push({ id: 168, name: 'QuitProTools', aliases: ['CId_QuitProTools'], evidence: 'descriptor-only' });
+  const catalog = new PtslCatalog(data);
+  const metadata = catalog.getCommand('CId_QuitProTools');
+  assert.equal(metadata.id, 168);
+  assert.equal(metadata.name, 'QuitProTools');
+  assert.deepEqual(metadata.aliases, ['CId_QuitProTools']);
+});
+
+test('rejects catalog commands that claim the pinned Quit identity incorrectly', () => {
+  const invalidCommands = [
+    { id: 168, name: 'HostReadyCheck', aliases: ['CId_HostReadyCheck'] },
+    { id: 167, name: 'QuitProTools', aliases: ['CId_QuitProTools'] },
+    { id: 3, name: 'OtherCommand', aliases: ['CId_QuitProTools'] },
+    { id: 168, name: 'QuitProTools', aliases: ['CId_QuitProTools', 'CId_OtherCommand'] },
+  ];
+  for (const command of invalidCommands) {
+    const data = fixture();
+    data.commands.push({ ...command, evidence: 'descriptor-only' });
+    assert.throws(() => new PtslCatalog(data), /QuitProTools|Quit/);
+  }
+});
+
 
 test('descriptor inspection expands only requested bounded depth', () => {
   const catalog = new PtslCatalog(fixture());

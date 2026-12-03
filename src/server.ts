@@ -4,8 +4,10 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { Config } from './config.js';
 import { projectRoot } from './project-root.js';
-import { ptslErrorDetails } from './ptsl.js';
+import { ptslErrorDetails, ptslPrivateApiAuthorization } from './ptsl.js';
 import { automationCurveErrorDetails } from './automation-tools.js';
+import { PlaylistError, playlistTimeFormats } from './playlist-tools.js';
+import { TrackInsertionError, trackInsertionPositions } from './track-tools.js';
 import { editorSettingNames, sessionSettingNames, transportModeNames } from './settings-tools.js';
 import { EDIT_ACTIONS } from './edit-tools.js';
 import { sessionReportSections } from './session-report.js';
@@ -14,6 +16,8 @@ import { uiAdjustControls } from './ui-tools.js';
 import { huiStripSwitches } from './hui-tools.js';
 import { SESSION_ACTIONS, MEDIA_ACTIONS, HISTORY_ACTIONS } from './workflows.js';
 import { SERVER_VERSION } from './version.js';
+import { experimentalFailure, experimentalToolDefinitions, isExperimentalTool } from './experimental-contract.js';
+import { ExperimentalError } from './experimental-ptsl.js';
 
 export interface ToolService {
   execute(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>>;
@@ -30,6 +34,11 @@ const tc = z.string().regex(/^\d{2}:\d{2}:\d{2}[:;]\d{2}(?:\.\d{2})?$/).describe
 const markerNumber = z.number().int().min(1).max(99999);
 const timeType = z.enum(['samples', 'timecode', 'seconds', 'ticks', 'frames', 'bars_beats', 'min_secs', 'feet_frames']);
 const id = z.string().min(1).max(256);
+const playlistPage = {
+  offset: z.number().int().min(0).max(2147483647).optional(),
+  limit: z.number().int().min(1).max(500).optional(),
+};
+const playlistTimelineLocation = z.strictObject({ location: id, time_type: z.enum(playlistTimeFormats) });
 const samples = z.string().regex(/^(?:0|[1-9]\d*)$/).max(19);
 const trackIds = z.array(id).min(1).max(128);
 const activate = z.boolean().optional().describe('Allow an inactive track: activate it, change the output, make it inactive again, reading back each step. Needs tracks permission too.');
@@ -38,10 +47,12 @@ const nativeParams = z.record(z.string(), z.unknown()).optional();
 
 export const toolDefinitions = [
   { name: 'get_capabilities', description: 'Find public read/write/delete command counterparts by functional family. Pure computations and host metadata remain read-only. Reports known host restrictions without claiming untested commands work.', schema: z.strictObject({ query: z.string().max(256).optional() }), read: true },
-  { name: 'create_tracks', description: 'Create 1–32 tracks at the end of the session, then identify new IDs and verify count/properties. Requires tracks permission and stopped, unarmed transport. Does not save. Pro Tools picks the new tracks\' outputs (observed: another routing folder\'s bus, which can loop back), and tracks created inside a routing folder are not routed to its bus: the reply lists default_outputs and routing_warnings; set outputs explicitly. Moving existing tracks into a folder has no PTSL command: it is the Track menu "Move to New Folder…" in the Pro Tools UI (see docs/ui-workflows.md).', schema: z.strictObject({ ...guard, count: z.number().int().min(1).max(32), name: z.string().min(1).max(128), type: z.string().regex(/^TType_/), format: z.string().regex(/^TFormat_/), timebase: z.string().regex(/^TTimebase_/) }), read: false },
+  { name: 'create_tracks', description: 'Create 1–32 tracks at the end of the session by default. To insert new tracks, choose TIPoint_First, TIPoint_Last, TIPoint_Before or TIPoint_After; only Before and After require a unique insertion_point_track_name. Verifies new tracks and any explicit insertion by reading the track list. Requires tracks permission and stopped, unarmed transport. Does not save, reorder existing tracks, or move them into folders. Pro Tools chooses the new tracks\' outputs; see default_outputs and routing_warnings and assign outputs explicitly if needed.', schema: z.strictObject({ ...guard, count: z.number().int().min(1).max(32), name: z.string().min(1).max(128), type: z.string().regex(/^TType_/), format: z.string().regex(/^TFormat_/), timebase: z.string().regex(/^TTimebase_/), insertion_point_position: z.enum(trackInsertionPositions).optional(), insertion_point_track_name: id.optional() }), read: false },
   { name: 'delete_tracks', description: 'Delete exactly the supplied fresh track IDs after matching their expected names. This deletes track contents; folder members are retained. Explicit playlist/automation behavior is required. Verify absence after completion. No automatic undo or save.', schema: z.strictObject({ ...guard, track_ids: z.array(id).min(1).max(32), expected_track_names: z.array(z.string().min(1).max(256)).min(1).max(32), keep_folder_members: z.literal(true).optional(), keep_alternate_playlists: z.boolean(), coalesce_automation: z.boolean() }), read: false, destructive: true },
   { name: 'set_track_properties', description: 'Change exactly one property on a fresh track ID: height, timebase, or one-based palette color_index. Verify readback. Height requires navigation permission; others require tracks.', schema: z.strictObject({ ...guard, track_id: id, height: z.string().regex(/^THeight_/).optional(), timebase: z.string().regex(/^TTimebase_/).optional(), color_index: z.number().int().min(1).max(10000).optional() }).refine(a => [a.height, a.timebase, a.color_index].filter(v => v !== undefined).length === 1, 'Choose exactly one property'), read: false },
   { name: 'get_track_outputs', description: 'Read output signal-path IDs for one fresh track_id, or for many with track_ids (one host read per track; returns tracks[{track_id,track_name,signalpath_ids}] plus skipped[{track_id,reason}] for basic folders, video tracks, unknown IDs or failed reads). An empty list means unassigned. These IDs do not verify physical routing or sound. After a routing change made in the Pro Tools UI, outputs can read stale for a few seconds; read again before relying on them. get_signal_paths relates IDs to names and folders.', schema: z.strictObject({ track_id: id.optional(), track_ids: z.array(id).min(1).max(256).optional() }), read: true },
+  { name: 'get_track_playlists', description: 'Read one PTSL page of playlist metadata for exactly one uniquely resolved track_id or track_name. Returns the native playlist rows and pagination without changing the selection or session. Defaults: limit 50, offset 0; use next_offset to continue.', schema: z.strictObject({ track_id: id.optional(), track_name: id.optional(), ...playlistPage }), read: true },
+  { name: 'get_playlist_elements', description: 'Read one native PTSL page of playlist elements. Give exactly one of playlist_id or playlist_name (prefer ID). Supply both start_time and end_time in the same native time unit or omit both. The independent time_format defaults to TLType_Samples. Requires Avid Private API entitlement; never substitutes an edit-timeline export or UI result.', schema: z.strictObject({ playlist_id: id.optional(), playlist_name: id.optional(), start_time: playlistTimelineLocation.optional(), end_time: playlistTimelineLocation.optional(), time_format: z.enum(playlistTimeFormats).optional(), ...playlistPage }), read: true },
   { name: 'get_track_automation_curve', description: 'Read exact track control automation breakpoints through PTSL. Give track_id or track_name, not both. Defaults to main-output volume; use control_id for another native control, not together with control_type. Requires a matching command catalog and Avid Private API entitlement. Returns raw timeline locations and values, never HUI samples.', schema: z.strictObject({ track_id: id.optional(), track_name: id.optional(), control_type: z.literal('volume').optional(), control_id: nativeParams }), read: true },
   { name: 'export_track_automation_curve', description: 'Export exact main-output Volume automation breakpoints to a caller-selected local JSON file. Give exactly one of track_id or track_name; no control selector is accepted. Requires export permission, no pending writes, an open matching session, a matching PTSL command catalog, and Avid PTSL Private API entitlement. Publishes atomically without replacing an existing file; refuses filesystems that cannot provide atomic no-overwrite publication. Does not change the Pro Tools session or transport. The file contains only a local session identity hint, not its absolute path.', schema: z.strictObject({ track_id: id.optional(), track_name: z.string().min(1).max(256).optional(), ...guard, output_directory: z.string().min(1).max(4096).describe('Absolute path to an existing output directory.'), file_name: z.string().min(6).max(255).regex(/^[^/\\]+\.json$/).describe('Single-level file name ending in .json.') }).refine(a => (a.track_id !== undefined) !== (a.track_name !== undefined), 'Provide exactly one of track_id or track_name'), read: false },
   { name: 'get_signal_paths', description: 'List signal-path names by kind (bus, output, physical_out, renderer; from the export source list) and the output IDs tracks use, with the tracks per ID and likely_folder_input when all of them sit in one routing folder. PTSL offers no name↔ID mapping, so names and IDs are reported side by side; the folder link is inferred. One host read per track.', schema: z.strictObject({}), read: true },
@@ -59,9 +70,13 @@ export const toolDefinitions = [
   { name: 'rename_clip', description: 'Resolve a fresh Clip List ID to its unique expected name, rename the clip without renaming its media file, and verify stable ID/name and other clip metadata. Ambiguous multichannel names are refused. Requires editing permission.', schema: z.strictObject({ ...guard, clip_id: id, expected_name: z.string().min(1).max(256), new_name: z.string().min(1).max(128) }), read: false },
   { name: 'edit_timeline', description: 'Apply one edit to the exact expected sample edit selection and edit-track IDs from get_edit_selection. Supports cut/copy/paste/clear/trim/duplicate/repeat/consolidate/group/ungroup/regroup/fades. repeat requires repeats; fades requires fade_preset_name and auto_adjust_bounds. Host completion is not audio or placement verification. The clipboard does not survive closing a session: paste after a copy made in another session fails (CEType_PT_Forbidden "disabled"); use media_command import_data instead. fades applies the preset at every clip boundary inside the selection: on butted loop clips each seam gets a fade-out and a fade-in (an audible dip), so for a loop bed select only a short range at its head or tail; the selection length is the fade length. Edits on tracks inside a closed folder (is_open false on any parent folder) are refused before sending, because Pro Tools accepts them, changes nothing and drops the track from the edit selection; an edit after which the edit selection has no tracks left is reported as an error. With layered editing on, paste keeps existing clips wherever the pasted material is empty (an uncovered, unfaded tail); pass clear_first:true to clear the range first (Clear, re-check the selection, then Paste; the clipboard is kept). Requires editing permission; no automatic retry/undo.', schema: z.strictObject({ ...guard, action: actionEnum(EDIT_ACTIONS), expected_selection: z.strictObject({ in_sample: samples, out_sample: samples, track_ids: trackIds }), repeats: z.number().int().min(1).max(1000).optional(), fade_preset_name: z.string().min(1).max(256).optional(), auto_adjust_bounds: z.boolean().optional(), clear_first: z.boolean().optional().describe('paste only: clear the selected range on the target tracks before pasting, so nothing old shows through gaps in the pasted material.') }), read: false, destructive: true },
   { name: 'spot_clips', description: 'Place known Clip List IDs on a fresh audio track ID at a sample location. Requires editing permission. Returns host completion only; inspect timeline placements afterward. Source IDs are not timeline instance IDs.', schema: z.strictObject({ ...guard, clip_ids: z.array(id).min(1).max(128), track_id: id, start_sample: samples }), read: false, destructive: true },
-  { name: 'session_command', description: 'Create/open/close/save/save-as through validated native schemas. Read get_capabilities and describe_command for the action request fields. Explicit null path is allowed only for create/open with no session open. May replace current session or persist edits. Host completion requires separate file/state verification. open checks that params.session_path is a readable .ptx file before it closes the current session WITHOUT saving unless save_current:true (Pro Tools itself would save it silently, or show Save As for a backup opened from Session File Backups), and reports previous_session.file_modified and ptx_written. It then waits up to wait_seconds (default 600) for loading, confirming by the session path; if loading does not finish it reports the PACE/iLok "Software Activation" window and Pro Tools dialogs (missing files) and blocks other changes until get_session_info sees the session open. close reports disk_check the same way. Closing a session empties the Pro Tools clipboard, so copy in one session and paste in another fails (CEType_PT_Forbidden "disabled").', schema: z.strictObject({ expected_session_path: guard.expected_session_path.nullable(), action: actionEnum(SESSION_ACTIONS), params: nativeParams,
-    save_current: z.boolean().optional().describe('open only: save the session that is open now before opening the new one. Default false: it is closed without saving.'),
-    wait_seconds: z.number().int().min(10).max(14400).optional().describe('open only: how long to wait for the session to finish loading (default 600).') }), read: false, destructive: true },
+  {
+    name: 'session_command', description: 'Create/open/close/save/save-as through validated native schemas. Read get_capabilities and describe_command for the action request fields. Explicit null path is allowed only for create/open with no session open. May replace current session or persist edits. Host completion requires separate file/state verification. open checks that params.session_path is a readable .ptx file before it closes the current session WITHOUT saving unless save_current:true (Pro Tools itself would save it silently, or show Save As for a backup opened from Session File Backups), and reports previous_session.file_modified and ptx_written. It then waits up to wait_seconds (default 600) for loading, confirming by the session path; if loading does not finish it reports the PACE/iLok "Software Activation" window and Pro Tools dialogs (missing files) and blocks other changes until get_session_info sees the session open. close reports disk_check the same way. Closing a session empties the Pro Tools clipboard, so copy in one session and paste in another fails (CEType_PT_Forbidden "disabled").', schema: z.strictObject({
+      expected_session_path: guard.expected_session_path.nullable(), action: actionEnum(SESSION_ACTIONS), params: nativeParams,
+      save_current: z.boolean().optional().describe('open only: save the session that is open now before opening the new one. Default false: it is closed without saving.'),
+      wait_seconds: z.number().int().min(10).max(14400).optional().describe('open only: how long to wait for the session to finish loading (default 600).')
+    }), read: false, destructive: true
+  },
   { name: 'media_command', description: 'Import audio/video/session data, export mix/clips/AAF/session text/transcription, or bounce a track using validated native params. See get_capabilities and describe_command. Requires export permission and stopped/unarmed transport; may write files or import results. export_mix and bounce_track wait up to wait_seconds (default 3600) and return output_check with on-disk evidence and WAV metadata. Export checks for new or changed files matching file_name. Bounce checks the returned file_paths or changes matching file_name_prefix. If the wait runs out, Pro Tools may still be writing: do not resubmit. import_data with import_type IType_Session needs session_path plus every session_data option (audio_options, audio_handle_size, video_options, match_options, playlist_options, timecode_mapping_units, adjust_session_start_time_to_match_source) and track_data_to_import with clips_and_media, clip_gain, volume_automation and track_data_preset_path: a .ptpreset that Pro Tools saved from the Import Session Data dialog: tick Track Data to Import (e.g. Clips and Media, Clip Gain, Clip Effects), then Librarian menu > Save Settings As…, by default into ~/Documents/Pro Tools/Pro Tools Presets/Track Data to Import/; a hand-written file is refused. Missing fields are listed all at once before anything is sent. import_data with IType_Audio and audio_destination MDestination_NewTrack also needs audio_data.location_data, e.g. {location_type:"SLType_Start", location:{location:"0", time_type:"TLType_Samples"}}; it is checked before sending. A multichannel WAV without a channel layout comes in as one mono track per channel (FILE.A1, FILE.A2…; reported in import_notes): keep them as separate tracks unless the user asked for a multichannel track.', schema: z.strictObject({ ...guard, action: actionEnum(MEDIA_ACTIONS), params: nativeParams, wait_seconds: z.number().int().min(10).max(14400).optional().describe('How long to wait for Pro Tools to answer. export_mix and bounce_track default to 3600 (offline exports answer only when done); other actions use the normal 10 s.') }), read: false, destructive: true },
   { name: 'history_command', description: 'Undo or redo a bounded number of session history operations. This may affect edits made outside MCP; inspect returned operations and resulting state. Requires editing permission and exact session path. No automatic retry.', schema: z.strictObject({ ...guard, action: actionEnum(HISTORY_ACTIONS), levels: z.number().int().min(1).max(100).optional() }), read: false, destructive: true },
   { name: 'get_task_status', description: 'Read a known PTSL task handle, including pending or user-input status. Does not start, retry or cancel tasks. A missing/expired task is not evidence of completion.', schema: z.strictObject({ task_id: z.string().min(1).max(256) }), read: true },
@@ -94,18 +109,19 @@ export const toolDefinitions = [
   { name: 'delete_marker', description: 'Delete exactly one numbered marker and verify its absence. Requires markers permission and exact session path.', schema: z.strictObject({ ...guard, number: markerNumber }), read: false, destructive: true },
   { name: 'play', description: 'Start playback only if stopped and recording is not armed. Requires transport permission and exact session path. Never records.', schema: z.strictObject(guard), read: false },
   { name: 'stop', description: 'Stop playback if playing; refuse to interfere with recording. Requires transport permission and exact session path.', schema: z.strictObject(guard), read: false },
+  ...experimentalToolDefinitions,
 ] as const;
 
 /** The agent skill that teaches a caller how Pro Tools works and how to use these tools. */
 export const USAGE_GUIDE = { skill: 'protools-control', file: 'skills/protools-control/SKILL.md' } as const;
 
-/** Sent in the MCP handshake: what no tool can do, so a client goes straight to the UI route instead of searching. */
+/** Sent in the MCP handshake: experimental controls require explicit foreground consent and independent readback. */
 export const SERVER_INSTRUCTIONS = [
   'Pro Tools control through PTSL, a fixed set of UI commands (ui_*) and a virtual HUI (hui_*). Write tools need the exact path from get_session_info and are never retried automatically.',
   `Usage guide: the agent skill "${USAGE_GUIDE.skill}" (${USAGE_GUIDE.file} in this server's repository; get_server_status returns its absolute path as usage_guide.path). It gives the call order, ready-made parameters, how Pro Tools itself behaves, UI-only work and an error lookup. Load or read it before the first write instead of guessing parameters or searching the server source.`,
-  'No tool can do these; they need the Pro Tools UI (full steps: docs/ui-workflows.md in this server\'s repository):',
-  '- Moving existing tracks into a folder: select them, Track menu "Move to New Folder…" (Chinese UI: 移动至新文件夹...). The dialog ignores background input, so it needs Pro Tools in front: ask the user first.',
-  '- Dolby Atmos objects with an external renderer: CreateSignalPath cannot make them. Outputs and objects are made in Setup > I/O (Output page, then Renderer page: renderer ID = bridge channel, tick Map to Output). A track becomes an object in the Edit window Object column (object path selector, then the Bus/Object toggle), not through set_track_outputs. Keep an LFE track on the bed LFE.',
+  'Experimental UI workflows can activate Pro Tools and open dialogs. They require explicit foreground acknowledgement, and refuse unrecognisable controls rather than guessing. They have not been verified in a live session.',
+  '- Track moves and reordering use ui_track_structure_experimental; the Move to New Folder workflow and other foreground steps are documented in docs/ui-workflows.md. Its native workflow requires a provably matching selection and structure. Confirm foreground control with the user first.',
+  '- External Renderer Object mapping uses ui_atmos_object_experimental, not CreateSignalPath or set_track_outputs. Keep an LFE track on the bed LFE; the tool requires an explicit non-LFE acknowledgement.',
   '- In the I/O Setup window Esc means Cancel and discards every change in it; do not press Esc there, even when the UI seems stuck. Open a popup first, then choose with arrow keys and Return (Return with the popup closed presses the default button, e.g. Create).',
   'Do not restructure what the user asked for: a multichannel file imported as one mono track per channel stays that way unless the user asks to combine it.',
 ].join('\n');
@@ -126,12 +142,22 @@ export function createServer(service: ToolService, config: Config): McpServer {
     }, async (args: Record<string, unknown>, extra: { signal: AbortSignal }) => {
       try {
         const result = await service.execute(definition.name, args, extra.signal);
-        return { ...(definition.name.startsWith('ui_') && result.ok === false ? { isError: true } : {}),
-          content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result };
+        return {
+          ...(result.ok === false && (definition.name.startsWith('ui_') || isExperimentalTool(definition.name)) ? { isError: true } : {}),
+          content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result
+        };
       } catch (error) {
         const current = (error as { currentSession?: unknown }).currentSession;
-        const details = automationCurveErrorDetails(error) ?? ptslErrorDetails(error);
-        const result = { error: error instanceof Error ? error.message : String(error), ...details, ...(current ? { current_session: current } : {}), verified: false };
+        const details = error instanceof ExperimentalError ? { error_code: error.code } : error instanceof PlaylistError || error instanceof TrackInsertionError
+          ? {
+            ...ptslErrorDetails(error.cause), error_code: error.errorCode,
+            ...(error instanceof PlaylistError && error.command ? { command: error.command } : {}),
+            ...(error.errorCode === 'private_api_not_enabled' ? { authorization: ptslPrivateApiAuthorization } : {})
+          }
+          : automationCurveErrorDetails(error) ?? ptslErrorDetails(error);
+        const result = isExperimentalTool(definition.name)
+          ? experimentalFailure(error instanceof ExperimentalError ? error.code : 'outcome_unknown', error instanceof Error ? error.message : String(error))
+          : { error: error instanceof Error ? error.message : String(error), ...details, ...(current ? { current_session: current } : {}), verified: false };
         return { isError: true, content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result };
       }
     });
@@ -159,8 +185,10 @@ export function createServer(service: ToolService, config: Config): McpServer {
     const guidePath = join(projectRoot(import.meta.url), USAGE_GUIDE.file);
     const result = {
       version: SERVER_VERSION, transport: 'stdio', ptsl_address: config.address,
-      usage_guide: { skill: USAGE_GUIDE.skill, path: existsSync(guidePath) ? guidePath : null,
-        note: 'Read this file (and the references it links) before the first write: call order, ready-made parameters, UI-only work, error lookup.' },
+      usage_guide: {
+        skill: USAGE_GUIDE.skill, path: existsSync(guidePath) ? guidePath : null,
+        note: 'Read this file (and the references it links) before the first write: call order, ready-made parameters, UI-only work, error lookup.'
+      },
       permissions: config.permissions, expected_session_path: config.expectedSessionPath ?? null,
       protocol_definition: config.protoPath ? 'user-sdk' : 'compatibility-envelope',
       command_catalog_configured: Boolean(config.catalogPath),
@@ -168,7 +196,7 @@ export function createServer(service: ToolService, config: Config): McpServer {
       limitations: [
         'Catalog discovery does not establish host API entitlement or live support.',
         'Generic command results require separate state readback; no automatic mutation retry.',
-        'GUI control is limited to the ui_* tools: a fixed catalog of menu, window and AudioSuite commands sent through the Accessibility bridge, which needs its own Accessibility grant. Arbitrary clicks, plugin parameters, automation curves and playlist contents are not reachable.',
+        'GUI control uses ui_* fixed menu commands and experimental bounded workflows through the Accessibility bridge; arbitrary scripts, coordinates and menu paths are not accepted. The experimental workflows are not live-verified and may refuse unsupported structures.',
         'The hui_* tools drive a virtual HUI surface; Pro Tools must have it set up as a HUI peripheral. Fader values are raw 0-16383, not dB.',
         'Internal API activation/authentication and compound batch commands are blocked.',
         'High-level timecode mutations reject unsupported SMPTE rates.',

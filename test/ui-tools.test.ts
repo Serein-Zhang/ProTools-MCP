@@ -211,40 +211,47 @@ test('commands that process audio are refused without an explicit acknowledgemen
 
 class SequencedUi extends FakeUi {
   replies: Row[] = [];
-  onAdjust?: () => void;
   override async request(op: string, fields: Row = {}): Promise<Row> {
     if (op !== 'adjust') return super.request(op, fields);
-    this.sent.push({ op, fields }); this.onAdjust?.();
+    this.sent.push({ op, fields });
     return { id: '1', ...(this.replies.shift() ?? this.reply), state: {} };
   }
 }
 
-test('a false clip-gain selection stop is finished once when PTSL shows the same selection', async () => {
+test('clip-gain selection-change errors are not retried or checked against the PTSL selection', async () => {
   const ui = new SequencedUi(); ui.state.controls = { clip_gain: { available: true, value: 'Clip Gain' } };
-  ui.replies = [{ ok: false, delivered: true, verified: false, stepsCompleted: 9, outcome: 'clip_gain_selection_changed' },
-    { ok: true, delivered: true, verified: false, stepsCompleted: 1, outcome: 'clip_gain_shortcut_delivered' }];
-  ui.onAdjust = () => { ui.state.editCounterToken = 'd'.repeat(64); };
-  const selection = { in: '48000', out: '96000', tracks: [['t1', 'TAState_SetExplicitly', 'TAState_SetExplicitly']] };
-  const ctx = Object.assign(context(), { editSelection: async () => structuredClone(selection) });
+  ui.replies = [{ ok: false, delivered: true, verified: false, stepsCompleted: 9, outcome: 'clip_gain_selection_changed' }];
+  let selectionReads = 0;
+  const ctx = Object.assign(context(), { editSelection: async () => { selectionReads++; return { in: '48000', out: '96000' }; } });
   const result = await new UiTools(ui, catalog).execute('ui_adjust', { control: 'clip_gain', ticks: -10 }, ctx);
-  assert.deepEqual(ui.actions.map(a => [a.fields.ticks, a.fields.expectedEditCounterToken]), [[-10, counterToken], [-1, 'd'.repeat(64)]]);
-  assert.deepEqual([result.ok, result.stepsCompleted, result.estimated_change_db, result.value_before], [true, 10, -5, null]);
-  assert.deepEqual(result.continued_after_selection_check, { first_outcome: 'clip_gain_selection_changed', first_steps: 9, selection_unchanged: true });
-
-  // A real selection change is not continued; the caller gets the remaining steps instead.
-  const moved = new SequencedUi(); moved.replies = [{ ok: false, delivered: true, stepsCompleted: 5, outcome: 'clip_gain_selection_changed' }];
-  let reads = 0;
-  const ctx2 = Object.assign(context(), { editSelection: async () => ({ ...selection, out: String(96000 + reads++) }) });
-  const partial = await new UiTools(moved, catalog).execute('ui_adjust', { control: 'clip_gain', ticks: 8 }, ctx2);
-  assert.equal(moved.actions.length, 1);
-  assert.deepEqual([partial.ok, partial.stepsCompleted, partial.estimated_change_db, partial.remaining_ticks], [false, 5, 2.5, 3]);
+  assert.deepEqual(ui.sent.map(s => s.op), ['snapshot', 'adjust']);
+  assert.equal(selectionReads, 0);
+  assert.deepEqual([result.ok, result.stepsCompleted, result.estimated_change_db, result.value_before], [false, 9, -4.5, null]);
+  assert.equal('continued_after_selection_check' in result, false);
+  assert.equal('remaining_ticks' in result, false);
 });
 
-test('a clip-gain continuation preserves unknown delivery when its first step stopped before delivery', async () => {
+test('a clip-gain partial-send error other than selection change is not retried', async () => {
   const ui = new SequencedUi();
-  ui.replies = [{ ok: false, delivered: false, stepsCompleted: 0, outcome: 'clip_gain_selection_changed' },
-    { ok: false, delivered: null, outcome: 'unknown' }];
-  const ctx = Object.assign(context(), { editSelection: async () => ({ in: '0', out: '48000' }) });
+  ui.replies = [{ ok: false, delivered: true, verified: false, stepsCompleted: 5, outcome: 'unknown' }];
+  let selectionReads = 0;
+  const ctx = Object.assign(context(), { editSelection: async () => { selectionReads++; return { in: '0', out: '48000' }; } });
+  const result = await new UiTools(ui, catalog).execute('ui_adjust', { control: 'clip_gain', ticks: 8 }, ctx);
+  assert.deepEqual(ui.sent.map(s => s.op), ['snapshot', 'adjust']);
+  assert.equal(selectionReads, 0);
+  assert.deepEqual([result.ok, result.delivered, result.stepsCompleted, result.estimated_change_db], [false, true, 5, 2.5]);
+  assert.equal('remaining_ticks' in result, false);
+});
+
+test('a clip-gain selection-change stop with zero completed steps is not retried', async () => {
+  const ui = new SequencedUi();
+  ui.replies = [{ ok: false, delivered: false, verified: false, stepsCompleted: 0, outcome: 'clip_gain_selection_changed' }];
+  let selectionReads = 0;
+  const ctx = Object.assign(context(), { editSelection: async () => { selectionReads++; return { in: '0', out: '48000' }; } });
   const result = await new UiTools(ui, catalog).execute('ui_adjust', { control: 'clip_gain', ticks: 2 }, ctx);
-  assert.deepEqual([result.ok, result.delivered, ui.actions.length], [false, null, 2]);
+  assert.deepEqual(ui.sent.map(s => s.op), ['snapshot', 'adjust']);
+  assert.equal(selectionReads, 0);
+  assert.deepEqual([result.ok, result.delivered, result.stepsCompleted, result.estimated_change_db], [false, false, 0, 0]);
+  assert.equal('continued_after_selection_check' in result, false);
+  assert.equal('remaining_ticks' in result, false);
 });

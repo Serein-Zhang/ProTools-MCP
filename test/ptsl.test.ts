@@ -101,6 +101,18 @@ test('catalog bridge dispatches vetted descriptors and blocks registration/API a
   assert.equal(f.registrations, 1);
   assert.deepEqual(JSON.parse(f.requests[1]!.json_request_body!), { pagination_request: { offset: 0, limit: 10 } });
 });
+test('blocks mismatched Quit descriptors before registration or RPC', async (t) => {
+  const f = await fixture(t, () => assert.fail('Unexpected command'));
+  for (const command of [
+    { id: 168, name: 'HostReadyCheck', effect: 'read' },
+    { id: 167, name: 'CId_QuitProTools', effect: 'read' },
+  ]) {
+    await assert.rejects(f.client.requestKnownCommand(command, {}), /QuitProTools|Quit/);
+  }
+  assert.equal(f.registrations, 0);
+  assert.equal(f.requests.length, 0);
+});
+
 
 test('a generic bridge write deadline is never replayed', async (t) => {
   let calls = 0;

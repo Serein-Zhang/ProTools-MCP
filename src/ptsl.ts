@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import * as grpc from '@grpc/grpc-js';
 import { loadSync } from '@grpc/proto-loader';
 import { COMMANDS, type CommandName } from './commands.js';
+import { assertQuitProToolsBlocked } from './policy.js';
 
 type JsonObject = Record<string, unknown>;
 
@@ -136,6 +137,29 @@ export function ptslErrorDetails(error: unknown): JsonObject | undefined {
   };
 }
 
+export const ptslPrivateApiAuthorization = Object.freeze({
+  contact: 'audiosdk@avid.com',
+  sdk_url: 'https://developer.avid.com/scripting/',
+  instructions: 'Ask Avid about Private API eligibility, required licenses or certificates, and official enablement for the relevant commands and your Pro Tools/PTSL versions. A public SDK download alone does not grant Private API access.',
+});
+
+/** Classify native read rejection, never transport errors or an unrelated command. */
+export function ptslReadRejection(error: unknown, command: string): 'private_api_not_enabled' | 'unsupported_command' | undefined {
+  if (!(error instanceof PtslCommandError) || error.outcome !== 'failed' || error.command.replace(/^CId_/, '') !== command) return;
+  let unsupported = false;
+  for (const detail of error.commandErrors) {
+    if (!isObject(detail)) continue;
+    const type = detail.command_error_type ?? detail.type;
+    const message = detail.command_error_message ?? detail.message;
+    if ((type === 135 || type === 'CEType_PT_CannotBeDone' || type === 'PT_CannotBeDone') &&
+        typeof message === 'string' && /^Private API has not been enabled in this session\.?$/i.test(message.trim())) {
+      return 'private_api_not_enabled';
+    }
+    if (type === 133 || type === 'CEType_PT_UnsupportedCommand' || type === 'PT_UnsupportedCommand') unsupported = true;
+  }
+  if (unsupported) return 'unsupported_command';
+}
+
 function requiresRegistration(error: unknown): boolean {
   if (!isObject(error)) return false;
   const message = error.command_error_message ?? error.message;
@@ -213,6 +237,7 @@ export class PtslClient implements PtslGateway {
 
   async request(command: CommandName, body: JsonObject = {}): Promise<PtslResult> {
     if (!Object.hasOwn(COMMANDS, command)) throw new Error(`PTSL command is not allowed: ${String(command)}`);
+    assertQuitProToolsBlocked(command, COMMANDS[command].id);
     if (!isObject(body)) throw new Error('PTSL command body must be an object.');
     const connection = await this.connect();
     return this.invoke(connection, COMMANDS[command].id, command, body, COMMANDS[command].effect !== 'read');
@@ -224,6 +249,7 @@ export class PtslClient implements PtslGateway {
         !/^[A-Za-z][A-Za-z0-9_]*$/.test(command.name) || typeof command.effect !== 'string' || !command.effect) {
       throw new Error('Invalid catalog command descriptor.');
     }
+    assertQuitProToolsBlocked(command.name, command.id);
     if ([70, 144, 145].includes(command.id) || ['RegisterConnection', 'EnableAPI', 'ExchangePublicKeys'].includes(command.name.replace(/^CId_/, ''))) {
       throw new Error('Registration and API authorization commands are unavailable through the generic bridge.');
     }

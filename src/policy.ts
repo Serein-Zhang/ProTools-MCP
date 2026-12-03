@@ -124,6 +124,15 @@ add(['QuitProTools'], 'blocked',
 add(['CreateBatchJob', 'CompleteBatchJob', 'CancelBatchJob'], 'blocked',
   'Compound batch execution/control is blocked until every nested command can be validated against the same policy.');
 
+// Pin the native command number independently of installed descriptor data.
+export const QUIT_PRO_TOOLS_ID = 168;
+export function isQuitProToolsName(name: string): boolean {
+  return name.replace(/^CId_/i, '').toLowerCase() === 'quitprotools';
+}
+export function assertQuitProToolsBlocked(name: string, id?: number): void {
+  if (id === QUIT_PRO_TOOLS_ID || isQuitProToolsName(name)) throw new Error('QuitProTools is blocked: it can discard unsaved work and disconnect every client.');
+}
+
 /** A category grants permission to attempt a command, not proof that the host exposes or supports it. */
 export function commandPolicy(name: string): CommandPolicy {
   const canonical = name.startsWith('CId_') ? name.slice(4) : name;

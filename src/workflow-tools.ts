@@ -240,6 +240,7 @@ export class WorkflowTools {
           : dialog.modal === false ? ' No Pro Tools dialog was seen; it may still be loading.' : ' Whether Pro Tools shows a dialog is unknown (no UI helper answer).');
       throw new Error(`${target} is not open after ${waited} s.${seen}${closedNote()} Do not send open again. Once the dialog is handled or loading finishes, call get_session_info: it reports when the session is open and lifts the block on other changes.`);
     }
+    if (!response) this.context.clearPendingWrite(); // The exact target path independently confirms the timed-out open.
     return { action: 'open', workflow: 'session_command', session_before: before, previous_session: previous, session_after: opened,
       response, waited_seconds: waited, verified: true,
       verification_note: `The open session refers to the file at params.session_path.${response ? '' : ' OpenSession itself did not answer within 15 s; the open was confirmed by polling the session path.'} Choices made in dialogs while loading (missing files) are not reported.`,
@@ -253,13 +254,16 @@ export class WorkflowTools {
     if (current === null) {
       // No session and PTSL answering: the open ended without loading, unless a blocking window is still up.
       const pace = await paceActivationRunning(this.context.host), dialog = await this.context.dialogs();
-      if (pace === true || dialog.modal === true) {
-        return { path: openPath, status: 'blocked', pace_activation: pace, dialog_open: dialog.modal, dialog_titles: dialog.titles, note: 'A blocking window is still open; changes stay blocked.' };
+      if (pace === true || dialog.modal !== false) {
+        return { path: openPath, status: 'blocked', pace_activation: pace, dialog_open: dialog.modal, dialog_titles: dialog.titles, note: 'A blocking window is open or cannot be ruled out; changes stay blocked.' };
       }
       this.context.clearPendingWrite();
       return { path: openPath, status: 'not_open', note: 'No session is open and Pro Tools is answering: the open ended without loading (cancelled or failed). It is safe to open again.' };
     }
+    if (!(await sameSessionFile(current.path, openPath))) {
+      return { path: openPath, status: 'other_session_open', note: `${current.path} is open instead; the original open is not settled and writes stay blocked.` };
+    }
     this.context.clearPendingWrite();
-    return await sameSessionFile(current.path, openPath) ? { path: openPath, status: 'opened' } : { path: openPath, status: 'other_session_open', note: `${current.path} is open instead.` };
+    return { path: openPath, status: 'opened' };
   }
 }

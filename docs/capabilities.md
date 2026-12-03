@@ -54,14 +54,21 @@
 
 ## MCP 自动化曲线工具
 
-这两个工具是 MCP 层的专用封装，不是新的 PTSL 原生命令：
+这些工具是 MCP 层的专用封装，不是新的 PTSL 原生命令：
 
 | 工具 | 行为与边界 |
 | --- | --- |
 | `get_track_automation_curve` | 通过 `GetTrackControlInfo` / `GetTrackControlBreakpoints` 只读指定轨道的主输出音量或目录验证过的控件；受 Avid Private API entitlement 限制。 |
 | `export_track_automation_curve` | 需要 `export` 权限和匹配的已打开工程，将主输出 Volume 的 PTSL 断点写到一个新的 `automation-curve.v1` JSON 文件；要求已有绝对目录和单层 `.json` 文件名，不覆盖目标，也不修改工程。 |
+| `set_track_automation_curve_experimental` | 在显式确认和写守卫下单次尝试原生断点写入；回包、前后快照及独立验证分开，宿主语义仍未知。 |
 
-导出的文件遵循 [`contract/automation-curve.v1.schema.json`](../contract/automation-curve.v1.schema.json)，只表示 PTSL 曲线：`source:"ptsl"`、`exact:true`，原始值单位为 `host_unspecified`。样点坐标必要时由宿主换算，但不会改写 `host_location` 或原值；JSON 不包含工程绝对路径。读与导出都依赖 Avid Private API 授权，拒绝时不绕过、不回退 HUI。当前阶段没有授权后实机数据；没有 AAX 实现或产物。`SetTrackControlBreakpoints` 的 schema 存在仍不代表当前可用或已开放写入。
+导出的文件遵循 [`contract/automation-curve.v1.schema.json`](../contract/automation-curve.v1.schema.json)，只表示 PTSL 曲线：`source:"ptsl"`、`exact:true`，原始值单位为 `host_unspecified`。样点坐标必要时由宿主换算，但不会改写原值；JSON 不包含工程绝对路径。读与导出依赖 Avid Private API 授权，拒绝时不绕过、不回退 HUI。实验写入口已注册，但 descriptor 不能证明宿主允许写入或写入语义。
+
+## 实验能力与限制
+
+已注册两个原生实验写工具和五个界面实验工作流，分别针对自动化、SignalPath、Clip Gain、Send、插件、已有轨道结构和外部 Renderer Object；不等于这些路径已通过实机验收。包络插入或更新须有可辨识的点控件、样本标尺和命中检测；多轨拖拽不可证明时拒绝。Atmos 不声称外部渲染器通断。`QuitProTools` 继续被硬阻止。
+
+原生限制与风险证据照实保留：Avid Private API 授权未开放时，自动化读写返回 `private_api_not_enabled`，不绕过、不回退 HUI；`SetTrackControlBreakpoints` 的 schema 存在不代表写入可用；`CreateSignalPath` 的回包不能自证输出分配。
 
 ## Clip 写操作的封装边界
 

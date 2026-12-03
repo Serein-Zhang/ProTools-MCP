@@ -84,7 +84,7 @@ codex mcp list
 | args | 项目内 `scripts/launch.mjs` 的绝对路径，作为一个参数 |
 | cwd（若客户端提供） | 项目目录的绝对路径 |
 
-保存后重连服务；现有会话可能保留旧进程。服务身份应为 `protools-mcp-control`，当前列出 **58 个工具**。登记成功只证明配置存在，下一步还要实际查询。
+保存后重连服务；现有会话可能保留旧进程。服务身份应为 `protools-mcp-control`，当前列出 **69 个工具**，其中七项为未实机验证的实验入口。登记成功只证明配置存在，下一步还要实际查询。
 
 配置方法已对照本机 CLI 帮助与 [OpenAI Docs 的 MCP 文档](https://developers.openai.com/codex/mcp)核对。本项目使用本机 stdio；`127.0.0.1:31416` 是 Pro Tools 的 PTSL 端口，不能填成远端 MCP 网页地址。
 
@@ -173,7 +173,7 @@ PT_MCP_PERMISSIONS=tracks
 
 ## 现在不要期待它做什么
 
-任意自动化曲线平滑、插件窗口控制、AudioSuite、RX Connect 尚不能当作已支持功能。自动化相关私有接口需要 Avid 的相应授权。主输出 ID 查询无法单独判断 Atmos 实际扬声器顺序或听感。详见[能力表](capabilities.md)和[验证记录](validation.md)。
+自动化断点写入、SignalPath 创建、Clip Gain、Send、插件挂载与静态参数、已有轨移动或排序及外部 Atmos Object 映射已有实验入口，但均未实机验证；宿主授权、前台同意、可辨识控件与独立读回仍是使用条件。调用失败或结果未知时不要重试。AudioSuite、RX Connect 的完整自动化仍不能当作已支持。自动化读取依赖 Avid 私有接口授权。主输出 ID 查询无法单独判断 Atmos 实际扬声器顺序或听感。详见[能力表](capabilities.md)和[验证记录](validation.md)。
 
 ---
 
