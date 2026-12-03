@@ -1,0 +1,151 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:protools-mcp:automation-curve:v1",
+  "title": "Pro Tools automation curve interchange, version 1",
+  "description": "One control per file. Exact PTSL breakpoints and observed plugin Gain blocks are different sources, never substitutes for one another.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "source", "exact", "session", "track", "control", "timebase", "value_unit", "points", "warnings", "limitations"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "source": { "enum": ["ptsl", "plugin_gain_recorder"] },
+    "exact": { "type": "boolean" },
+    "session": {},
+    "track": {},
+    "control": {},
+    "timebase": {},
+    "value_unit": { "enum": ["host_unspecified", "linear_amplitude_ratio"] },
+    "points": { "type": "array", "maxItems": 100000 },
+    "warnings": { "type": "array", "maxItems": 32, "items": { "$ref": "#/definitions/notice" } },
+    "limitations": { "type": "array", "minItems": 1, "maxItems": 32, "items": { "$ref": "#/definitions/notice" } },
+    "capture": {}
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "source": { "const": "ptsl" },
+        "exact": { "const": true },
+        "session": { "$ref": "#/definitions/ptslSession" },
+        "track": { "$ref": "#/definitions/ptslTrack" },
+        "control": { "const": { "kind": "track_volume", "id": "main_out_volume", "name": "Volume" } },
+        "timebase": { "$ref": "#/definitions/ptslTimebase" },
+        "value_unit": { "const": "host_unspecified" },
+        "points": { "type": "array", "items": { "$ref": "#/definitions/ptslPoint" } },
+        "capture": false
+      }
+    },
+    {
+      "required": ["capture"],
+      "properties": {
+        "source": { "const": "plugin_gain_recorder" },
+        "exact": { "const": false },
+        "session": { "type": "null" },
+        "track": { "type": "null" },
+        "control": { "const": { "kind": "plugin_parameter", "id": "gain", "name": "Gain" } },
+        "timebase": { "$ref": "#/definitions/recorderTimebase" },
+        "value_unit": { "const": "linear_amplitude_ratio" },
+        "points": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/recorderPoint" } },
+        "capture": { "$ref": "#/definitions/recorderCapture" }
+      }
+    }
+  ],
+  "definitions": {
+    "singleLine": { "type": "string", "minLength": 1, "maxLength": 256, "not": { "pattern": "[\\u0000-\\u001f\\u007f]" } },
+    "samplePosition": {
+      "type": "string",
+      "maxLength": 20,
+      "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+      "not": { "pattern": "[^0-9-]" },
+      "description": "Canonical decimal signed int64. In addition to this lexical check, readers must enforce the signed 64-bit bounds and never coerce this string through a double."
+    },
+    "notice": {
+      "type": "object", "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "string", "maxLength": 64, "pattern": "^[A-Z][A-Z0-9_]*$", "not": { "pattern": "[^A-Z0-9_]" } },
+        "message": { "type": "string", "minLength": 1, "maxLength": 512, "not": { "pattern": "[\\u0000-\\u001f\\u007f]" } }
+      }
+    },
+    "ptslSession": {
+      "type": "object", "additionalProperties": false,
+      "required": ["path_sha256", "name"],
+      "properties": {
+        "path_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "minLength": 64, "maxLength": 64, "description": "SHA-256 hex of the NFC-normalized current session path, not a persistent host session GUID." },
+        "name": { "$ref": "#/definitions/singleLine" }
+      }
+    },
+    "ptslTrack": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "$ref": "#/definitions/singleLine" },
+        "name": { "$ref": "#/definitions/singleLine" }
+      }
+    },
+    "ptslTimebase": {
+      "type": "object", "additionalProperties": false,
+      "required": ["unit", "origin", "sample_rate_hz", "resolution"],
+      "properties": {
+        "unit": { "const": "samples" },
+        "origin": { "const": "ptsl_timeline" },
+        "sample_rate_hz": { "enum": [44100, 48000, 88200, 96000, 176400, 192000] },
+        "resolution": { "const": "host_breakpoints" }
+      }
+    },
+    "recorderTimebase": {
+      "type": "object", "additionalProperties": false,
+      "required": ["unit", "origin", "sample_rate_hz", "resolution"],
+      "properties": {
+        "unit": { "const": "samples" },
+        "origin": { "enum": ["host_timeline", "standalone_stream"] },
+        "sample_rate_hz": { "type": "number", "minimum": 1, "maximum": 1000000 },
+        "resolution": { "const": "audio_callback_block_start" }
+      }
+    },
+    "ptslHostLocation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["time_type", "location"],
+      "properties": {
+        "time_type": {
+          "enum": [1, 2, 3, 4, 5, 6, 7, 8, "TLType_Samples", "TLType_Ticks", "TLType_Frames", "TLType_MinSecs", "TLType_TimeCode", "TLType_BarsBeats", "TLType_FeetFrames", "TLType_Seconds"]
+        },
+        "location": { "$ref": "#/definitions/singleLine" }
+      }
+    },
+    "ptslPoint": {
+      "type": "object", "additionalProperties": false,
+      "required": ["sample_position", "position_basis", "host_location", "value"],
+      "properties": {
+        "sample_position": { "$ref": "#/definitions/samplePosition" },
+        "position_basis": { "enum": ["host_native", "host_converted"] },
+        "host_location": { "$ref": "#/definitions/ptslHostLocation" },
+        "value": { "type": "number", "description": "Original finite PTSL number. Host scale not specified." }
+      },
+      "if": { "properties": { "host_location": { "type": "object", "properties": { "time_type": { "enum": [1, "TLType_Samples"] } } } } },
+      "then": { "properties": { "position_basis": { "const": "host_native" } } },
+      "else": { "properties": { "position_basis": { "const": "host_converted" } } }
+    },
+    "uint32": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "recorderPoint": {
+      "type": "object", "additionalProperties": false,
+      "required": ["sample_position", "segment", "block_size_samples", "value"],
+      "properties": {
+        "sample_position": { "$ref": "#/definitions/samplePosition" },
+        "segment": { "$ref": "#/definitions/uint32" },
+        "block_size_samples": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+        "value": { "type": "number", "minimum": 0, "maximum": 2, "description": "The plugin's actual linear Gain parameter for this block, not a track fader reading." }
+      }
+    },
+    "recorderCapture": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "dropped_queue_blocks", "missing_position_blocks", "invalid_value_blocks", "point_limit_reached"],
+      "properties": {
+        "id": { "type": "string", "minLength": 36, "maxLength": 36, "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", "description": "UUID v4 for this capture, not a DAW track or session identifier." },
+        "dropped_queue_blocks": { "$ref": "#/definitions/uint32" },
+        "missing_position_blocks": { "$ref": "#/definitions/uint32" },
+        "invalid_value_blocks": { "$ref": "#/definitions/uint32" },
+        "point_limit_reached": { "type": "boolean" }
+      }
+    }
+  }
+}

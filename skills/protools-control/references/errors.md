@@ -96,6 +96,20 @@
 | `catalog_unavailable` | 没有版本匹配的 PTSL 命令目录，或校验式命令通道不可用 | 确认 `PTSL_CATALOG_PATH` 或 `.local/ptsl-descriptor.json` 所使用的目录和本机 Pro Tools 版本一致；不要猜参数 |
 | `invalid_host_response` | 宿主返回无法按预期解析的数据 | 保留完整错误详情并报告；不要解释成成功，也不要用 HUI 静默替代 |
 
+## 导出轨道自动化曲线文件
+
+`export_track_automation_curve` 复用曲线读取的 PTSL 命令和授权边界；底层命令的授权/目录/控件错误参见上表。
+
+| 出错情况 | 原因 | 怎么办 |
+| --- | --- | --- |
+| `Permission denied: export` | MCP 服务未开放 `export` 权限 | 告诉用户缺少此权限，不自行改配置 |
+| `Expected session does not match the currently open session` | 工程身份与 `expected_session_path` 不匹配 | 重新读 `get_session_info`，确认目标工程后再决定；工程已切换时不要沿用旧路径 |
+| 输出目录不存在或不是绝对路径；文件名不是单层 `.json` 名称 | 输出路径不符合接口要求 | 先确认已存在的目录，再给单层 `.json` 文件名 |
+| 目标文件已存在或不能安全创建 | 导出不覆盖现有文件，或目标目录不可写 | 改用未占用的文件名或可写目录；先确认没有输出文件，不要改用可覆盖写法 |
+| `private_api_not_enabled` | Avid Private API 未授权 | 停止调用，按上表联系 Avid；不要尝试启用、绕过或使用 HUI 代替 |
+
+导出只写新文件，不修改 Pro Tools 工程。在线授权后行为尚无实机验证；不要把离线格式校验当作 Pro Tools 实机证据。
+
 ## 连不上
 
 | 现象 | 原因 | 怎么办 |

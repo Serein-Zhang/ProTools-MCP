@@ -98,7 +98,7 @@ oi！帮我装一下 https://github.com/Serein-Zhang/ProTools-MCP ，然后以�
 - 11 类写权限默认全开。只想让它看、不想让它改，在 `.env.local` 里写一行 `PT_MCP_PERMISSIONS=`（值留空），重连客户端。
 - 工程里开着编组时，静音、独奏会跟着编组走。实测里一个覆盖全部轨道的编组，让“静音一条”变成了“静音全部”。动这类状态前先挂起编组。
 - “读回一致”只说明查过的字段对上了。声音对不对，还得你自己听。
-- 自动化曲线：`get_track_automation_curve` 通过 Avid 的私有接口只读断点。未授权时返回 `private_api_not_enabled` 和 Avid 的授权联系方式，本项目不绕过。没有高层工具可直接写入断点；虚拟 HUI 可在播放时实时写音量自动化。授权后的读取还没有实机验证。
+- 自动化曲线：`get_track_automation_curve` 通过 Avid 私有接口只读断点；`export_track_automation_curve` 需要 `export` 权限，把主输出 Volume 的原始 PTSL 断点写入新的 `automation-curve.v1` JSON 文件。导出要求当前已打开且匹配的工程、既有绝对输出目录及未占用的单层 `.json` 文件名，不修改 Pro Tools 工程，也不覆盖文件。宿主数值单位不明；未授权时返回 `private_api_not_enabled`，不绕过授权、不回退到 HUI。两项功能都没有授权后实机验证；本阶段没有 AAX 产物。
 - 服务本身不联网，但它读到的轨道名、标记、路径，会经你的智能体发给背后的模型。
 - 独立项目，不是 Avid 官方产品。
 
@@ -114,7 +114,7 @@ oi！帮我装一下 https://github.com/Serein-Zhang/ProTools-MCP ，然后以�
 | 交付检查 | 响度、true peak、静音段、文件格式 QC，生成交付清单；离线运行，不需要打开 Pro Tools |
 | 菜单命令 | 执行 PTSL 没有开放的 129 条菜单、窗口和 AudioSuite 命令，包括 RX Connect 发送与渲染 |
 | 推子控制 | 通过虚拟 HUI 控制推子、选择、静音、独奏，播放时实时写入音量自动化（尚未实机验证） |
-| 自动化读取 | `get_track_automation_curve` 按时间升序返回轨道音量（或指定控件）的自动化断点；保留宿主数值，单位未声明。需要 Avid 私有接口授权，未授权时明确报错。授权后的读取尚未实机验证 |
+| 自动化曲线 | `get_track_automation_curve` 读取轨道断点；`export_track_automation_curve` 导出主输出 Volume 断点为新 JSON 文件。需 Avid Private API 授权；宿主数值单位不明；无 HUI 回退。当前均未实机验证 |
 
 </details>
 
@@ -186,7 +186,7 @@ npm run pack-mcpb
 npm run install-skill -- --client codex      # 或 claude、antigravity、omp、agents，多个用逗号隔开
 ```
 
-装完重启客户端。里面有 Pro Tools 的操作逻辑、59 个工具的说明、能直接照抄的参数、只能在界面里做的事和报错对照表。更新仓库后再跑一次同样的命令；加 `--check` 可以看已安装的副本是不是最新的。
+装完重启客户端。里面有 Pro Tools 的操作逻辑、60 个工具的说明、能直接照抄的参数、只能在界面里做的事和报错对照表。更新仓库或新增工具后，在客户端重装/更新 Skill：重跑 `npm run install-skill -- --client <客户端>`，再重启客户端；加 `--check` 可以看已安装的副本是不是最新的。
 
 ### 第一次查询
 
@@ -215,7 +215,7 @@ zsh native/build.sh
 
 虚拟 HUI 的 MIDI 端口随 MCP 进程创建和销毁，客户端退出后端口消失。在有常驻方案之前，不建议在 Pro Tools 的 Peripherals 中添加该控制器，否则客户端退出时可能弹出“无法与 HUI 通讯”。
 
-虚拟 HUI 的不足：推子值是 HUI 原始位置（0–16383），不是 dB；没有采样入口，读不回已有的自动化曲线，`get_track_automation_curve` 也不会改用 HUI 代替；音量自动化只能在播放时实时写入。这部分尚未实机验证。
+虚拟 HUI 的不足：推子值是 HUI 原始位置（0–16383），不是 dB；没有采样入口，读不回已有的自动化曲线，`get_track_automation_curve` 和 `export_track_automation_curve` 都不会改用 HUI 代替；音量自动化只能在播放时实时写入。这部分尚未实机验证。
 
 ## 开发
 

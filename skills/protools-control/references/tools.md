@@ -1,6 +1,6 @@
 # 工具说明
 
-59 个工具，按用途分组。客户端里的全名带服务前缀，例如 `mcp__protools_mcp_control__get_session_info`；这里只写短名。
+60 个工具，按用途分组。客户端里的全名带服务前缀，例如 `mcp__protools_mcp_control__get_session_info`；这里只写短名。
 
 同一个客户端里如果出现两套前缀（`protools_mcp_control` 和 `protools-mcp-control` 各一套），说明这个服务被登记了两次，起了两个互不相通的进程：整个任务只用其中一套，并把这件事告诉用户。
 
@@ -9,6 +9,7 @@
 - [通用约定](#通用约定)
 - [开工与服务状态](#开工与服务状态)
 - [get_track_automation_curve](#get_track_automation_curve)
+- [export_track_automation_curve](#export_track_automation_curve)
 - [只读：轨道、片段、时间线、报告](#只读轨道片段时间线报告)
 - [轨道：建、删、改名、属性、状态](#轨道建删改名属性状态)
 - [路由](#路由)
@@ -148,6 +149,36 @@
 返回 `track_id`、`track_name`、`control_id`、原始 `control_info`、`breakpoints`、`source:"ptsl"`、`exact:true`、`value_unit:"host_unspecified"`、`ptsl`、`session`、`warnings`。`ptsl` 是宿主的 PTSL 版本，不是 Pro Tools 应用版本。断点升序排列；需要统一时间单位时，宿主换算出的样本位置只用于排序，同一排序位置仍按宿主顺序保留全部断点。原始 `TimelineLocation` 和数值不变，没有断点时返回 `[]`。宿主没有声明数值单位，不要按 dB 解释。
 
 失败时查看 MCP `isError:true` 与可用的 `structuredContent.error_code`；错误和授权处理见[轨道自动化曲线工具报错](errors.md#轨道自动化曲线工具报错)。不要改用 HUI 读取。
+
+### `export_track_automation_curve`
+
+把指定轨道主输出 Volume 的自动化断点导出为一个新的 JSON 文件。它不改 Pro Tools 工程、不覆盖目标文件，也不提供 PTSL 曲线写入。
+
+权限为 `export`。必须在 Pro Tools 中打开与 `expected_session_path` 完全匹配的已保存工程；路径照抄刚读到的 `get_session_info.session.path`。参数：
+
+| 参数 | 说明 |
+| --- | --- |
+| `expected_session_path` | 当前打开工程的绝对 `.ptx` 路径，必须完全匹配 |
+| `track_id` / `track_name` | 必须且只能提供一个。名称必须唯一；优先用新鲜的轨道 ID |
+| `output_directory` | 已存在的绝对目录 |
+| `file_name` | 单层文件名，必须以 `.json` 结尾；不得是路径或覆盖已有文件 |
+
+```json
+{
+  "expected_session_path": "/absolute/path/to/session.ptx",
+  "track_id": "<fresh-track-id>",
+  "output_directory": "/absolute/path/to/curves",
+  "file_name": "DX_01-volume.json"
+}
+```
+
+```sh
+npm run call -- export_track_automation_curve '{"expected_session_path":"/absolute/path/to/session.ptx","track_id":"<fresh-track-id>","output_directory":"/absolute/path/to/curves","file_name":"DX_01-volume.json"}'
+```
+
+版本 1 只导出主输出 Volume。文件遵循仓库中的 `contract/automation-curve.v1.schema.json`，包含工程名与 NFC 路径 SHA-256（不是宿主 GUID 或匿名化），不包含工程绝对路径。点位以十进制样本字符串表示；原始宿主位置和数值保留，`value_unit:"host_unspecified"`，不能按 dB 解释。非样点位置由 Pro Tools 换算，只用于排序/样点坐标，不替代原始 `host_location`。`exact:true` 表示断点集合和值来自 PTSL，不意味着主机声明了值单位。
+
+工具使用 Avid Private API；没有授权时返回 `private_api_not_enabled`，按[曲线工具报错](errors.md#轨道自动化曲线工具报错)处理。不尝试启用或绕过，也不以 HUI 代替读取/导出。授权后的在线读取和文件导出尚未实机验证。更新仓库后，在客户端重装/更新 Skill 并重启客户端。
 
 ### `get_session_report`
 

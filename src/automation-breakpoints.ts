@@ -1,3 +1,5 @@
+export const MAX_AUTOMATION_BREAKPOINTS = 100_000;
+
 export class InvalidAutomationBreakpoints extends Error {
   constructor(message: string) {
     super(message);
@@ -12,6 +14,11 @@ interface ParsedBreakpoint {
   location: string;
   index: number;
   key: bigint;
+}
+
+export interface OrderedAutomationBreakpointsWithSamples {
+  breakpoints: Record<string, unknown>[];
+  samplePositions: string[];
 }
 
 const CANONICAL_TIMELINE_TYPE_IDS: Record<string, number> = {
@@ -46,13 +53,17 @@ function parseIntegerLocation(value: string, errorMessage: string): bigint {
   return BigInt(normalized);
 }
 
-export async function orderAutomationBreakpoints(
+async function sortAutomationBreakpoints(
   raw: unknown,
   toSamples: (time: Record<string, unknown>) => Promise<unknown>,
-): Promise<Record<string, unknown>[]> {
+  includeSamplePositions: boolean,
+): Promise<ParsedBreakpoint[]> {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) {
     throw new InvalidAutomationBreakpoints('Automation breakpoints must be an array');
+  }
+  if (includeSamplePositions && raw.length > MAX_AUTOMATION_BREAKPOINTS) {
+    throw new InvalidAutomationBreakpoints(`Automation breakpoints exceed the maximum of ${MAX_AUTOMATION_BREAKPOINTS}`);
   }
 
   const rawBreakpoints: unknown[] = raw;
@@ -90,7 +101,7 @@ export async function orderAutomationBreakpoints(
     (firstTimelineType === 1 || firstTimelineType === 2 || firstTimelineType === 3)
     && parsed.every((entry) => entry.timelineType === firstTimelineType);
 
-  if (sameIntegerTimelineType) {
+  if (sameIntegerTimelineType && !includeSamplePositions) {
     for (const entry of parsed) {
       entry.key = parseIntegerLocation(
         entry.location,
@@ -141,5 +152,24 @@ export async function orderAutomationBreakpoints(
     if (left.key > right.key) return 1;
     return left.index - right.index;
   });
+  return parsed;
+}
+
+export async function orderAutomationBreakpoints(
+  raw: unknown,
+  toSamples: (time: Record<string, unknown>) => Promise<unknown>,
+): Promise<Record<string, unknown>[]> {
+  const parsed = await sortAutomationBreakpoints(raw, toSamples, false);
   return parsed.map((entry) => entry.breakpoint);
+}
+
+export async function orderAutomationBreakpointsWithSamples(
+  raw: unknown,
+  toSamples: (time: Record<string, unknown>) => Promise<unknown>,
+): Promise<OrderedAutomationBreakpointsWithSamples> {
+  const parsed = await sortAutomationBreakpoints(raw, toSamples, true);
+  return {
+    breakpoints: parsed.map((entry) => entry.breakpoint),
+    samplePositions: parsed.map((entry) => entry.key.toString()),
+  };
 }

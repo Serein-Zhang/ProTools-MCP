@@ -16,6 +16,9 @@ import { MarkerTools, type MarkerContext } from './marker-tools.js';
 import { WorkflowTools, type WorkflowContext } from './workflow-tools.js';
 import { InspectionTools, fieldList, pickField, type InspectionContext } from './inspection-tools.js';
 import { AutomationCurveError, readAutomationCurve } from './automation-tools.js';
+import { createPtslCurveDocument } from './automation-curve-document.js';
+import { prepareCurveDestination, publishCurveFile } from './automation-curve-file.js';
+import { encodeCurveDocument } from './automation-curve-schema.js';
 import { TrackStateTools, trackState, type TrackStateContext } from './track-state-tools.js';
 import { samePath } from './session-path.js';
 
@@ -35,6 +38,7 @@ const permissionFor: Record<string, Permission> = {
   create_tracks: 'tracks', delete_tracks: 'tracks', set_track_outputs: 'routing', clear_track_outputs: 'routing',
   set_editor_settings: 'navigation', set_session_settings: 'session',
   select_tracks: 'navigation', set_timeline_range: 'navigation', rename_clip: 'editing', edit_timeline: 'editing', spot_clips: 'editing',
+  export_track_automation_curve: 'export',
 };
 const timeTypes = { samples: 'TLType_Samples', ticks: 'TLType_Ticks', frames: 'TLType_Frames', min_secs: 'TLType_MinSecs',
   timecode: 'TLType_TimeCode', bars_beats: 'TLType_BarsBeats', feet_frames: 'TLType_FeetFrames', seconds: 'TLType_Seconds' } as const;
@@ -210,6 +214,7 @@ export class ProToolsService {
       assertIdentity: () => this.assertIdentity(session), requireStopped: () => this.requireStopped(),
     };
     switch (toolName) {
+      case 'export_track_automation_curve': return this.exportTrackAutomationCurve(args, session);
       case 'ui_invoke': case 'ui_adjust': result = await ui!.execute(toolName, args, this.uiContext(session)); break;
       case 'hui_set_fader': case 'hui_write_fader_ramp': case 'hui_strip_switch': case 'hui_bank': result = await hui!.execute(toolName, args, this.uiContext(session)); break;
       case 'create_tracks': case 'delete_tracks': case 'set_track_properties': case 'get_track_outputs': case 'set_track_outputs': case 'clear_track_outputs': case 'get_signal_paths':
@@ -305,10 +310,10 @@ export class ProToolsService {
       } };
   }
 
-  private async trackAutomationCurve(args: Row): Promise<Row> {
+  private async trackAutomationCurve(args: Row, initialSession?: Identity, includeSamplePositions = false): Promise<Row> {
     if (!this.catalog || !this.gateway.requestKnownCommand) throw new AutomationCurveError('catalog_unavailable',
       'Track automation requires the validated PTSL catalog transport and a command catalog matching Pro Tools (PTSL_CATALOG_PATH or .local/ptsl-descriptor.json).');
-    const session = await this.identity();
+    const session = initialSession ?? await this.identity();
     const result = await readAutomationCurve(args, {
       catalog: this.catalog,
       tracks: () => this.trackSnapshot(),
@@ -322,8 +327,26 @@ export class ProToolsService {
         return this.dispatchNative(command, body, 'read');
       },
       request: (command, body) => this.request(command, body),
-    });
+    }, includeSamplePositions);
     return { session, ...result, warnings: this.warnings };
+  }
+
+  private async exportTrackAutomationCurve(args: Row, session: Identity): Promise<Row> {
+    const destination = await prepareCurveDestination(args.output_directory, args.file_name);
+    const curve = await this.trackAutomationCurve({ track_id: args.track_id, track_name: args.track_name }, session, true);
+    const rate = sampleRate((await this.request('GetSessionSampleRate')).sample_rate);
+    const document = createPtslCurveDocument(curve, session, Number(rate), this.warnings);
+    const bytes = encodeCurveDocument(document);
+    const { cleanupWarning } = await publishCurveFile(destination, bytes, async () => {
+      await this.assertIdentity(session);
+      this.preflightSignal?.throwIfAborted();
+    });
+    return {
+      output_path: destination.outputPath,
+      point_count: document.points.length,
+      bytes: bytes.length, schema_version: document.schema_version,
+      warnings: cleanupWarning ? [...this.warnings, { code: 'CURVE_TEMP_CLEANUP_FAILED', message: cleanupWarning }] : this.warnings,
+    };
   }
 
   private requireCatalog(): CatalogAccess {

@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 2026-12-03 · 新增自动化曲线文件导出器
+
+- 新增 `export_track_automation_curve`（`export` 权限）：要求匹配当前已打开工程的 `expected_session_path`，按 `track_id` / `track_name` 二选一选轨，并指定已存在的绝对 `output_directory` 和单层 `.json` `file_name`。只导出主输出 Volume 的 PTSL 断点；写成新文件，不覆盖目标，也不修改 Pro Tools 工程。
+- 输出遵循 `contract/automation-curve.v1.schema.json`：含 `source:"ptsl"`、`exact:true`、`value_unit:"host_unspecified"`、原始宿主位置和值，以及样点坐标；JSON 不含工程绝对路径，只含工程名和规范化路径的 SHA-256 提示。数值单位不明，不按 dB 解释。
+- 此功能依赖 Avid Private API 授权；未授权时保留授权错误，不尝试启用/绕过，也不回退到 HUI。本阶段没有授权后实机数据、AAX 实现或 AAX 产物。
+- 使用既有 `npm run build` 与 `npm run pack-mcpb` 构建/打包；没有新增包形态。Skill 已同步到 60 个工具，已安装的客户端需重装/更新：`npm run install-skill -- --client <客户端>`，随后重启客户端。
+
 ### 2026-12-03 · 新增只读自动化曲线工具，写清虚拟 HUI 的不足
 
 - 新增 `get_track_automation_curve`（只读）：按轨道读取音量（默认主输出）或指定控件的自动化断点，走 PTSL 的 `GetTrackControlInfo` 与 `GetTrackControlBreakpoints`，按时间升序返回。值的单位由宿主定义，不标注为 dB。工具数 58 → 59。

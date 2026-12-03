@@ -52,6 +52,7 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 | 轨道高度、颜色、时基 | `set_track_properties` | 一次只改一项；`color_index` 从 1 开始 |
 | 静音、独奏、隐藏、未激活、展开文件夹 | `set_track_state` | 编组启用时静音/独奏会连带整组，先看 [界面与限制](references/ui-and-limits.md#编组) |
 | 读轨道自动化曲线 | `get_track_automation_curve` | 只读；`track_id` / `track_name` 选一；不传控件参数默认主输出音量，也可传 `control_type:"volume"`；其他控件用目录验证的 `control_id`（与 `control_type` 互斥）；见[工具说明](references/tools.md#get_track_automation_curve) |
+| 导出轨道自动化曲线 | `export_track_automation_curve` | 需 `export` 权限；仅导出主输出 Volume 到新 `.json`，不改工程、不覆盖；依赖 Avid Private API，未实机验证 |
 | 查主输出、查总线使用 | `get_track_outputs`（多条用 `track_ids`）/ `get_signal_paths` | 输出是 ID，不是名字；两者只能并排对照 |
 | 改主输出 | `set_track_outputs` / `clear_track_outputs` | 未激活的轨要 `activate_temporarily:true`；建不了总线 |
 | 选轨道 | `select_tracks` | `mode`: `replace` / `add` / `subtract` |
@@ -112,7 +113,7 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 ## 参考文件
 
 - [Pro Tools 的逻辑](references/protools-logic.md)：工程、轨道、信号、片段、选区、编辑模式、时间、编组、自动化，以及中英文术语对照。不熟 Pro Tools 时先读。
-- [工具说明](references/tools.md)：59 个工具逐个说明。
+- [工具说明](references/tools.md)：60 个工具，逐项说明参数、权限和返回值。
 - [配方](references/recipes.md)：整套调用顺序和可以直接抄的参数。
 - [界面与限制](references/ui-and-limits.md)：`ui_*`、`hui_*`、只能在界面里做的事、主机限制。
 - [报错对照](references/errors.md)：看到报错先查这里。

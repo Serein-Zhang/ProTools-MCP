@@ -52,6 +52,17 @@
 | `batch-jobs` | GetBatchJobStatus | Create/Complete/Cancel 均被策略阻止 | 须先支持嵌套命令的完整策略验证 |
 | `connection-internals` | 无可公开调用的 getter | RegisterConnection、EnableAPI、ExchangePublicKeys | 工具入口全部阻止 |
 
+## MCP 自动化曲线工具
+
+这两个工具是 MCP 层的专用封装，不是新的 PTSL 原生命令：
+
+| 工具 | 行为与边界 |
+| --- | --- |
+| `get_track_automation_curve` | 通过 `GetTrackControlInfo` / `GetTrackControlBreakpoints` 只读指定轨道的主输出音量或目录验证过的控件；受 Avid Private API entitlement 限制。 |
+| `export_track_automation_curve` | 需要 `export` 权限和匹配的已打开工程，将主输出 Volume 的 PTSL 断点写到一个新的 `automation-curve.v1` JSON 文件；要求已有绝对目录和单层 `.json` 文件名，不覆盖目标，也不修改工程。 |
+
+导出的文件遵循 [`contract/automation-curve.v1.schema.json`](../contract/automation-curve.v1.schema.json)，只表示 PTSL 曲线：`source:"ptsl"`、`exact:true`，原始值单位为 `host_unspecified`。样点坐标必要时由宿主换算，但不会改写 `host_location` 或原值；JSON 不包含工程绝对路径。读与导出都依赖 Avid Private API 授权，拒绝时不绕过、不回退 HUI。当前阶段没有授权后实机数据；没有 AAX 实现或产物。`SetTrackControlBreakpoints` 的 schema 存在仍不代表当前可用或已开放写入。
+
 ## Clip 写操作的封装边界
 
 **0.3 扩展已实现 `rename_clip` 的 ID 入口，但底层不是按 ID 重命名。** `RenameTargetClip` 接受旧名称、新名称和 `rename_file`，没有 `clip_id`。当前封装先完整读取 Clip List，通过传入 ID 唯一定位，并要求当前旧名称在整份列表中唯一；在发送前重新检查 ID/名称，固定 `rename_file:false`，随后按原 ID 核对新名称，并比较其他 clips。重名、列表不完整、目标变化时不发送写入。这些行为已有 mock 测试，尚未在生产素材上实测。API 没有原子 compare-and-set，因此仍不能排除最后一次检查后的人工并发编辑。

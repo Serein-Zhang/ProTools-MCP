@@ -9,6 +9,10 @@ import { PtslCatalog, type CatalogCommand, type CatalogData, type CatalogEnum, t
 import { COMMANDS } from '../src/commands.js';
 import { ProToolsService } from '../src/service.js';
 import { PtslCommandError, type PtslGateway, type PtslResult } from '../src/ptsl.js';
+import { createHash } from 'node:crypto';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 type Row = Record<string, unknown>;
 type RequestCommand = Parameters<PtslGateway['request']>[0];
@@ -117,11 +121,13 @@ class CurveGateway implements PtslGateway {
   conversions = new Map<string, string>();
   nativeFailure?: (command: NativeCommand, body: Row) => PtslCommandError | undefined;
   afterNativeRead?: (command: NativeCommand, body: Row) => void;
+  afterRequest?: (command: RequestCommand, body: Row) => void;
 
   close(): void {}
 
   async request(command: RequestCommand, body: Row = {}): Promise<PtslResult> {
     this.requests.push({ command, body });
+    this.afterRequest?.(command, body);
     switch (command) {
       case 'GetSessionName': return ptslResult({ session_name: 'Automation Fixture' });
       case 'GetSessionPath': return ptslResult({ session_path: { path: this.path } });
@@ -129,6 +135,7 @@ class CurveGateway implements PtslGateway {
         track_list: structuredClone(this.tracks),
         pagination_response: { total: this.tracks.length, offset: 0, limit: 500 },
       });
+      case 'GetSessionSampleRate': return ptslResult({ sample_rate: 'SR_48000' });
       case 'GetPTSLVersion': return ptslResult({ version: 2026, version_minor: 4, version_revision: 0 });
       case 'GetTimeAsType': {
         const location = body.location as Row;
@@ -156,11 +163,15 @@ class CurveGateway implements PtslGateway {
   }
 }
 
-async function harness(options: { includeBreakpointsCommand?: boolean; tracks?: Row[] } = {}) {
+async function harness(options: { includeBreakpointsCommand?: boolean; tracks?: Row[]; permissions?: string[] } = {}) {
   const gateway = new CurveGateway();
   if (options.tracks) gateway.tracks = options.tracks;
-  const service = new ProToolsService(gateway, { catalog: catalogFixture(options.includeBreakpointsCommand !== false) });
-  const server = createServer(service, loadConfig({}));
+  const config = loadConfig({ PT_MCP_PERMISSIONS: options.permissions?.join(',') ?? '' });
+  const service = new ProToolsService(gateway, {
+    catalog: catalogFixture(options.includeBreakpointsCommand !== false),
+    permissions: config.permissions,
+  });
+  const server = createServer(service, config);
   const client = new Client({ name: 'automation-curve-test', version: '1' });
   const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
@@ -184,7 +195,7 @@ function assertNoWrites(gateway: CurveGateway): void {
 function assertMcpError(result: CompatibilityCallToolResult, expectedCode: string): Row {
   assert.equal(result.isError, true);
   const details = row(result.structuredContent);
-  assert.equal(details.error_code, expectedCode);
+  assert.equal(details.error_code, expectedCode, String(details.error));
   return details;
 }
 
@@ -396,4 +407,205 @@ test('a session change after control info stops before breakpoint retrieval', as
     assert.equal(h.gateway.nativeReads.some(call => call.command.name === 'GetTrackControlBreakpoints'), false);
     assertNoWrites(h.gateway);
   } finally { await h.close(); }
+});
+
+test('automation curve export writes the exact v1 document for track ID and name selectors', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'pt-automation-curve-export-'));
+  const directory = join(root, 'exports');
+  mkdirSync(directory);
+  const h = await harness({ permissions: ['export'] });
+  try {
+    const lowerSample = { time: { location: '9007199254740992', time_type: 'TLType_Samples' }, value: 0 };
+    const firstTie = { time: { location: '1', time_type: 'TLType_Ticks' }, value: -12.25 };
+    const sampleTie = { time: { location: '9007199254740993', time_type: 1 }, value: 0.5 };
+    const secondTie = { time: { location: '2', time_type: 'TLType_Ticks' }, value: 1.5 };
+    const laterSample = { time: { location: '9007199254740994', time_type: 'TLType_Samples' }, value: 3.75 };
+    h.gateway.breakpoints = [laterSample, firstTie, sampleTie, lowerSample, secondTie];
+    h.gateway.conversions.set('TLType_Ticks:1', '9007199254740993');
+    h.gateway.conversions.set('TLType_Ticks:2', '9007199254740993');
+
+    for (const [selector, fileName] of [
+      [{ track_id: 'track-17' }, 'by-id.json'],
+      [{ track_name: 'Dialogue' }, 'by-name.json'],
+    ] as const) {
+      const result = await h.client.callTool({
+        name: 'export_track_automation_curve',
+        arguments: { ...selector, expected_session_path: sessionPath, output_directory: directory, file_name: fileName },
+      });
+      assert.equal(result.isError, undefined, JSON.stringify(result.structuredContent ?? result.content));
+      const output = row(result.structuredContent);
+      const outputPath = join(directory, fileName);
+      const text = readFileSync(outputPath, 'utf8');
+      const data = row(JSON.parse(text));
+      assert.equal(output.output_path, realpathSync(outputPath));
+      assert.equal(output.point_count, 5);
+      assert.equal(output.bytes, statSync(outputPath).size);
+      assert.equal(output.bytes, Buffer.byteLength(text, 'utf8'));
+      assert.equal(output.schema_version, 1);
+      assert.equal(data.schema_version, 1);
+      assert.equal(data.source, 'ptsl');
+      assert.equal(data.exact, true);
+      assert.equal(row(data.session).name, 'Automation Fixture');
+      assert.equal(row(data.session).path_sha256, createHash('sha256').update(sessionPath.normalize('NFC')).digest('hex'));
+      assert.equal(JSON.stringify(data).includes(sessionPath), false);
+      assert.deepEqual(data.track, { id: 'track-17', name: 'Dialogue' });
+      assert.deepEqual(data.control, { kind: 'track_volume', id: 'main_out_volume', name: 'Volume' });
+      assert.deepEqual(data.timebase, {
+        unit: 'samples', origin: 'ptsl_timeline', sample_rate_hz: 48000, resolution: 'host_breakpoints',
+      });
+      assert.equal(data.value_unit, 'host_unspecified');
+      assert.deepEqual(data.points, [
+        { sample_position: '9007199254740992', position_basis: 'host_native', host_location: lowerSample.time, value: 0 },
+        { sample_position: '9007199254740993', position_basis: 'host_converted', host_location: firstTie.time, value: -12.25 },
+        { sample_position: '9007199254740993', position_basis: 'host_native', host_location: sampleTie.time, value: 0.5 },
+        { sample_position: '9007199254740993', position_basis: 'host_converted', host_location: secondTie.time, value: 1.5 },
+        { sample_position: '9007199254740994', position_basis: 'host_native', host_location: laterSample.time, value: 3.75 },
+      ]);
+      assert.ok(Array.isArray(data.warnings));
+      assert.ok(Array.isArray(data.limitations));
+      assert.ok((data.limitations as unknown[]).length > 0);
+    }
+    assert.equal(h.gateway.requests.filter(call => call.command === 'GetTimeAsType').length, 4);
+    assertNoWrites(h.gateway);
+  } finally {
+    await h.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('automation curve export rejects missing export permission and a mismatched expected session without writing', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'pt-automation-curve-export-'));
+  const directory = join(root, 'exports');
+  mkdirSync(directory);
+  const denied = await harness();
+  try {
+    const result = await denied.client.callTool({
+      name: 'export_track_automation_curve',
+      arguments: { track_id: 'track-17', expected_session_path: sessionPath, output_directory: directory, file_name: 'denied.json' },
+    });
+    assert.equal(result.isError, true);
+    assert.match(String(row(result.structuredContent).error), /Permission denied: export/);
+    assert.deepEqual(denied.gateway.nativeReads, []);
+    assert.deepEqual(readdirSync(directory), []);
+  } finally { await denied.close(); }
+
+  const wrongSession = await harness({ permissions: ['export'] });
+  try {
+    const result = await wrongSession.client.callTool({
+      name: 'export_track_automation_curve',
+      arguments: { track_id: 'track-17', expected_session_path: '/Sessions/Other.ptx', output_directory: directory, file_name: 'wrong-session.json' },
+    });
+    assert.equal(result.isError, true);
+    assert.match(String(row(result.structuredContent).error), /currently open session/);
+    assert.deepEqual(wrongSession.gateway.nativeReads, []);
+    assert.deepEqual(readdirSync(directory), []);
+  } finally {
+    await wrongSession.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('automation curve export rejects private-API denial, unsafe names, and existing targets without altering files', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'pt-automation-curve-export-'));
+  const directory = join(root, 'exports');
+  mkdirSync(directory);
+  const outsidePath = join(root, 'escape.json');
+  const h = await harness({ permissions: ['export'] });
+  try {
+    h.gateway.nativeFailure = command => command.name === 'GetTrackControlBreakpoints'
+      ? failedHostCommand(command.name, 135, 'Private API has not been enabled in this session.') : undefined;
+    const unauthorized = await h.client.callTool({
+      name: 'export_track_automation_curve',
+      arguments: { track_id: 'track-17', expected_session_path: sessionPath, output_directory: directory, file_name: 'private.json' },
+    });
+    assertMcpError(unauthorized, 'private_api_not_enabled');
+    assert.deepEqual(readdirSync(directory), []);
+
+    h.gateway.nativeFailure = undefined;
+    const unsafeName = await h.client.callTool({
+      name: 'export_track_automation_curve',
+      arguments: { track_id: 'track-17', expected_session_path: sessionPath, output_directory: directory, file_name: '../escape.json' },
+    });
+    assert.equal(unsafeName.isError, true);
+    assert.equal(existsSync(outsidePath), false);
+    assert.deepEqual(readdirSync(directory), []);
+
+    const existingPath = join(directory, 'existing.json');
+    writeFileSync(existingPath, 'keep this file');
+    const existing = await h.client.callTool({
+      name: 'export_track_automation_curve',
+      arguments: { track_id: 'track-17', expected_session_path: sessionPath, output_directory: directory, file_name: 'existing.json' },
+    });
+    assert.equal(existing.isError, true);
+    assert.equal(readFileSync(existingPath, 'utf8'), 'keep this file');
+    assert.deepEqual(readdirSync(directory), ['existing.json']);
+  } finally {
+    await h.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('automation curve export rejects sample positions outside signed int64 without publishing a file', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'pt-automation-curve-export-'));
+  const directory = join(root, 'exports');
+  mkdirSync(directory);
+  const h = await harness({ permissions: ['export'] });
+  try {
+    h.gateway.breakpoints = [{ time: { location: '9223372036854775808', time_type: 'TLType_Samples' }, value: 0.25 }];
+    const result = await h.client.callTool({
+      name: 'export_track_automation_curve',
+      arguments: { track_id: 'track-17', expected_session_path: sessionPath, output_directory: directory, file_name: 'overflow.json' },
+    });
+    assert.equal(result.isError, true);
+    assert.match(String(row(result.structuredContent).error), /outside signed int64/);
+    assert.equal(h.gateway.requests.some(call => call.command === 'GetTimeAsType'), false);
+    assert.deepEqual(readdirSync(directory), []);
+  } finally {
+    await h.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('automation curve export does not publish if the session or selected directory changes during export', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'pt-automation-curve-export-'));
+  const directory = join(root, 'exports');
+  const movedDirectory = join(root, 'exports-before-replacement');
+  const outsideDirectory = join(root, 'replacement-target');
+  mkdirSync(directory);
+  mkdirSync(outsideDirectory);
+  const sessionChange = await harness({ permissions: ['export'] });
+  try {
+    sessionChange.gateway.afterNativeRead = command => {
+      if (command.name === 'GetTrackControlBreakpoints') sessionChange.gateway.path = '/Sessions/Changed.ptx';
+    };
+    const result = await sessionChange.client.callTool({
+      name: 'export_track_automation_curve',
+      arguments: { track_id: 'track-17', expected_session_path: sessionPath, output_directory: directory, file_name: 'session-change.json' },
+    });
+    assert.equal(result.isError, true);
+    assertMcpError(result, 'session_changed');
+    assert.deepEqual(readdirSync(directory), []);
+  } finally { await sessionChange.close(); }
+
+  const directoryChange = await harness({ permissions: ['export'] });
+  try {
+    directoryChange.gateway.afterRequest = command => {
+      if (command === 'GetPTSLVersion') {
+        renameSync(directory, movedDirectory);
+        symlinkSync(outsideDirectory, directory);
+      }
+    };
+    const result = await directoryChange.client.callTool({
+      name: 'export_track_automation_curve',
+      arguments: { track_id: 'track-17', expected_session_path: sessionPath, output_directory: directory, file_name: 'directory-change.json' },
+    });
+    assert.equal(result.isError, true);
+    assert.match(String(row(result.structuredContent).error), /output_directory changed/);
+    assert.ok(lstatSync(directory).isSymbolicLink(), 'the gateway must reach and execute the directory swap');
+    assert.deepEqual(readdirSync(movedDirectory), []);
+    assert.deepEqual(readdirSync(outsideDirectory), []);
+  } finally {
+    await directoryChange.close();
+    rmSync(root, { recursive: true, force: true });
+  }
 });

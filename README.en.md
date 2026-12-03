@@ -100,7 +100,7 @@ The date, test method, and every pitfall behind each cell are in the [validation
 - All 11 write categories are enabled by default. If you want it to look but not touch, add the line `PT_MCP_PERMISSIONS=` (empty value) to `.env.local` and reconnect your client.
 - When groups are active in the session, mute and solo follow the group. In one test, a group covering every track turned "mute one track" into "mute everything". Suspend groups before changing these states.
 - "Read-back matches" only means the fields it checked line up. Whether it sounds right is still up to your ears.
-- Automation curves: `get_track_automation_curve` reads breakpoints through Avid's Private API. Without entitlement, it returns `private_api_not_enabled` with Avid's authorization contact; this project does not bypass that. There is no high-level tool that writes breakpoints directly; the virtual HUI can write volume automation live during playback. Reads after authorization have not been verified on a live session.
+- Automation curves: `get_track_automation_curve` reads breakpoints through Avid's Private API; `export_track_automation_curve` writes the main-output Volume breakpoints to a new `automation-curve.v1` JSON file and needs the `export` permission. Export requires the matching open session, an existing absolute output directory, and an unused single-component `.json` filename. It does not modify the Pro Tools session or overwrite a file. The host's value unit is unspecified. Without entitlement, the tool reports `private_api_not_enabled`; this project does not bypass authorization or fall back to HUI. Neither feature has been verified on an authorized live session; this stage has no AAX deliverable.
 - The server itself never goes online, but the track names, markers, and paths it reads are passed through your agent to the model behind it.
 - This is an independent project, not an official Avid product.
 
@@ -116,7 +116,7 @@ The date, test method, and every pitfall behind each cell are in the [validation
 | Delivery QC | Checks loudness, true peak, silent stretches, and file formats, and generates a delivery manifest; runs offline, no Pro Tools needed |
 | Menu commands | Runs 129 menu, window, and AudioSuite commands that PTSL doesn't expose, including RX Connect send and render |
 | Fader control | Controls faders, selection, mute, and solo through a virtual HUI, and writes volume automation live during playback. Not yet verified on a live session |
-| Automation reads | `get_track_automation_curve` returns a track's volume (or another control's) automation breakpoints in time order and preserves the host's raw values, whose unit is unspecified. Requires Avid Private API access and reports a clear error without it. Reads after authorization are not yet verified on a live session |
+| Automation curves | `get_track_automation_curve` reads track breakpoints; `export_track_automation_curve` exports the main-output Volume breakpoints to a new JSON file. Requires Avid Private API entitlement; host value units are unspecified; no HUI fallback. Neither has been verified on a live session |
 
 </details>
 
@@ -188,7 +188,7 @@ Connecting the tools doesn't mean the AI knows how to use them. It has to know h
 npm run install-skill -- --client codex      # or claude, antigravity, omp, agents; separate several with commas
 ```
 
-Restart the client afterwards. The skill covers how Pro Tools itself works, all 59 tools, parameters you can copy as they are, the work that can only be done in the UI, and an error lookup. Run the same command again after updating the repo; add `--check` to see whether the installed copy is current.
+Restart the client afterwards. The skill covers how Pro Tools itself works, all 60 tools, parameters you can copy as they are, the work that can only be done in the UI, and an error lookup. After updating the repo or adding a tool, reinstall/update the skill in your client with `npm run install-skill -- --client <client>`, then restart the client. Add `--check` to see whether the installed copy is current.
 
 ### First query
 
@@ -217,7 +217,7 @@ All of the UI bridge's source lives in this repository under `native/ui-bridge/`
 
 The virtual HUI's MIDI port is created and destroyed with the MCP process, so it disappears when the client quits. Until there's a persistent setup, don't add this controller under Pro Tools' Peripherals; otherwise Pro Tools may complain that it can't communicate with the HUI when the client quits.
 
-Limits of the virtual HUI: fader values are raw HUI positions (0–16383), not dB; it has no sampling entry, so it can't read back an existing automation curve, and `get_track_automation_curve` does not fall back to the HUI; volume automation can only be written live during playback. None of this has been verified on a live session yet.
+Limits of the virtual HUI: fader values are raw HUI positions (0–16383), not dB; it has no sampling entry, so it can't read back an existing automation curve, and neither `get_track_automation_curve` nor `export_track_automation_curve` falls back to HUI; volume automation can only be written live during playback. None of this has been verified on a live session yet.
 
 ## Development
 

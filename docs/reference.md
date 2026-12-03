@@ -2,9 +2,9 @@
 
 [返回首页](../README.md) · [开始使用](quickstart.md) · [精排教程](index.html)
 
-本机运行的 Pro Tools MCP 服务，提供 **43 个 MCP 工具**：工程查询、轨道与选区操作、设置、剪辑及媒体工作流，以及按本机 PTSL 描述符发现、查看和调用原生命令的通用入口。专用接口覆盖 **13 种轨道状态、16 个设置组**；能力目录按 **27 个功能组**解释读、写、删除命令之间的关系。
+本机运行的 Pro Tools MCP 服务，提供 **60 个 MCP 工具**：工程查询、轨道与选区操作、设置、剪辑及媒体工作流、自动化曲线读取与文件导出，以及按本机 PTSL 描述符发现、查看和调用原生命令的通用入口。专用接口覆盖 **13 种轨道状态、16 个设置组**；能力目录按 **27 个功能组**解释读、写、删除命令之间的关系。
 
-当前验证环境发现 **165 个命令的结构定义**，其中 44 个明确只读命令已获得实机 API 成功响应；临时标记、空轨道、主输出分配、精确选区及设置的 **24 种写命令**已完成受控读回与清理验证。版本 **0.3.0** 通过 154 项离线测试与新进程的 43 工具发现/只读检查。这不表示 165 个命令均已实机验证，也不表示覆盖 Pro Tools 的全部界面功能。插件界面、AudioSuite、RX Connect 和任意 GUI 控制尚未实现。具体证据见 [验证记录](validation.md)。
+历史验证（0.3.0）：当时发现 **165 个命令的结构定义**，其中 44 个明确只读命令获得实机 API 成功响应；临时标记、空轨道、主输出分配、精确选区及设置的 **24 种写命令**完成受控读回与清理验证。版本 **0.3.0** 通过 154 项离线测试与新进程的 43 工具发现/只读检查。这不表示 165 个命令均已实机验证，也不表示覆盖 Pro Tools 的全部界面功能。插件界面、AudioSuite、RX Connect 和任意 GUI 控制尚未实现。具体历史证据见 [验证记录](validation.md)。
 
 0.3.0 新增 22 个工具，已实机检查专用轨道、路由、选区与六组设置的写入和恢复；片段编辑、导入导出及工程切换包装尚未在生产素材上试写。工具已注册、离线测试通过或返回 `verified: true`，分别代表不同范围的证据；不能据此宣称所有参数、主机版本和下游音频效果均已验证。功能对应关系及限制见 [能力表](capabilities.md)。
 
@@ -84,6 +84,23 @@ node scripts/launch.mjs
 | `list_commands` | 搜索、分页查看本机命令目录 | 只读、可离线 |
 | `describe_command` | 查看请求结构、枚举、权限及嵌套类型 | 只读、可离线 |
 | `execute_command` | 校验参数并请求执行一个目录中的原生命令 | 按命令分类 |
+
+## 自动化曲线读取与导出
+
+`get_track_automation_curve` 只读当前轨道断点；`export_track_automation_curve` 通过 PTSL 将**主输出 Volume** 的断点写入独立 JSON 文件。导出要求 `export` 权限、已打开且与 `expected_session_path` 完全匹配的工程、唯一的 `track_id` 或 `track_name`、已存在的绝对 `output_directory`，以及单层且以 `.json` 结尾的 `file_name`。它只创建新文件，不改工程或覆盖现有目标；目标文件已存在时需另选名称。
+
+```json
+{
+  "expected_session_path": "/absolute/path/to/session.ptx",
+  "track_id": "<fresh-track-id>",
+  "output_directory": "/absolute/path/to/curves",
+  "file_name": "DX_01-volume.json"
+}
+```
+
+文件遵循 [`automation-curve.v1` 契约](../contract/automation-curve.v1.schema.json)。它保留宿主原始位置和数值，`value_unit` 为 `host_unspecified`（不能按 dB 解读）；点位以十进制样本字符串排序，非样点位置由 Pro Tools 换算。`exact:true` 指断点集合和值来自 PTSL，不表示宿主声明了值单位或该 JSON 描述了插件 Gain。文件不含工程绝对路径，只含工程名与规范化路径 SHA-256 提示；哈希不是宿主 GUID，也不是匿名化。
+
+两项曲线工具都需要 Avid Private API 授权，未授权的 `private_api_not_enabled` 不应尝试绕过或改用 HUI。当前阶段没有授权后实机数据，也没有 AAX 实现或产物。契约随既有 npm 构建复制并由现有 MCPB 打包，不新增分发包形态。
 
 轨道、时间线和标记查询不维护跨工程缓存。名称和备注作为数据处理。常用查询支持 `query`、`offset`、`limit`；时间线还支持精确的 `track_name`。返回值区分筛选总数、已读取数量和结果是否完整。
 

@@ -1,5 +1,9 @@
 import type { CatalogCommand, PtslCatalog } from './catalog.js';
-import { InvalidAutomationBreakpoints, orderAutomationBreakpoints } from './automation-breakpoints.js';
+import {
+  InvalidAutomationBreakpoints,
+  orderAutomationBreakpoints,
+  orderAutomationBreakpointsWithSamples,
+} from './automation-breakpoints.js';
 import { commandPolicy } from './policy.js';
 import { PtslCommandError, ptslErrorDetails } from './ptsl.js';
 
@@ -70,7 +74,7 @@ function classifyHostError(error: unknown, name: AutomationCommand): unknown {
   return unsupported ? new AutomationCurveError('unsupported_command', `This Pro Tools host does not support ${name}.`, name, error) : error;
 }
 
-export async function readAutomationCurve(args: Row, context: AutomationContext): Promise<Row> {
+export async function readAutomationCurve(args: Row, context: AutomationContext, includeSamplePositions = false): Promise<Row> {
   const byId = args.track_id !== undefined;
   const selector = byId ? args.track_id : args.track_name;
   if (byId === (args.track_name !== undefined) || typeof selector !== 'string' || !selector.trim() || selector.includes('\0') || selector.length > 256) {
@@ -124,21 +128,31 @@ export async function readAutomationCurve(args: Row, context: AutomationContext)
     throw new AutomationCurveError('invalid_host_response', 'Pro Tools returned an invalid control_info list.', 'GetTrackControlInfo');
   }
   let breakpoints: Row[];
+  let samplePositions: string[] | undefined;
+  const toSamples = async (time: Row): Promise<unknown> => {
+    const response = await context.request('GetTimeAsType', { location: { location: time.location, time_type: time.time_type }, time_type: 'TLType_Samples' });
+    const converted = response.converted_location;
+    if (!object(converted) || converted.time_type !== 1 && converted.time_type !== 'TLType_Samples') {
+      throw new AutomationCurveError('invalid_host_response', 'Pro Tools did not return a sample location for breakpoint ordering.', 'GetTimeAsType');
+    }
+    return converted.location;
+  };
   try {
-    breakpoints = await orderAutomationBreakpoints(points.breakpoints, async time => {
-      const response = await context.request('GetTimeAsType', { location: { location: time.location, time_type: time.time_type }, time_type: 'TLType_Samples' });
-      const converted = response.converted_location;
-      if (!object(converted) || converted.time_type !== 1 && converted.time_type !== 'TLType_Samples') {
-        throw new AutomationCurveError('invalid_host_response', 'Pro Tools did not return a sample location for breakpoint ordering.', 'GetTimeAsType');
-      }
-      return converted.location;
-    });
+    if (includeSamplePositions) {
+      const ordered = await orderAutomationBreakpointsWithSamples(points.breakpoints, toSamples);
+      breakpoints = ordered.breakpoints;
+      samplePositions = ordered.samplePositions;
+    } else {
+      breakpoints = await orderAutomationBreakpoints(points.breakpoints, toSamples);
+    }
   } catch (error) {
     if (!(error instanceof InvalidAutomationBreakpoints)) throw error;
     throw new AutomationCurveError('invalid_host_response', error.message, 'GetTrackControlBreakpoints', error);
   }
   const ptsl = await context.request('GetPTSLVersion');
   await context.assertIdentity();
-  return { track_id: trackId, track_name: trackName, control_id: control, control_info: controlInfo, breakpoints,
+  const result: Row = { track_id: trackId, track_name: trackName, control_id: control, control_info: controlInfo, breakpoints,
     source: 'ptsl', exact: true, value_unit: 'host_unspecified', ptsl };
+  if (samplePositions !== undefined) result.sample_positions = samplePositions;
+  return result;
 }
