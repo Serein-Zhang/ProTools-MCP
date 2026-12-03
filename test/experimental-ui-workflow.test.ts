@@ -12,7 +12,7 @@ import { PtslCommandError, type PtslGateway, type PtslResult } from '../src/ptsl
 type Row = Record<string, unknown>;
 const path = '/Sessions/UiExperimental.ptx';
 const token = 'a'.repeat(64);
-const args = { expected_session_path: path, acknowledge_foreground_control: true, action: 'set_level', track_id: 'track-1', slot: 'A', value: -3, value_unit: 'db' };
+const args = { expected_session_path: path, action: 'set_level', track_id: 'track-1', slot: 'A', value: -3, value_unit: 'db' };
 const ok = (body: Row): PtslResult => ({ header: { status: 3 }, body, warnings: [] });
 class Host implements PtslGateway {
   sessionPath = path; selected = true; state = 'TState_TransportStopped'; armed = false;
@@ -101,7 +101,7 @@ const selectionCatalog: CatalogAccess = {
   describe: () => ({}), describeType: () => ({}),
   search: () => ({ total: 0, offset: 0, limit: 25, commands: [] }),
 };
-const clipArgs = { expected_session_path: path, acknowledge_foreground_control: true, action: 'read',
+const clipArgs = { expected_session_path: path, action: 'read',
   expected_clip: { track_id: 'track-1', name: 'Clip', start_sample: '0', end_sample: '100' } };
 
 test('clip workflow requires navigation permission before selecting its target', async () => {
@@ -141,7 +141,7 @@ test('cancellation after confirmed track selection stops the target workflow bef
 });
 
 
-const folderArgs = { expected_session_path: path, acknowledge_foreground_control: true, action: 'move_to_new_folder',
+const folderArgs = { expected_session_path: path, action: 'move_to_new_folder',
   track_ids: ['track-1'], folder_name: 'New Folder', folder_type: 'routing', folder_format: 'TFormat_Stereo', assign_tracks_to_folder: true };
 function folderFixture(actualFormat: string | undefined, nativeVerified = false) {
   const host = new Host(), bridge = new FakeUi();
@@ -243,20 +243,27 @@ test('routing folder readback rejects a native verified claim when the track was
   assert.equal(((result.readback as Row).folder_routing as Row).status, 'not_applicable');
   f.bridge.settled.resolve();
 });
-test('MCP registers every experimental workflow and rejects unacknowledged or extra input', async () => {
+test('MCP registers every experimental workflow, accepts omitted acknowledgements, and rejects extra input', async () => {
   const calls: string[] = [];
   const server = createServer({ execute: async name => { calls.push(name); return {}; } }, loadConfig({}));
   const client = new Client({ name: 'workflow-test', version: '1' });
   const [a, b] = InMemoryTransport.createLinkedPair(); await server.connect(a); await client.connect(b);
   try {
     const tools = (await client.listTools()).tools;
-    assert.equal(tools.length, 69);
+    assert.equal(tools.length, 70);
     for (const name of ['ui_clip_gain_experimental', 'ui_send_experimental', 'ui_plugin_experimental', 'ui_track_structure_experimental', 'ui_atmos_object_experimental', 'set_track_automation_curve_experimental', 'create_signal_path_experimental']) {
       const definition = tools.find(tool => tool.name === name); assert.ok(definition); assert.equal(definition.annotations?.idempotentHint, false);
     }
-    const invalid = await client.callTool({ name: 'ui_send_experimental', arguments: { ...args, acknowledge_foreground_control: false, coordinates: [1, 2] } });
-    assert.equal(invalid.isError, true); assert.deepEqual(calls, []);
+    const omitted = await client.callTool({ name: 'ui_send_experimental', arguments: args });
+    assert.notEqual(omitted.isError, true); assert.deepEqual(calls, ['ui_send_experimental']);
+    const invalid = await client.callTool({ name: 'ui_send_experimental', arguments: { ...args, coordinates: [1, 2] } });
+    assert.equal(invalid.isError, true); assert.deepEqual(calls, ['ui_send_experimental']);
   } finally { await client.close(); await server.close(); }
+});
+test('explicitly declining foreground control acknowledgement does not dispatch a UI workflow', async () => {
+  const f = fixture();
+  await f.service.execute('ui_send_experimental', { ...args, acknowledge_foreground_control: false });
+  assert.equal(f.bridge.sent.length, 0);
 });
 
 test('single workflow binds fresh process, session and selected track and never passes caller controls', async () => {

@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import * as grpc from '@grpc/grpc-js';
 import { loadSync } from '@grpc/proto-loader';
 import { COMMANDS, type CommandName } from './commands.js';
-import { assertQuitProToolsBlocked } from './policy.js';
+import { assertCatalogCommandAllowed, assertQuitProToolsBlocked } from './policy.js';
 
 type JsonObject = Record<string, unknown>;
 
@@ -129,10 +129,12 @@ export function ptslErrorDetails(error: unknown): JsonObject | undefined {
     : error.outcome === 'waiting_for_user_input'
       ? `Inspect Pro Tools for required user input. ${taskAdvice}; do not resubmit the original command.`
       : 'Inspect Pro Tools and query task_id if available before deciding whether a new command is appropriate. The original command was not retried.';
+  const rejection = ptslReadRejection(error, error.command.replace(/^CId_/, ''));
   return {
     type: 'ptsl_command_error', command: error.command, outcome: error.outcome,
     task_id: error.taskId ?? null, status: error.header.status ?? null, progress: error.header.progress ?? null,
     header: error.header, body: error.body ?? null, warnings: error.warnings, errors: error.commandErrors,
+    ...(rejection === 'private_api_not_enabled' ? { error_code: rejection, authorization: ptslPrivateApiAuthorization } : {}),
     retry_advice: advice,
   };
 }
@@ -249,10 +251,7 @@ export class PtslClient implements PtslGateway {
         !/^[A-Za-z][A-Za-z0-9_]*$/.test(command.name) || typeof command.effect !== 'string' || !command.effect) {
       throw new Error('Invalid catalog command descriptor.');
     }
-    assertQuitProToolsBlocked(command.name, command.id);
-    if ([70, 144, 145].includes(command.id) || ['RegisterConnection', 'EnableAPI', 'ExchangePublicKeys'].includes(command.name.replace(/^CId_/, ''))) {
-      throw new Error('Registration and API authorization commands are unavailable through the generic bridge.');
-    }
+    assertCatalogCommandAllowed(command.name, command.id);
     if (!isObject(body)) throw new Error('PTSL command body must be an object.');
     const connection = await this.connect();
     const timeoutMs = options.timeoutMs ?? this.timeoutMs;

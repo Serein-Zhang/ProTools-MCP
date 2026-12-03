@@ -30,7 +30,7 @@ function isTimelineType(value: unknown): boolean {
     : typeof value === 'string' && TIME_TYPES[value] === true;
 }
 
-function samplePosition(value: unknown): string {
+export function parseAutomationSamplePosition(value: unknown): bigint {
   if (typeof value !== 'string' || value.length > 20 || !/^(0|-?[1-9][0-9]{0,18})$/u.test(value)) {
     throw new Error('The PTSL curve contains a non-canonical sample position.');
   }
@@ -38,7 +38,11 @@ function samplePosition(value: unknown): string {
   if (parsed < INT64_MIN || parsed > INT64_MAX) {
     throw new Error('The PTSL curve contains a sample position outside signed int64.');
   }
-  return parsed.toString();
+  return parsed;
+}
+
+function samplePosition(value: unknown): string {
+  return parseAutomationSamplePosition(value).toString();
 }
 
 function warningCode(warning: unknown): string {

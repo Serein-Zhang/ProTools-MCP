@@ -5,6 +5,8 @@ export type Permission =
 export interface CommandPolicy {
   permission: Permission | 'read' | 'blocked';
   reason: string;
+  /** Discovered but not reviewed; conservatively treated as a mutation. */
+  unclassified?: true;
   /** The command can replace/close the active session identity, not merely edit its contents. */
   changesSession?: boolean;
 }
@@ -12,8 +14,9 @@ export interface CommandPolicy {
 const registry = new Map<string, Readonly<CommandPolicy>>();
 function add(names: readonly string[], permission: CommandPolicy['permission'], reason: string, changesSession = false): void {
   for (const name of names) {
-    if (registry.has(name)) throw new Error(`Duplicate PTSL command policy: ${name}`);
-    registry.set(name, Object.freeze({ permission, reason, ...(changesSession ? { changesSession: true } : {}) }));
+    const key = name.toLowerCase();
+    if (registry.has(key)) throw new Error(`Duplicate PTSL command policy: ${name}`);
+    registry.set(key, Object.freeze({ permission, reason, ...(changesSession ? { changesSession: true } : {}) }));
   }
 }
 
@@ -133,14 +136,24 @@ export function assertQuitProToolsBlocked(name: string, id?: number): void {
   if (id === QUIT_PRO_TOOLS_ID || isQuitProToolsName(name)) throw new Error('QuitProTools is blocked: it can discard unsaved work and disconnect every client.');
 }
 
+// Keep the audited IDs blocked even if a configured catalog gives them other names.
+const blockedCatalogIds: Readonly<Partial<Record<number, string>>> = {
+  70: 'RegisterConnection', 129: 'CreateBatchJob', 137: 'CompleteBatchJob',
+  138: 'CancelBatchJob', 144: 'EnableAPI', 145: 'ExchangePublicKeys',
+};
+export function assertCatalogCommandAllowed(name: string, id?: number): void {
+  assertQuitProToolsBlocked(name, id);
+  const canonical = (id === undefined ? undefined : blockedCatalogIds[id]) ?? name;
+  const policy = registry.get(canonical.replace(/^CId_/i, '').toLowerCase());
+  if (policy?.permission === 'blocked') throw new Error(`Command ${canonical} is blocked: ${policy.reason}`);
+}
+
 /** A category grants permission to attempt a command, not proof that the host exposes or supports it. */
 export function commandPolicy(name: string): CommandPolicy {
-  const canonical = name.startsWith('CId_') ? name.slice(4) : name;
-  const known = registry.get(canonical);
-  // A command this registry has never reviewed is refused, not granted under a broad permission:
-  // a host update can add commands (QuitProTools arrived that way) before anyone has classified them.
+  const known = registry.get(name.replace(/^CId_/i, '').toLowerCase());
   return known ? { ...known } : {
-    permission: 'blocked',
-    reason: 'Unclassified command: its effects have not been reviewed. Classify it in src/policy.ts and src/capabilities.ts before it can be used.',
+    permission: 'advanced',
+    reason: 'Unclassified command: its effects have not been reviewed. Treated as a mutation; check the result in Pro Tools.',
+    unclassified: true,
   };
 }

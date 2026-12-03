@@ -9,7 +9,7 @@
         "listChanged": true
       }
     },
-    "instructions": "Pro Tools control through PTSL, a fixed set of UI commands (ui_*) and a virtual HUI (hui_*). Write tools need the exact path from get_session_info and are never retried automatically.\nUsage guide: the agent skill \"protools-control\" (skills/protools-control/SKILL.md in this server's repository; get_server_status returns its absolute path as usage_guide.path). It gives the call order, ready-made parameters, how Pro Tools itself behaves, UI-only work and an error lookup. Load or read it before the first write instead of guessing parameters or searching the server source.\nExperimental UI workflows can activate Pro Tools and open dialogs. They require explicit foreground acknowledgement, and refuse unrecognisable controls rather than guessing. They have not been verified in a live session.\n- Track moves and reordering use ui_track_structure_experimental; the Move to New Folder workflow and other foreground steps are documented in docs/ui-workflows.md. Its native workflow requires a provably matching selection and structure. Confirm foreground control with the user first.\n- External Renderer Object mapping uses ui_atmos_object_experimental, not CreateSignalPath or set_track_outputs. Keep an LFE track on the bed LFE; the tool requires an explicit non-LFE acknowledgement.\n- In the I/O Setup window Esc means Cancel and discards every change in it; do not press Esc there, even when the UI seems stuck. Open a popup first, then choose with arrow keys and Return (Return with the popup closed presses the default button, e.g. Create).\nDo not restructure what the user asked for: a multichannel file imported as one mono track per channel stays that way unless the user asks to combine it."
+    "instructions": "Pro Tools control through PTSL, a fixed set of UI commands (ui_*) and a virtual HUI (hui_*). Write tools need the exact path from get_session_info and are never retried automatically.\nUsage guide: the agent skill \"protools-control\" (skills/protools-control/SKILL.md in this server's repository; get_server_status returns its absolute path as usage_guide.path). It gives the call order, ready-made parameters, how Pro Tools itself behaves, UI-only work and an error lookup. Load or read it before the first write instead of guessing parameters or searching the server source.\nExecute actions the user has specified without asking for the same confirmation again; read the result back and report what was and was not verified. Experimental UI workflows can activate Pro Tools and open dialogs, and they refuse unrecognisable controls rather than guessing. They have not been verified in a live session.\n- Track moves and reordering use ui_track_structure_experimental; the Move to New Folder workflow and other foreground steps are documented in docs/ui-workflows.md. Its native workflow requires a provably matching selection and structure.\n- External Renderer Object mapping uses ui_atmos_object_experimental, not CreateSignalPath or set_track_outputs. Verify the target is not an LFE track; keep LFE on the bed LFE.\n- In the I/O Setup window Esc means Cancel and discards every change in it; do not press Esc there, even when the UI seems stuck. Open a popup first, then choose with arrow keys and Return (Return with the popup closed presses the default button, e.g. Create).\nDo not restructure what the user asked for: a multichannel file imported as one mono track per channel stays that way unless the user asks to combine it."
   },
   "tools": [
     {
@@ -1551,7 +1551,7 @@
             "maximum": 1000000
           },
           "detail": {
-            "description": "compact (default): name, permission, read_only only. full: IDs, types, policy and capability; at most 20 per page.",
+            "description": "compact (default): name, permission, read_only and unclassified (when true). full: IDs, types, policy and capability; at most 20 per page.",
             "type": "string",
             "enum": [
               "compact",
@@ -1612,7 +1612,7 @@
     },
     {
       "name": "execute_command",
-      "description": "Attempt one discovered PTSL command after strict parameter and policy validation. Read queries need no permission; mutations require their explicit permission and the exact saved-session path; explicit null is only for CreateSession/OpenSession after confirming no session is open. Internal authentication/API activation and batch jobs are blocked. Host responses do not prove resulting state: query it separately. Never automatically retry a failed mutation.",
+      "description": "Attempt one discovered PTSL command after strict parameter and policy validation. Reads need no permission; mutations require their permission and the exact saved-session path. Unclassified commands use advanced permissions and require a stopped, unarmed transport. Null only asserts no open session for CreateSession, OpenSession, HostReadyCheck or GetPTSLVersion. QuitProTools, authentication/API activation and batch execution/control are blocked. Host responses do not prove resulting state; query it separately. Never automatically retry a failed mutation.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1917,7 +1917,7 @@
     },
     {
       "name": "ui_invoke",
-      "description": "Perform one interface command that PTSL does not provide, by its id from ui_get_state: menu commands, edit tools and modes, automation modes and enables, clip gain and clip effects views, AudioSuite and RX plug-in windows, Mix and other windows. Bound to the process and document read immediately before sending; refused while a dialog is open or a text field has focus; sent once. May bring Pro Tools to the front. Permission follows the command category. verified is true only when the helper saw the expected change. audiosuite_render writes new audio files and replaces the selected audio, and audiosuite_analyze sends the selection to the plug-in (RX Connect: to RX); both need confirm_audio_processing:true and their result is never verified by this tool.",
+      "description": "Perform one interface command that PTSL does not provide, by its id from ui_get_state: menu commands, edit tools and modes, automation modes and enables, clip gain and clip effects views, AudioSuite and RX plug-in windows, Mix and other windows. Bound to the process and document read immediately before sending; refused while a dialog is open or a text field has focus; sent once. May bring Pro Tools to the front. Permission follows the command category. verified is true only when the helper saw the expected change. audiosuite_render writes new audio files and replaces the selected audio, and audiosuite_analyze sends the selection to the plug-in (RX Connect: to RX); both are sent without additional confirmation unless confirm_audio_processing is false. This tool does not verify their result.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1933,7 +1933,7 @@
             "maxLength": 64
           },
           "confirm_audio_processing": {
-            "description": "Required as true for audiosuite_render and audiosuite_analyze, which process the selected audio.",
+            "description": "Optional for AudioSuite Render and Analyze. Omit or pass true to proceed; false refuses to send.",
             "type": "boolean"
           }
         },
@@ -2563,7 +2563,7 @@
     },
     {
       "name": "set_track_automation_curve_experimental",
-      "description": "Experimental native breakpoint write. Requires mix permission, explicit acknowledgement and a stopped, unarmed session. Host acceptance is not proof of write semantics; no retry or save.",
+      "description": "Experimental native breakpoint write. Requires mix permission and a stopped, unarmed session. Host acceptance is not proof of write semantics; no retry or save.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2855,7 +2855,6 @@
         },
         "required": [
           "expected_session_path",
-          "acknowledge_unverified_write_semantics",
           "params"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -2873,7 +2872,7 @@
     },
     {
       "name": "create_signal_path_experimental",
-      "description": "Experimental native signal-path creation. Requires routing permission and explicit acknowledgement of host limitations. External Atmos mappings are not created. No retry or save.",
+      "description": "Experimental native signal-path creation. Requires routing permission. Does not create external Atmos mappings; no retry or save.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2933,7 +2932,6 @@
         },
         "required": [
           "expected_session_path",
-          "acknowledge_host_limitations",
           "params"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -2951,7 +2949,7 @@
     },
     {
       "name": "ui_clip_gain_experimental",
-      "description": "Experimental foreground Clip Gain read or edit bound to an exact selected clip. Requires editing permission and foreground acknowledgement. Unsupported structures fail closed.",
+      "description": "Experimental foreground Clip Gain read or edit bound to an exact selected clip. Requires editing and navigation permissions. Unsupported structures fail closed.",
       "inputSchema": {
         "type": "object",
         "properties": {}
@@ -2968,7 +2966,7 @@
     },
     {
       "name": "ui_send_experimental",
-      "description": "Experimental foreground Send assignment or static level on the selected track and slot. Requires routing permission and foreground acknowledgement.",
+      "description": "Experimental foreground Send assignment or static level on the selected track and slot. Requires routing permission.",
       "inputSchema": {
         "type": "object",
         "properties": {}
@@ -2985,7 +2983,7 @@
     },
     {
       "name": "ui_plugin_experimental",
-      "description": "Experimental foreground insert or parameter operation bound to the selected track, insert slot and plugin. Requires mix permission and foreground acknowledgement.",
+      "description": "Experimental foreground insert or parameter operation bound to the selected track, insert slot and plugin. Requires mix permission.",
       "inputSchema": {
         "type": "object",
         "properties": {}
@@ -3019,7 +3017,7 @@
     },
     {
       "name": "ui_atmos_object_experimental",
-      "description": "Experimental foreground external Renderer output mapping and Object assignment. Requires routing and navigation permissions and explicit confirmation that the track is not LFE.",
+      "description": "Experimental foreground external Renderer output mapping and Object assignment. Requires routing and navigation permissions and verification that the track is not LFE.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3068,7 +3066,6 @@
         },
         "required": [
           "expected_session_path",
-          "acknowledge_foreground_control",
           "action",
           "track_id",
           "output_name",
@@ -3364,6 +3361,35 @@
       },
       "annotations": {
         "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "inspect_automation_curve_file",
+      "description": "Validate a local automation-curve.v1 JSON file and report its source, precision, track, control, point count, sample and value ranges, and segment statistics. Reads the file only; no Pro Tools connection or permission required.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "Absolute path to the local .json curve file."
+          }
+        },
+        "required": [
+          "file_path"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false

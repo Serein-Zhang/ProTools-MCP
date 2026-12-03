@@ -81,8 +81,8 @@ class Host implements PtslGateway {
     return response(cmd.name === 'CreateSignalPath' ? { signalpath_info: { id: 'new', name: body.signalpath_name } } : {});
   }
 }
-const curveArgs = { expected_session_path: path, acknowledge_unverified_write_semantics: true, params };
-const signalArgs = { expected_session_path: path, acknowledge_host_limitations: true, params: { name: 'Bus', type: 'SPType_Bus', format: 'SFormat_Stereo' } };
+const curveArgs = { expected_session_path: path, params };
+const signalArgs = { expected_session_path: path, params: { name: 'Bus', type: 'SPType_Bus', format: 'SFormat_Stereo' } };
 
 test('experimental writes validate permission, stopped transport and exact path before dispatch', async () => {
   const host = new Host();
@@ -125,6 +125,14 @@ test('curve uses two before reads, one untouched write, and independent after re
     { name: 'GetTrackControlInfo', body: { track_ids: ['track-1'], control_id: control } },
     { name: 'GetTrackControlBreakpoints', body: { track_id: 'track-1', control_id: control } },
   ]);
+});
+test('explicitly declining either experimental write acknowledgement sends no PTSL writes', async () => {
+  const curveHost = new Host(); const curveService = new ProToolsService(curveHost, { catalog, permissions: ['mix'] });
+  await curveService.execute('set_track_automation_curve_experimental', { ...curveArgs, acknowledge_unverified_write_semantics: false });
+  assert.deepEqual(curveHost.writes, []);
+  const signalHost = new Host(); const signalService = new ProToolsService(signalHost, { catalog, permissions: ['routing'] });
+  await signalService.execute('create_signal_path_experimental', { ...signalArgs, acknowledge_host_limitations: false });
+  assert.deepEqual(signalHost.writes, []);
 });
 
 test('track_name resolves once to a stable ID for automation reads and write', async () => {

@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { normalizeTaskStatus, PtslCommandError, ptslReadRejection, type PtslGateway, type PtslResult } from './ptsl.js';
 import { COMMANDS, type CommandEffect } from './commands.js';
 import type { CatalogCommand, PtslCatalog } from './catalog.js';
-import { assertQuitProToolsBlocked, commandPolicy, type Permission } from './policy.js';
+import { assertCatalogCommandAllowed, commandPolicy, type Permission } from './policy.js';
 import { frameRate, noAudioPull, parseTimecode, sampleRate, samplesToTimecode } from './timecode.js';
 import { TrackTools } from './track-tools.js';
 import { SettingsTools, settingsToolNames } from './settings-tools.js';
@@ -392,7 +392,7 @@ export class ProToolsService {
           catalog: this.catalog, tracks: () => this.trackSnapshot(), assertSession, requireStopped,
           read: (command: CatalogCommand, body: Row) => this.dispatchNative(command, body, 'read'),
           send: async (command: CatalogCommand, body: Row, permission: 'mix' | 'routing') => {
-            assertQuitProToolsBlocked(command.name, command.id);
+            assertCatalogCommandAllowed(command.name, command.id);
             this.assertNoPendingWrite(); this.beginWrite();
             try {
               const response = await this.gateway.requestKnownCommand!({ id: command.id, name: command.name, effect: permission }, body);
@@ -537,12 +537,12 @@ export class ProToolsService {
 
   private async requestNative(name: string, body: Row = {}): Promise<Row> {
     const catalog = this.requireCatalog(), command = catalog.getCommand(name), policy = commandPolicy(command.name);
-    if (policy.permission === 'blocked') throw new Error(`Command ${name} is blocked`);
+    if (policy.permission === 'blocked') throw new Error(`Command ${command.name} is blocked: ${policy.reason}`);
     return this.dispatchNative(command, catalog.validateRequest(command.name, body), policy.permission);
   }
 
   private async dispatchNative(command: CatalogCommand, params: Row, effect: CommandEffect): Promise<Row> {
-    assertQuitProToolsBlocked(command.name, command.id);
+    assertCatalogCommandAllowed(command.name, command.id);
     if (effect !== 'read' && !this.permissions.has(effect)) throw new Error(`Permission denied: ${effect}`);
     const write = effect !== 'read';
     if (write) this.assertNoPendingWrite();
@@ -563,7 +563,7 @@ export class ProToolsService {
       requireCatalog: () => this.requireCatalog(),
       hasKnownCommandTransport: () => Boolean(this.gateway.requestKnownCommand),
       requestKnownCommand: (command, body, options) => {
-        assertQuitProToolsBlocked(command.name, command.id);
+        assertCatalogCommandAllowed(command.name, command.id);
         this.assertNoPendingWrite(); this.beginWrite();
         return this.gateway.requestKnownCommand!(command, body, options);
       },
@@ -590,7 +590,8 @@ export class ProToolsService {
       const result = catalog.search(args.query === undefined ? '' : str(args.query, 'query', true), limit, int(args.offset, 0, 0, 1000000, 'offset'));
       const commands = result.commands.map(c => {
         const policy = commandPolicy(c.name);
-        return full ? { ...c, policy, capability: getCapabilityForCommand(c.name) } : { name: c.name, permission: policy.permission, read_only: policy.permission === 'read' };
+        return full ? { ...c, policy, capability: getCapabilityForCommand(c.name) } : { name: c.name, permission: policy.permission,
+          read_only: policy.permission === 'read', ...(policy.unclassified ? { unclassified: true } : {}) };
       });
       return { ...result, commands, next_offset: result.offset + limit < result.total ? result.offset + limit : null, detail: full ? 'full' : 'compact',
         capability_status: 'schema_only', note: `Catalog entries describe API schemas; availability and behavior have not been verified for every command on this host.${full ? '' : ' Use describe_command, or detail:"full" (max 20 per page), for IDs, types and policy reasons.'}` };
@@ -607,15 +608,16 @@ export class ProToolsService {
   private async executeCommand(args: Row, timeoutMs?: number): Promise<Row> {
     const catalog = this.requireCatalog();
     const name = str(args.command, 'command');
-    assertQuitProToolsBlocked(name);
+    assertCatalogCommandAllowed(name);
     const command = catalog.getCommand(name);
-    assertQuitProToolsBlocked(command.name, command.id);
+    assertCatalogCommandAllowed(command.name, command.id);
     const dedicated = command.id === 150 || command.name.replace(/^CId_/, '') === 'SetTrackControlBreakpoints'
       ? 'set_track_automation_curve_experimental'
       : command.id === 146 || command.name.replace(/^CId_/, '') === 'CreateSignalPath' ? 'create_signal_path_experimental' : undefined;
     if (dedicated) throw new ExperimentalError('dedicated_tool_required', `Use ${dedicated}; the generic command cannot bypass its safety checks.`);
     const policy = commandPolicy(command.name);
-    if (policy.permission === 'blocked') throw new Error(`Command ${command.name} is blocked: ${policy.reason}`);
+    // Already rejected by the hard-block check; this narrows the effect for the transport.
+    if (policy.permission === 'blocked') throw new Error(policy.reason);
     if (args.params !== undefined && (args.params === null || typeof args.params !== 'object' || Array.isArray(args.params))) {
       throw new Error('params must be a JSON object');
     }
@@ -641,7 +643,10 @@ export class ProToolsService {
     if (command.name === 'OpenSession' && before !== null) throw new Error('OpenSession over an open session makes Pro Tools save that session without asking. Use session_command open (it closes the current session first, saving only with save_current:true) or CloseSession first.');
     if (expected && (!before || !samePath(before.path, expected))) throw new Error('Expected session does not match the currently open session');
     if (before === null && !isHostRead && !(expectNoSession && write && canOpenWithoutSession)) throw new Error('This command requires an open saved session');
-    if (policy.permission === 'transport') {
+    if (policy.unclassified) {
+      await this.requireStopped();
+      await this.assertIdentity(before!);
+    } else if (policy.permission === 'transport') {
       const state = await this.transport();
       if (state.record_armed || /record/i.test(String(state.state))) throw new Error('Transport is record-armed or recording; generic transport controls are blocked');
       await this.assertIdentity(before!);

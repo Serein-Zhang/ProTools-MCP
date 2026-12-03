@@ -158,7 +158,7 @@ test('MCP preserves unknown UI delivery and marks a native refusal as an error',
   const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport); await client.connect(clientTransport);
   try {
-    const args = { command: 'audiosuite_render', confirm_audio_processing: true, expected_session_path: '/Sessions/S.ptx' };
+    const args = { command: 'audiosuite_render', expected_session_path: '/Sessions/S.ptx' };
     ui.reply = { ok: false, delivered: null, verified: false, outcome: 'audio_suite_button_press_unknown' };
     const refused = await client.callTool({ name: 'ui_invoke', arguments: args });
     const details = refused.structuredContent as Row;
@@ -195,14 +195,12 @@ test('the service applies permission and exact session path before any UI action
   await assert.rejects(new ProToolsService(new SessionGateway()).execute('ui_get_state', {}), /UI helper is not available/);
 });
 
-test('commands that process audio are refused without an explicit acknowledgement and never reported as verified', async () => {
+test('audio processing confirmation defaults to consent, but an explicit refusal sends nothing', async () => {
   const ui = new FakeUi(); const tools = new UiTools(ui, catalog);
-  for (const args of [{ command: 'audiosuite_render' }, { command: 'audiosuite_render', confirm_audio_processing: false }, { command: 'audiosuite_render', confirm_audio_processing: 'yes' }]) {
-    await assert.rejects(tools.execute('ui_invoke', args, context()), /writes new audio files[\s\S]*Nothing was sent[\s\S]*confirm_audio_processing:true/);
-  }
+  await assert.rejects(tools.execute('ui_invoke', { command: 'audiosuite_render', confirm_audio_processing: false }, context()), /Nothing was sent/);
   assert.equal(ui.actions.length, 0);
   ui.reply = { ok: true, delivered: true, verified: false, outcome: 'action_delivered' };
-  const sent = await tools.execute('ui_invoke', { command: 'audiosuite_render', confirm_audio_processing: true }, context());
+  const sent = await tools.execute('ui_invoke', { command: 'audiosuite_render' }, context());
   assert.deepEqual([sent.delivered, sent.verified, ui.actions.length, Object.hasOwn(ui.actions[0]!.fields, 'expectedWindowVisible')], [true, false, 1, false]);
   assert.match(String(sent.audio_processing), /sent once[\s\S]*not checked/);
   // Ordinary commands are unaffected by the flag.

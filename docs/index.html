@@ -130,7 +130,7 @@ npm run doctor</code></pre></div>
   }
 }</code></pre></div>
           <p class="client-note">在项目终端运行 <code>node -p 'process.execPath'</code> 可找到当前 Node 路径。Codex 等客户端的具体登记步骤见 <a href="quickstart.md">快速上手</a>。</p>
-          <div class="two-col"><div class="card"><span class="label">USE THE LAUNCHER</span><h3>使用 launch.mjs</h3><p>它加载项目根目录的 <code>.env.local</code>，自动寻找本机命令目录，并启动构建结果。<code>npm start</code> 则只使用进程环境变量，不读取这个配置文件。</p></div><div class="card"><span class="label">RECONNECT &amp; DISCOVER</span><h3>重新连接，再确认工具</h3><p>修改配置、更新代码并构建后，让客户端重新连接。应发现当前版本的 69 个工具（含七个未实机验证的实验入口），并实际调用 <code>get_server_status</code>。配置已保存不等于客户端已加载。</p></div></div>
+          <div class="two-col"><div class="card"><span class="label">USE THE LAUNCHER</span><h3>使用 launch.mjs</h3><p>它加载项目根目录的 <code>.env.local</code>，自动寻找本机命令目录，并启动构建结果。<code>npm start</code> 则只使用进程环境变量，不读取这个配置文件。</p></div><div class="card"><span class="label">RECONNECT &amp; DISCOVER</span><h3>重新连接，再确认工具</h3><p>修改配置、更新代码并构建后，让客户端重新连接。应发现当前版本的 70 个工具（含七个未实机验证的实验入口），并实际调用 <code>get_server_status</code>。配置已保存不等于客户端已加载。</p></div></div>
           <div class="notice neutral"><span class="notice-symbol" aria-hidden="true">i</span><p>手动运行 <code>node scripts/launch.mjs</code> 后，终端安静等待是正常的：它在等待 MCP 请求，不是聊天命令行。stdout 专用于协议消息；日志走 stderr。不要向 stdout 添加启动横幅。</p></div>
         </section>
 
@@ -185,7 +185,7 @@ npm run call -- get_edit_selection</code></pre></div><p>示例在 48 kHz 时对�
 
         <section class="guide-section" id="capabilities" aria-labelledby="capabilities-title">
           <div class="section-top"><span class="num">06</span>KNOW WHAT THE RESULT PROVES</div><h2 id="capabilities-title">定义、执行、验证，分开看。</h2>
-          <p class="section-intro">69 个 MCP 工具是客户端入口，其中七个是未实机验证的实验入口；168 个命令定义是 26.11.1 本机目录发现结果。两种数量不是同一层级，也不代表完整覆盖 Pro Tools 界面。</p>
+          <p class="section-intro">70 个 MCP 工具是客户端入口，其中七个是未实机验证的实验入口；168 个命令定义是 26.11.1 本机目录发现结果。两种数量不是同一层级，也不代表完整覆盖 Pro Tools 界面。</p>
           <div class="evidence-levels">
             <div class="evidence"><span class="evidence-index">1</span><div><strong>找到定义</strong><code>schema_only</code></div><p>知道请求字段、枚举和权限分类。不能证明当前 Pro Tools 版本、产品级别或授权允许执行。</p></div>
             <div class="evidence"><span class="evidence-index">2</span><div><strong>宿主报告完成</strong><code>executed / verified: false</code></div><p>通用入口返回原生响应和警告。还需读取实际状态、检查文件，或确认声音结果，不能把 Completed 当作全部完成。</p></div>

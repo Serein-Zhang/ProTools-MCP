@@ -1,6 +1,6 @@
 # 工具说明
 
-69 个工具，按用途分组。客户端里的全名带服务前缀，例如 `mcp__protools_mcp_control__get_session_info`；这里只写短名。
+70 个工具，按用途分组。客户端里的全名带服务前缀，例如 `mcp__protools_mcp_control__get_session_info`；这里只写短名。
 
 同一个客户端里如果出现两套前缀（`protools_mcp_control` 和 `protools-mcp-control` 各一套），说明这个服务被登记了两次，起了两个互不相通的进程：整个任务只用其中一套，并把这件事告诉用户。
 
@@ -10,6 +10,7 @@
 - [开工与服务状态](#开工与服务状态)
 - [get_track_automation_curve](#get_track_automation_curve)
 - [export_track_automation_curve](#export_track_automation_curve)
+- [inspect_automation_curve_file](#inspect_automation_curve_file)
 - [`get_track_playlists`](#get_track_playlists)
 - [`get_playlist_elements`](#get_playlist_elements)
 - [只读：轨道、片段、时间线、报告](#只读轨道片段时间线报告)
@@ -29,19 +30,19 @@
 
 ## 实验写入与界面工作流
 
-七个工具始终注册，但尚未在 Pro Tools 实机验证；调用前按 `get_session_info` 原样传入 `expected_session_path`，确保 stopped 且未 armed。先取得用户对具体写入及前台控制的同意。`delivered`、`host_accepted` 与 `verified` 是不同证据；`outcome_unknown` 或部分送达时先观察，绝不重放。
+七个工具始终注册，但尚未在 Pro Tools 实机验证；调用前按 `get_session_info` 原样传入 `expected_session_path`，确保 stopped 且未 armed。写入范围以用户交代的为准，直接执行并在汇报里列出写了什么；界面工具会切到前台，要在汇报里说明。`delivered`、`host_accepted` 与 `verified` 是不同证据；`outcome_unknown` 或部分送达时先观察，绝不重放。
 
 ### `set_track_automation_curve_experimental`
 
-需 `mix` 和 `acknowledge_unverified_write_semantics:true`。`params` 包含 `track_id` / `track_name` 二选一、原生 `control_id`、`track_role` 与最多 1024 个原样 `{time:{location,time_type},value}`；`start_time` 和 `end_time` 成对给或省略。空点数组不解释为清除，值的单位由宿主决定。返回原始宿主回包、前后快照和核对范围；局部范围不能证明范围外未变化。
+需 `mix`。`acknowledge_unverified_write_semantics` 可省略，传入时须为 `true`。`params` 包含 `track_id` / `track_name` 二选一、原生 `control_id`、`track_role` 与最多 1024 个原样 `{time:{location,time_type},value}`；`start_time` 和 `end_time` 成对给或省略。空点数组不解释为清除，值的单位由宿主决定。返回原始宿主回包、前后快照和核对范围；局部范围不能证明范围外未变化。
 
 ### `create_signal_path_experimental`
 
-需 `routing` 和 `acknowledge_host_limitations:true`。`params:{name,type,format}` 使用目录定义的非 Unknown 原生枚举；Pro Tools 26.11 的 Bus 曾返回未实现，Renderer 类型要求内置 Renderer。它不建立外部 Atmos 映射；宿主回包或名称出现都不单独证明创建了新 ID。
+需 `routing`。`acknowledge_host_limitations` 可省略，传入时须为 `true`。`params:{name,type,format}` 使用目录定义的非 Unknown 原生枚举；Pro Tools 26.11 的 Bus 曾返回未实现，Renderer 类型要求内置 Renderer。它不建立外部 Atmos 映射；宿主回包或名称出现都不单独证明创建了新 ID。
 
 ### `ui_clip_gain_experimental`
 
-需 `editing`、`acknowledge_foreground_control:true` 和 `expected_clip:{track_id,name,start_sample,end_sample}`。`action` 可为 `read`、`set_absolute`（`gain_db`）、`set_display`（`view`、`visible`）、`set_bypass`（`bypassed`）、`clear_envelope` 或 `set_envelope_points`（最多 16 个升序 `{sample,gain_db}`）。样本为非负 int64 十进制文本；点须在片段内。插入或更新要求精确样本控件、带 dB 单位的增益、可见标尺锚点和命中检测；不能从轨道推子估计。
+需 `editing` 和 `expected_clip:{track_id,name,start_sample,end_sample}`；`acknowledge_foreground_control` 可省略，传入时须为 `true`。`action` 可为 `read`、`set_absolute`（`gain_db`）、`set_display`（`view`、`visible`）、`set_bypass`（`bypassed`）、`clear_envelope` 或 `set_envelope_points`（最多 16 个升序 `{sample,gain_db}`）。样本为非负 int64 十进制文本；点须在片段内。插入或更新要求精确样本控件、带 dB 单位的增益、可见标尺锚点和命中检测；不能从轨道推子估计。
 
 ### `ui_send_experimental`
 
@@ -429,7 +430,7 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 | `get_transport_modes` / `set_transport_modes` | `transport` / `recording` | `playback_mode`、`record_mode` |
 
 - `edit_mode_options` 的 `value` 是只含一个布尔项的对象：`{"layered_editing": false}`。八个选项：`tab_to_transients`、`link_timeline_and_edit_selection`、`link_track_and_edit_selection`、`insertion_follows_playback`、`automation_follows_edit`、`markers_follow_edit`、`mirrored_midi_editing`、`layered_editing`。
-- `start_time` 的 `value`：`{"timecode":"01:00:00:00","maintain_relative_position":true}`。它会改变工程里所有内容对应的时间码，是工程级的大改动，必须先问用户。
+- `start_time` 的 `value`：`{"timecode":"01:00:00:00","maintain_relative_position":true}`。它会改变工程里所有内容对应的时间码，只在任务明确要求改起始时间码时使用。
 - 没有改采样率的接口。`bit_depth`、`audio_format` 只影响之后新录、新建的文件。
 - 这些设置是用户的工作习惯。临时改了（比如切到 Slip），做完改回去，并在汇报里说明。
 
@@ -494,7 +495,7 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 - 参数必须严格符合结构：多一个字段、枚举拼错、类型不对都在发送前被拒。枚举用带前缀的全名（`TLType_Samples`）。
 - 64 位整数：安全整数范围内用 JSON 数字（时间运算类命令主机只收数字），超过才用字符串。
 - 结果永远 `verified:false`，自己读回。
-- 被禁止的：`QuitProTools`、API 激活与授权类、批处理作业。有工程打开时的 `OpenSession`（用 `session_command open`）。
+- 被禁止的：`QuitProTools`、API 激活与授权类、批处理作业。有工程打开时的 `OpenSession`（用 `session_command open`）。未分类的命令按 `advanced` 处理，发送前要求 Pro Tools 停带、未录音待命，返回 policy 注明未分类。
 - 主机拒绝或受限的：`GetPlaylistElements`、轨道自动化读取和实验写入仍受宿主授权与版本限制。`SetTrackControlBreakpoints`、`CreateSignalPath` 必须使用专用实验入口；通用入口拒绝这两个写命令及其别名，不能用它绕过宿主拒绝。
 - 目录里有某个命令，只说明结构存在，不说明这台主机允许。
 
@@ -503,8 +504,8 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 通过 macOS 辅助功能发**固定命令表**里的菜单和按钮。完整用法、命令清单、前提条件见 [界面与限制](ui-and-limits.md)。
 
 - `ui_get_state`：只读，不会把 Pro Tools 切到前台。返回辅助功能是否授权、前台窗口类型、有没有弹窗（`dialog_open`、`dialog_titles`）、有没有文本框焦点、当前可用的命令和它们的开关状态、编组列表（`mix_groups`、`active_mix_groups`）。`command` 查一条，`category` 按类过滤。
-- `ui_request_permission`：只有显式调用时才申请界面桥缺少的权限。辅助功能在 macOS 27 的系统设置中名为 System & App Protection Override，缺少时弹出系统提示；完全磁盘访问没有弹窗，缺少时打开对应设置页并在访达里选中界面桥。返回字段保持为 `trusted`、`full_disk_access`、`full_disk_access_settings_opened`；只有坐在电脑前的人能点。服务启动时不会申请权限。
-- `ui_invoke`：`command`（命令 id）。有弹窗或文本框有焦点时拒绝。可能把 Pro Tools 切到前台。`audiosuite_render`、`audiosuite_analyze` 要带 `confirm_audio_processing:true`。
+- `ui_request_permission`：手动调用时随时可以申请界面桥缺少的权限。默认在首次进入界面桥时（HUI 与纯离线工具不触发）自动申请一次；设环境变量 `PT_MCP_REQUEST_PERMISSIONS=0` 或 `false` 可关闭自动申请。辅助功能在 macOS 27 的系统设置中名为 System & App Protection Override，缺少时弹出系统提示，是否授权由 macOS 决定；完全磁盘访问没有弹窗，缺少时打开对应设置页并在访达里选中界面桥，这一自动打开最多一次，之后仍可手动重开。返回字段保持为 `trusted`、`full_disk_access`、`full_disk_access_settings_opened`；只有坐在电脑前的人能点。
+- `ui_invoke`：`command`（命令 id）。有弹窗或文本框有焦点时拒绝。可能把 Pro Tools 切到前台。`audiosuite_render`、`audiosuite_analyze` 的 `confirm_audio_processing` 省略时默认同意，明确传 `false` 则拒绝。
 - `ui_adjust`：`control`（`selected_fader`、`selected_pan`、`clip_gain`、`horizontal_zoom`、`waveform_zoom`）、`ticks`（-10..10，不能为 0）、`expected_track_name`（可选，选中的不是这条就拒绝）。
 
 报 `The UI helper is not available`：原生组件没编译，告诉用户要在仓库里跑 `zsh native/build.sh` 并重启客户端。
@@ -549,3 +550,17 @@ CMX3600 EDL。`frame_rate` 必填（EDL 文件里不写帧率）：`23.976`、`2
 ### `delivery_manifest`
 
 `folder`，可选 `recursive`、`name_pattern`（文件名正则）、`expected_names`、`checksum`（`sha256` / `md5` / `none`）、`manifest_path`（写 JSON 清单，不覆盖已有文件）。返回每个文件的大小、校验和、WAV 格式，以及缺失、多余、重名。
+
+### `inspect_automation_curve_file`
+
+只读检查一个本地自动化曲线 JSON 文件（格式同 `export_track_automation_curve` 的导出）。不连 Pro Tools，不需要权限，不读取工程，不写文件。
+
+| 参数 | 说明 |
+| --- | --- |
+| `file_path` | 必填。绝对本地路径，以 `.json` 结尾 |
+
+```sh
+npm run call -- inspect_automation_curve_file '{"file_path":"/absolute/path/to/curves/DX_01-volume.json"}'
+```
+
+成功返回 `ok:true` 与 `validation:{valid:true,...}`，并给出 `source`、`exact`、`session`、`track`、`control`、`timebase`、`value_unit`、`point_count`、`sample_range`、`value_range`、`segment_count`、`warnings`、`limitations`。这些字段都来自文件内容，不读工程，也不证明文件与当前工程仍然一致。`value_unit` 通常为 `host_unspecified`，不能按 dB 解释；`exact:true` 的含义同导出工具。非法文件返回 `ok:false` 与 `validation:{valid:false,...}`，原因写在 `validation` 里，照实报告给用户，不要替它修正文件。

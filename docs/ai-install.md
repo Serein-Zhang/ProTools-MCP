@@ -41,7 +41,7 @@
 
    找不到 Pro Tools 的库文件时，问用户 Pro Tools 装在哪，再用 `--library` 指定 `libPTSL.dylib` 的路径。
 
-4. **离线自检。** 每一项都应是“通过”或“跳过”，工具数应为 62。
+4. **离线自检。** 每一项都应是“通过”或“跳过”，MCP 工具数应为 70；离线模式不会连接 PTSL 或查询工程。
 
    ```sh
    npm run doctor -- --offline
@@ -82,7 +82,7 @@
 
    它只往该客户端 skills 目录下的 `protools-control/` 里写。客户端没有技能机制时跳过这一步，改成在干活前直接读仓库里的 `skills/protools-control/SKILL.md`。
 
-7. **可选：界面命令和虚拟 HUI。** 这两组工具要先编译原生组件（需要 Xcode 命令行工具），还要用户在系统设置里给辅助功能授权。用户没提就先不做，装完告诉他有这回事就行。
+7. **可选：界面命令和虚拟 HUI。** 这两组工具要先编译原生组件（需要 Xcode 命令行工具）。服务启动时不申请系统权限，首次实际使用界面桥时才自动请求；虚拟 HUI 和纯离线工具不会触发。是否授权由 macOS 决定，用户必须在系统设置中手动授予。设置 `PT_MCP_REQUEST_PERMISSIONS=0` 或 `false` 可关闭自动请求；需要时手动调用 `ui_request_permission` 仍可重新打开授权入口。用户没提就先不做，装完告诉他有这回事就行。
 
    ```sh
    zsh native/build.sh

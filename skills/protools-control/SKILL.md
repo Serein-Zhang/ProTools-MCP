@@ -21,9 +21,9 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 
 ## 每个任务都按这个顺序走
 
-1. **`get_session_info`，开工第一步。** 一次调用同时给出工程路径、采样率、帧率、起始时间、走带状态、当前选区、已选轨道、轨道数、标记数、已启用的权限，不用再分别去查。返回 `session: null` 表示没有打开的工程，停下来问用户。后面所有写操作的 `expected_session_path` 都用这里返回的 `session.path`，原样照抄。工程换了（打开别的工程、另存为）之后重新调一次。
+1. **现场操作先用 `get_session_info`。** 一次调用同时给出工程路径、采样率、帧率、起始时间、走带状态、当前选区、已选轨道、轨道数、标记数、已启用的权限，不用再分别去查。返回 `session: null` 表示没有打开的工程；若任务需要在已打开的工程里动手，就停止并说明。后面所有写操作的 `expected_session_path` 都用这里返回的 `session.path`，原样照抄；工程换了以后重新调一次。单纯检查本地曲线、EDL 或交付文件不用这一步。
 2. **只读，把目标找准。** 列表工具的行很大，一律带 `fields`（如 `["id","name","type"]`），用 `query` 过滤，用 `next_offset` 翻页。
-3. **说方案，等点头。** 对用户已打开的正式工程，写入前把要改什么、改成什么列出来。用户已经把具体动作交代清楚（“把 A 改名成 B”）就不用再问；范围是你自己推断出来的（“整理一下”“修一修”），先出清单。
+3. **按交代的范围直接做。** 用户已经把具体动作交代清楚（“把 A 改名成 B”）就直接执行，完成后汇报。范围是你自己推断出来的（“整理一下”“修一修”）时，先把要改什么、改成什么列成清单，再动手；不要替用户扩大范围。
 4. **执行一次。** 确认走带已停止、没有录音待命。带上 `expected_session_path`。一次只做一件事。
 5. **读回。** 看返回里的 `verified` 和 `verification_scope`，再用对应的 get 工具核对你真正关心的结果。
 6. **汇报。** 改了什么、读回了什么、哪些只是“主机接受了”、哪些没法验证、有没有保存。
@@ -32,12 +32,12 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 
 - **写操作失败不重试。** 超时、`deadline exceeded`、断连都表示结果未知：改动可能已经发生。先只读查清现状，再决定下一步。同样的写调用原样重发，是这套工具里最危险的动作。
 - **不改变用户要求的结构。** 没让你合并就不合并，没让你拆就不拆，没点名的轨道不改名、不删、不挪。多声道文件导入后拆成一轨一声道，就保持那样。
-- **用户调好的东西先记原值、先问再改。** 已有的插件参数、发送电平、推子、声像、返回轨的设置，都是用户的混音决定。要改时先把原值读出来，连同打算改成的值一起列给用户，等点头。用户只说了“加点混响”这类效果，不等于同意覆盖已有的混响设置：现有返回轨是别的用途（长混响、特殊空间）时，建议另建一条，不动原来的。改了的东西在汇报里写“原值 → 新值”，方便用户改回去。
+- **用户调好的东西先记原值再改。** 已有的插件参数、发送电平、推子、声像、返回轨的设置，都是用户的混音决定。改之前先把原值读出来并记下；用户只说了“加点混响”这类效果，不等于同意覆盖已有的混响设置：现有返回轨是别的用途（长混响、特殊空间）时，另建一条，不动原来的。改了的东西在汇报里写“原值 → 新值”，方便用户改回去。
 - **不擅自保存、关闭、切换工程。** 用户说了“做完保存”才保存；保存了要在汇报里写明。`session_command open` 默认不保存当前工程就关掉它。
 - **走带在播、或录音待命时不写。** 工具会拒绝，不要想办法绕。
-- **走界面之前先问人。** 旧 `ui_invoke` / `ui_adjust` 或手工界面流程由客户端先建 `/tmp/cw-pt-ui.lock`、做完再移除；五个 `ui_*_experimental` 自己持锁，调用前不要预取该锁。它们需要逐次传 `acknowledge_foreground_control:true`，这不是用户同意的替代品；可能激活 Pro Tools 或打开窗口。
+- **走界面时说明会切前台。** 旧 `ui_invoke` / `ui_adjust` 或手工界面流程由客户端先建 `/tmp/cw-pt-ui.lock`、做完再移除；五个 `ui_*_experimental` 自己持锁，调用前不要预取该锁。界面操作可能激活 Pro Tools 或打开窗口，要在汇报里写明；`acknowledge_foreground_control` 可省略，传入时须为 `true`，它不替代用户交代的范围。
 - **I/O 设置窗口里不按 Esc。** Esc 等于取消，整个窗口里的改动全丢。界面卡住也不按。
-- **权限不够就停。** 报 `Permission denied` 时告诉用户缺哪一类权限，不要改配置文件给自己开权限，不要碰 API 激活或私有接口。
+- **权限不够就停。** 报 `Permission denied` 时告诉用户缺哪一类权限，不要改配置文件给自己开权限，不要碰 API 激活，也不绕过 Avid Private API entitlement 的拒绝。
 - **遇到弹窗就停。** 缺失文件、PACE 授权、“储存工程为”这类对话框由用户处理，处理完你再调 `get_session_info`。
 
 ## 想做的事对应哪个工具
@@ -56,13 +56,14 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 | 静音、独奏、隐藏、未激活、展开文件夹 | `set_track_state` | 编组启用时静音/独奏会连带整组，先看 [界面与限制](references/ui-and-limits.md#编组) |
 | 读轨道自动化曲线 | `get_track_automation_curve` | 只读；`track_id` / `track_name` 选一；不传控件参数默认主输出音量，也可传 `control_type:"volume"`；其他控件用目录验证的 `control_id`（与 `control_type` 互斥）；见[工具说明](references/tools.md#get_track_automation_curve) |
 | 导出轨道自动化曲线 | `export_track_automation_curve` | 需 `export` 权限；仅导出主输出 Volume 到新 `.json`，不改工程、不覆盖；依赖 Avid Private API，未实机验证 |
-| 写自动化断点（实验） | `set_track_automation_curve_experimental` | 需 `mix` 和 `acknowledge_unverified_write_semantics:true`；宿主接受不等于语义验证，不重试 |
-| 建信号路径（实验） | `create_signal_path_experimental` | 需 `routing` 和 `acknowledge_host_limitations:true`；26.11 的 Bus 曾不实现，外部 Atmos 需单独流程 |
+| 离线检查自动化曲线文件 | `inspect_automation_curve_file` | 只读本地绝对路径 `.json`，不连 Pro Tools，不需要权限，不读工程；见[工具说明](references/tools.md#inspect_automation_curve_file) |
+| 写自动化断点（实验） | `set_track_automation_curve_experimental` | 需 `mix`；`acknowledge_unverified_write_semantics` 可省略，传入时须为 `true`；宿主接受不等于语义验证，不重试 |
+| 建信号路径（实验） | `create_signal_path_experimental` | 需 `routing`；`acknowledge_host_limitations` 可省略，传入时须为 `true`；26.11 的 Bus 曾不实现，外部 Atmos 需单独流程 |
 | 片段增益（实验） | `ui_clip_gain_experimental` | 精确片段身份与样本范围，`editing`；包络插入/更新须可辨识控件、标尺和命中位置 |
 | 发送与静态电平（实验） | `ui_send_experimental` | `routing`；源轨必须已经是唯一选中轨 |
 | 插入与插件参数（实验） | `ui_plugin_experimental` | `mix`；源轨必须已经是唯一选中轨，插件和参数需精确识别 |
 | 移动或重排已有轨道（实验） | `ui_track_structure_experimental` | `tracks` 与 `navigation`，路由分配另需 `routing`；无法证明多轨拖动时拒绝 |
-| 外部 Renderer Object（实验） | `ui_atmos_object_experimental` | `routing` 与 `navigation`；确认非 LFE，独立检查外部 Renderer |
+| 外部 Renderer Object（实验） | `ui_atmos_object_experimental` | `routing` 与 `navigation`；`acknowledge_track_is_not_lfe:true` 是核实轨道非 LFE 的事实性输入，独立检查外部 Renderer |
 | 查主输出、查总线使用 | `get_track_outputs`（多条用 `track_ids`）/ `get_signal_paths` | 输出是 ID，不是名字；两者只能并排对照 |
 | 改主输出 | `set_track_outputs` / `clear_track_outputs` | 未激活的轨要 `activate_temporarily:true`；建不了总线 |
 | 选轨道 | `select_tracks` | `mode`: `replace` / `add` / `subtract` |
@@ -98,7 +99,7 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 | 杜比全景声完整 Object / Bed 路由 | `ui_atmos_object_experimental` 是未实机验证的外部 Renderer Object 流程，不修改外部 Renderer 输入表，也不证明实际音频通断 |
 | 挂插件、调插件参数 | `ui_plugin_experimental` 只处理准确轨/槽和可辨识的参数控件；`get_session_report` 仍可读插件名称 |
 | 读轨道自动化曲线 | `get_track_automation_curve` 需要 Avid Private API entitlement；未授权时停止，不尝试激活或绕过 |
-| 写轨道自动化曲线 | `set_track_automation_curve_experimental` 需要显式确认；写入语义和宿主授权仍未知，不用 `execute_command` 绕过 |
+| 写轨道自动化曲线 | `set_track_automation_curve_experimental` 要匹配工程和 `mix` 权限；写入语义和宿主授权仍未知，不用 `execute_command` 绕过 |
 | 读片段增益绝对数值 | `ui_clip_gain_experimental` 仅当准确片段和带 dB 单位的 AX 控件可识别时读出；`ui_adjust` 仍只是相对步进 |
 | 退出 Pro Tools | 被禁止 |
 
@@ -120,13 +121,13 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 10. **在循环片段的整段上套淡变。** 每个接缝都会被加上淡出加淡入，听得出凹陷。只在头尾各选一小段做。
 11. **把 `verified:true` 当成“做对了”。** 它只表示工具定义的那项读回一致，范围写在 `verification_scope` 里。
 12. **为了找参数去翻源码、搜网页。** 常用操作的参数在 [配方](references/recipes.md) 里；没有的用 `describe_command`。
-13. **“加点混响”就把现有混响的参数改了。** 有一次把用户 2.5 秒的对白混响直接改成 0.5 秒、湿声从 22.5% 改到 100%，汇报里只写了新值。先报原值、先问；或者建议另建一条。
+13. **“加点混响”就把现有混响的参数改了。** 有一次把用户 2.5 秒的对白混响直接改成 0.5 秒、湿声从 22.5% 改到 100%，汇报里只写了新值。改之前先报原值；或者另建一条，不动原来的。
 14. **实验界面流程不可辨识时不要硬磕。** 发送电平、插件参数等实验入口须有精确轨/槽和控件证据；结构不支持就停并列清剩余事项，不猜坐标、不重放。
 
 ## 参考文件
 
 - [Pro Tools 的逻辑](references/protools-logic.md)：工程、轨道、信号、片段、选区、编辑模式、时间、编组、自动化，以及中英文术语对照。不熟 Pro Tools 时先读。
-- [工具说明](references/tools.md)：69 个工具，逐项说明参数、权限和返回值。
+- [工具说明](references/tools.md)：70 个工具，逐项说明参数、权限和返回值。
 - [配方](references/recipes.md)：整套调用顺序和可以直接抄的参数。
 - [界面与限制](references/ui-and-limits.md)：`ui_*`、`hui_*`、当前需界面处理或后续验证的能力、主机限制。
 - [报错对照](references/errors.md)：看到报错先查这里。

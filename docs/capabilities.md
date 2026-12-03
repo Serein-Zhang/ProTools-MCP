@@ -17,6 +17,7 @@
 | `mutation` / `internal-control` | 分别为有副作用的命令和被策略阻止的内部/复合控制。功能组本身不对应一个统一的权限开关。 |
 
 `availability` 和权限是两个维度。例如 `GetTrackControlInfo` 仍是 `read_only:true`、`permission:'read'`，同时标记为 `known-host-private-gate`。`EnableAPI` 则无论能否找到 schema 都保持 `permission:'blocked'`。
+未分类的原生 PTSL 命令由 `execute_command` 使用 `advanced` 权限，policy 会标记为未分类，并要求 transport 已停止且未录音待命。退出 Pro Tools、注册/授权/激活和批执行/批控制命令仍硬阻止；`GetBatchJobStatus` 保持只读。已知私有查询发送给主机后若被授权拒绝，不得绕过；命令 `146`/`150` 的写入只通过专用实验写工具。
 
 ## 功能覆盖
 
@@ -60,9 +61,10 @@
 | --- | --- |
 | `get_track_automation_curve` | 通过 `GetTrackControlInfo` / `GetTrackControlBreakpoints` 只读指定轨道的主输出音量或目录验证过的控件；受 Avid Private API entitlement 限制。 |
 | `export_track_automation_curve` | 需要 `export` 权限和匹配的已打开工程，将主输出 Volume 的 PTSL 断点写到一个新的 `automation-curve.v1` JSON 文件；要求已有绝对目录和单层 `.json` 文件名，不覆盖目标，也不修改工程。 |
+| `inspect_automation_curve_file` | 必填参数只有绝对本地 `.json` 路径 `file_path`；只读取现有文件并离线统计，不连接 Pro Tools 或 PTSL。成功时返回来源、精确标记、session/track/control/timebase、单位、点数、样本/值范围、段数、warnings 和 limitations；文件无效时返回 `ok:false` 与 `validation.valid:false`。 |
 | `set_track_automation_curve_experimental` | 在显式确认和写守卫下单次尝试原生断点写入；回包、前后快照及独立验证分开，宿主语义仍未知。 |
 
-导出的文件遵循 [`contract/automation-curve.v1.schema.json`](../contract/automation-curve.v1.schema.json)，只表示 PTSL 曲线：`source:"ptsl"`、`exact:true`，原始值单位为 `host_unspecified`。样点坐标必要时由宿主换算，但不会改写原值；JSON 不包含工程绝对路径。读与导出依赖 Avid Private API 授权，拒绝时不绕过、不回退 HUI。实验写入口已注册，但 descriptor 不能证明宿主允许写入或写入语义。
+导出的文件遵循 [`contract/automation-curve.v1.schema.json`](../contract/automation-curve.v1.schema.json)，只表示 PTSL 曲线：`source:"ptsl"`、`exact:true`，原始值单位为 `host_unspecified`。样点坐标必要时由宿主换算，但不会改写原值；JSON 不包含工程绝对路径。读与导出依赖 Avid Private API 授权，拒绝时不绕过、不回退 HUI。离线文件检查不访问会话；实验写入口已注册，但 descriptor 不能证明宿主允许写入或写入语义。
 
 ## 实验能力与限制
 

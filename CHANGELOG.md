@@ -2,12 +2,18 @@
 
 ## 未发布
 
+### 2026-12-03 · 离线自动化曲线检查与权限/策略边界
+
+- 新增只读离线 `inspect_automation_curve_file`（69→70），唯一必填参数 `file_path` 是绝对本地 `.json` 路径。不读取 Pro Tools 工程；成功返回有效校验、曲线来源/精确性、会话/轨道/控件、时基/单位、点数/范围/分段及警告/限制，非法文件返回 `ok:false` 与无效校验。
+- 自动系统权限可用 `PT_MCP_REQUEST_PERMISSIONS=0`/`false` 关闭；默认首次进入界面桥时申请，HUI 与纯离线流程不触发。macOS 决定是否授权；完全磁盘访问设置页自动打开最多一次，手动 `ui_request_permission` 始终可重开，默认授予全部类别不变。
+- 未分类 PTSL 命令归 `advanced` 并注明未分类，要求走带停止且未录音待命；退出、注册/授权/激活、批执行/控制继续硬拦截，`GetBatchJobStatus` 只读。已知私有查询仍发给宿主，宿主拒绝授权时不绕过；146/150 仍走专用实验写工具。三项确认可省略（传入须为 `true`），音频确认省略默认同意、显式 `false` 拒绝；保留 LFE 核实输入及精确路径、停带/未待命、锁、单次发送、读回、不重放约束。
+
 ### 2026-12-03 · 实验性原生与界面工作流
 
 - 增加两个原生实验写入口和五个参数化界面入口，工具数 62→69；权限、精确工程、走带、目标与读回证据分开检查，未知结果不重试。
 - `set_track_automation_curve_experimental` 不推断替换/合并或空点语义；`create_signal_path_experimental` 保留 26.11 的 Bus 与 Renderer 限制，不把宿主回包当作创建证明。通用命令入口不得绕过二者。
-- 界面工作流可激活 Pro Tools 或打开对话框，必须事先取得用户同意并传前台确认；身份或结构不可信时拒绝，部分送达或超时报告未知。外部 Atmos 结果不代表 Renderer 输入配置或实际声音。
-- 离线验收通过：TypeScript 364/364、Swift 工作流夹具 27/27、统一插件 CTest 1/1、打包测试 7/7，并完成 MCPB、原生桥、Standalone 与最终 ZIP 构建；未连接或操作 Pro Tools，七个实验工具没有新增实机会话验证。更新 Skill 后需重新安装客户端副本，并重建界面桥。
+- 界面工作流可激活 Pro Tools 或打开对话框；该阶段曾要求显式前台确认。身份或结构不可信时拒绝，部分送达或超时报告未知。外部 Atmos 结果不代表 Renderer 输入配置或实际声音。
+- 该阶段离线验收通过：TypeScript 364/364、Swift 工作流夹具 27/27；未连接或操作 Pro Tools，七个实验工具没有新增实机会话验证。更新 Skill 后需重新安装客户端副本，并重建界面桥。
 
 ### 2026-12-03 · 新增播放列表读取与轨道插入位置控制
 
@@ -16,7 +22,7 @@
 - 服务始终注册这两个工具，并在调用前后核对工程身份；保留 PTSL 错误明细。`private_api_not_enabled` 只匹配目标命令 `Failed` + `CannotBeDone` 和精确宿主提示，`unsupported_command` 独立返回；MCP 错误为 `isError:true`、`verified:false`。
 - `create_tracks` 增加可选 `insertion_point_position`（`TIPoint_Before`、`TIPoint_After`、`TIPoint_First`、`TIPoint_Last`）。省略仍沿用原有 `Last` 行为和返回；Before/After 需给 `insertion_point_track_name`，First/Last 禁止该锚点。显式位置写后按完整轨道列表核对父文件夹、精确同级位置及原有顺序/父文件夹；成功增加 `insertion`，预检不符不发送，保留 `tracks`、精确工程路径与 armed 写保护及单次发送，核对不符返回 `insertion_unverified` 且不重发。26.11 历史验证限原生 After：文件夹成员为锚时插入既有非空文件夹，文件夹自身为锚时同级排列。
 - 本次不新增高层 `set_track_automation_curve`：150 仅有请求形状，替换/合并、范围端点、空数组和角色语义未明；149 的私有 API 门控不能证明 150 的响应契约。也不新增 `create_signal_path`：146 回包不足以自证创建，导出仅给名称、分配仅给 ID、`renderer-out` 非完整清单；26.11 Bus 未实现，Object/Bed 需内置渲染器且不等于 Atmos 映射。两项留待后续实验或界面桥实施，不作为永久能力结论。
-- 该阶段尚未交付 Clip Gain 绝对值/包络、send、轨道插件插入及静态参数、已有轨道移动/排序、完整 Atmos；后续新增的实验入口见上节。`Quit` 仍由写保护硬阻止。既有证据：`docs/validation.md:14-15`、`work/protools-private-api-20261202/mcp-contract/report.md`、`INTERFACE_CHANGES.md` 历史记录及 `skills/protools-control/references/recipes.md`。
+- 该阶段尚未交付 Clip Gain 绝对值/包络、send、轨道插件插入及静态参数、已有轨道移动/排序、完整 Atmos；后续新增的实验入口见上节。`Quit` 仍由写保护硬阻止。既有证据：`docs/validation.md:14-15`、`INTERFACE_CHANGES.md` 历史记录及 `skills/protools-control/references/recipes.md`。
 - Skill 同步本次接口变更后，已安装客户端需重新安装/更新：`npm run install-skill -- --client <客户端>`，随后重启客户端。
 
 ### 2026-12-03 · 新增自动化曲线文件导出器
@@ -34,9 +40,9 @@
 - 验证：本条没有在实机上验证。授权成功后的曲线读取没有实测，虚拟 HUI 的自动化写入仍未实机验证。历史条目中的工具数和验证结果保持原样。
 - 接口细节见 `INTERFACE_CHANGES.md`。Skill 同步到新工具后，已装的客户端需重跑 `npm run install-skill -- --client <客户端>`。
 
-### 2026-12-02 · 界面桥权限改为按需申请
+### 2026-12-02 · 界面桥权限按需申请（历史规则，已由 2026-12-03 条目更新）
 
-- 服务启动时不申请系统权限。仅明确调用 `ui_request_permission`，或由用户从仓库根目录显式执行 `native/build/self-responsible native/build/PTUIBridge.app/Contents/MacOS/PTUIBridge --request-permissions` 时才申请缺失的权限；辅助功能在 macOS 27 上显示为 System & App Protection Override，完全磁盘访问没有弹窗，缺少时打开设置页并在访达里选中界面桥。
+- 当时服务启动时不申请系统权限。仅明确调用 `ui_request_permission`，或由用户从仓库根目录显式执行 `native/build/self-responsible native/build/PTUIBridge.app/Contents/MacOS/PTUIBridge --request-permissions` 时才申请缺失的权限；辅助功能在 macOS 27 上显示为 System & App Protection Override，完全磁盘访问没有弹窗，缺少时打开设置页并在访达里选中界面桥。
 - 移除旧的 `PT_MCP_REQUEST_PERMISSIONS` 环境变量和 MCPB `request_permissions` 用户配置。`ui_request_permission` 返回字段仍为 `trusted`、`full_disk_access`、`full_disk_access_settings_opened`；`ui_get_state` 的 `full_disk_access` 字段不变。
 
 ### 2026-12-01 · Claude 桌面应用扩展（.mcpb）

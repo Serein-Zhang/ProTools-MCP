@@ -25,7 +25,7 @@ test('MCP advertises state-changing tools honestly and validates input before di
     const guide = ((await client.callTool({ name: 'get_server_status', arguments: {} })).structuredContent as { usage_guide: { skill: string; path: string | null } }).usage_guide;
     assert.equal(guide.skill, 'protools-control');
     assert.match(guide.path ?? '', /\/skills\/protools-control\/SKILL\.md$/);
-    const reads = new Set(['list_commands', 'describe_command', 'convert_time', 'parse_edl', 'compare_edl', 'ui_get_state', 'hui_get_state', ...tools.filter(t => t.name.startsWith('get_')).map(t => t.name)]);
+    const reads = new Set(['list_commands', 'describe_command', 'convert_time', 'parse_edl', 'compare_edl', 'inspect_automation_curve_file', 'ui_get_state', 'hui_get_state', ...tools.filter(t => t.name.startsWith('get_')).map(t => t.name)]);
     assert.ok(tools.filter(t => reads.has(t.name)).every(t => t.annotations?.readOnlyHint));
     assert.ok(tools.filter(t => !reads.has(t.name)).every(t => t.annotations?.readOnlyHint === false));
     assert.equal(tools.find(t => t.name === 'execute_command')?.annotations?.destructiveHint, true);

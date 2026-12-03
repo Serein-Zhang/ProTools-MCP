@@ -7,7 +7,7 @@ const path = z.string().min(1).max(4096).refine(value => !/[\u0000-\u001f\u007f-
 const finite = z.number().finite();
 const nativeEnum = z.union([text, z.number().int().min(-2147483648).max(2147483647)]);
 const sample = z.string().regex(/^(?:0|[1-9]\d*)$/).max(19).refine(value => value.length <= 19 && /^(?:0|[1-9]\d*)$/.test(value) && BigInt(value) <= 9223372036854775807n);
-const guard = { expected_session_path: path, acknowledge_foreground_control: z.literal(true) };
+const guard = { expected_session_path: path, acknowledge_foreground_control: z.literal(true).optional() };
 const slot = z.enum(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']);
 const trackIds = z.array(text).min(1).max(16).refine(ids => new Set(ids).size === ids.length);
 const clip = z.strictObject({ track_id: text, name: text, start_sample: sample, end_sample: sample })
@@ -76,18 +76,18 @@ const curveParams = z.strictObject({ track_id: text.optional(), track_name: text
   if ((value.track_id === undefined) === (value.track_name === undefined)) ctx.addIssue({ code: 'custom', message: 'Give exactly one track selector.' });
   if ((value.start_time === undefined) !== (value.end_time === undefined)) ctx.addIssue({ code: 'custom', message: 'start_time and end_time must be supplied together.' });
 });
-const curveSchema = z.strictObject({ expected_session_path: path, acknowledge_unverified_write_semantics: z.literal(true), params: curveParams });
-const signalSchema = z.strictObject({ expected_session_path: path, acknowledge_host_limitations: z.literal(true),
+const curveSchema = z.strictObject({ expected_session_path: path, acknowledge_unverified_write_semantics: z.literal(true).optional(), params: curveParams });
+const signalSchema = z.strictObject({ expected_session_path: path, acknowledge_host_limitations: z.literal(true).optional(),
   params: z.strictObject({ name: text, type: nativeEnum, format: nativeEnum }) });
 
 export const experimentalToolDefinitions = [
-  { name: 'set_track_automation_curve_experimental', description: 'Experimental native breakpoint write. Requires mix permission, explicit acknowledgement and a stopped, unarmed session. Host acceptance is not proof of write semantics; no retry or save.', schema: curveSchema, read: false, destructive: true },
-  { name: 'create_signal_path_experimental', description: 'Experimental native signal-path creation. Requires routing permission and explicit acknowledgement of host limitations. External Atmos mappings are not created. No retry or save.', schema: signalSchema, read: false },
-  { name: 'ui_clip_gain_experimental', description: 'Experimental foreground Clip Gain read or edit bound to an exact selected clip. Requires editing permission and foreground acknowledgement. Unsupported structures fail closed.', schema: clipSchema, read: false, destructive: true },
-  { name: 'ui_send_experimental', description: 'Experimental foreground Send assignment or static level on the selected track and slot. Requires routing permission and foreground acknowledgement.', schema: sendSchema, read: false, destructive: true },
-  { name: 'ui_plugin_experimental', description: 'Experimental foreground insert or parameter operation bound to the selected track, insert slot and plugin. Requires mix permission and foreground acknowledgement.', schema: pluginSchema, read: false, destructive: true },
+  { name: 'set_track_automation_curve_experimental', description: 'Experimental native breakpoint write. Requires mix permission and a stopped, unarmed session. Host acceptance is not proof of write semantics; no retry or save.', schema: curveSchema, read: false, destructive: true },
+  { name: 'create_signal_path_experimental', description: 'Experimental native signal-path creation. Requires routing permission. Does not create external Atmos mappings; no retry or save.', schema: signalSchema, read: false },
+  { name: 'ui_clip_gain_experimental', description: 'Experimental foreground Clip Gain read or edit bound to an exact selected clip. Requires editing and navigation permissions. Unsupported structures fail closed.', schema: clipSchema, read: false, destructive: true },
+  { name: 'ui_send_experimental', description: 'Experimental foreground Send assignment or static level on the selected track and slot. Requires routing permission.', schema: sendSchema, read: false, destructive: true },
+  { name: 'ui_plugin_experimental', description: 'Experimental foreground insert or parameter operation bound to the selected track, insert slot and plugin. Requires mix permission.', schema: pluginSchema, read: false, destructive: true },
   { name: 'ui_track_structure_experimental', description: 'Experimental foreground move to folder or reorder. Requires tracks and navigation permissions; routing permission is additionally required for routing folder assignment.', schema: trackSchema, read: false },
-  { name: 'ui_atmos_object_experimental', description: 'Experimental foreground external Renderer output mapping and Object assignment. Requires routing and navigation permissions and explicit confirmation that the track is not LFE.', schema: atmosSchema, read: false },
+  { name: 'ui_atmos_object_experimental', description: 'Experimental foreground external Renderer output mapping and Object assignment. Requires routing and navigation permissions and verification that the track is not LFE.', schema: atmosSchema, read: false },
 ] as const;
 export const experimentalToolNames: readonly string[] = experimentalToolDefinitions.map(definition => definition.name);
 export const isExperimentalTool = (name: string): boolean => experimentalToolNames.includes(name);

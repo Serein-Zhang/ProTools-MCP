@@ -5,7 +5,7 @@ import { PtslClient } from './ptsl.js';
 import { ProToolsService } from './service.js';
 import { createServer } from './server.js';
 import { PtslCatalog, defaultCatalogPath } from './catalog.js';
-import { UiBridge, locateUiBridge } from './ui-bridge.js';
+import { UiBridge, locateUiBridge, shouldRequestUiPermissionAutomatically } from './ui-bridge.js';
 import { UiTools, loadUiCatalog } from './ui-tools.js';
 import { HuiTools } from './hui-tools.js';
 import { dirname, resolve } from 'node:path';
@@ -20,7 +20,9 @@ const catalog = config.catalogPath ? await PtslCatalog.load(config.catalogPath) 
 // The Accessibility helper is optional: without a build, UI tools report how to enable them.
 const uiLocation = locateUiBridge();
 const uiCatalogPath = uiLocation ? resolve(dirname(uiLocation.binary), '../../../ui-catalog.json') : undefined;
-const uiBridge = uiLocation && uiCatalogPath && existsSync(uiCatalogPath) ? new UiBridge(uiLocation) : undefined;
+const uiBridge = uiLocation && uiCatalogPath && existsSync(uiCatalogPath)
+  ? new UiBridge(uiLocation, { automaticPermissionRequest: shouldRequestUiPermissionAutomatically() })
+  : undefined;
 const ui = uiBridge ? new UiTools(uiBridge, loadUiCatalog(uiCatalogPath!)) : undefined;
 // The virtual HUI ports appear when the first hui_* tool is called, not at startup,
 // so clients that never use it do not publish MIDI ports.

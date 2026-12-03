@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { commandPolicy } from '../src/policy.js';
 
-test('unknown command names, including Get-prefixed names, are refused under every permission', () => {
+test('unknown command names, including Get-prefixed names, require advanced permission and are marked unclassified', () => {
   for (const name of ['GetFutureCommand', 'GetAndDeleteSession', 'UnknownCommand', '', 'constructor', '__proto__']) {
-    assert.equal(commandPolicy(name).permission, 'blocked', name);
-    assert.match(commandPolicy(name).reason, /Unclassified/);
+    const policy = commandPolicy(name);
+    assert.equal(policy.permission, 'advanced', name);
+    assert.equal(policy.unclassified, true);
+    assert.match(policy.reason, /Unclassified/);
   }
 });
 

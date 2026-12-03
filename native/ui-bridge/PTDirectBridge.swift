@@ -33,8 +33,48 @@ private func fullDiskAccessGranted() -> Bool? {
     return nil
 }
 
-/// 申请两项权限。只对缺少的权限动作：辅助功能弹系统提示；完全磁盘访问打开设置页并在访达里选中本 app。
-private func requestPermissions() -> [String: Any] {
+private struct AutomaticFullDiskAccessAttempt {
+    let url: URL
+    let device: dev_t
+    let inode: ino_t
+}
+
+private func automaticFullDiskAccessMarkerURL(in applicationSupportDirectory: URL) -> URL {
+    applicationSupportDirectory
+        .appendingPathComponent("ProToolsMCP", isDirectory: true)
+        .appendingPathComponent("PTDirectBridge", isDirectory: true)
+        .appendingPathComponent("automatic-full-disk-access-page-opened", isDirectory: false)
+}
+
+/// 原子占位后再尝试打开设置页；路径稳定于当前用户的 Application Support，不随构建或进程变化。
+private func reserveAutomaticFullDiskAccessAttempt(in applicationSupportDirectory: URL) -> AutomaticFullDiskAccessAttempt? {
+    let markerURL = automaticFullDiskAccessMarkerURL(in: applicationSupportDirectory)
+    do {
+        try FileManager.default.createDirectory(at: markerURL.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+    } catch {
+        return nil
+    }
+    let fd = Darwin.open(markerURL.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode_t(0o600))
+    guard fd >= 0 else { return nil }
+    var info = stat()
+    let identified = Darwin.fstat(fd, &info) == 0
+    let synchronized = Darwin.fsync(fd) == 0
+    Darwin.close(fd)
+    guard identified && synchronized else { return nil }
+    return AutomaticFullDiskAccessAttempt(url: markerURL, device: info.st_dev, inode: info.st_ino)
+}
+
+/// 仅在系统明确拒绝打开设置页时释放本次原子占位，以便后续自动请求恢复。
+private func releaseAutomaticFullDiskAccessAttemptAfterOpenFailure(_ attempt: AutomaticFullDiskAccessAttempt) {
+    var current = stat()
+    guard Darwin.lstat(attempt.url.path, &current) == 0,
+          current.st_dev == attempt.device, current.st_ino == attempt.inode else { return }
+    _ = Darwin.unlink(attempt.url.path)
+}
+
+/// 申请两项权限。自动请求在不能可靠占位时不打开设置页；手动请求保持原有行为。
+private func requestPermissions(automatic: Bool = false) -> [String: Any] {
     let bundleURL = Bundle.main.bundleURL
     var trusted = AXIsProcessTrusted()
     if !trusted {
@@ -44,8 +84,20 @@ private func requestPermissions() -> [String: Any] {
     let disk = fullDiskAccessGranted()
     var paneOpened = false
     if disk == false, let url = URL(string: fullDiskAccessPane) {
-        paneOpened = NSWorkspace.shared.open(url)
-        NSWorkspace.shared.activateFileViewerSelecting([bundleURL])
+        if automatic {
+            if let applicationSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,
+               let attempt = reserveAutomaticFullDiskAccessAttempt(in: applicationSupport) {
+                paneOpened = NSWorkspace.shared.open(url)
+                if paneOpened {
+                    NSWorkspace.shared.activateFileViewerSelecting([bundleURL])
+                } else {
+                    releaseAutomaticFullDiskAccessAttemptAfterOpenFailure(attempt)
+                }
+            }
+        } else {
+            paneOpened = NSWorkspace.shared.open(url)
+            NSWorkspace.shared.activateFileViewerSelecting([bundleURL])
+        }
     }
     return ["trusted": trusted, "fullDiskAccess": disk as Any? ?? null, "fullDiskAccessPaneOpened": paneOpened, "bundlePath": bundleURL.path]
 }
@@ -1924,10 +1976,13 @@ private final class Bridge {
             return ["id": id, "ok": frontmost(app), "delivered": false, "verified": frontmost(app), "activationAccepted": accepted, "unhideAccepted": unhidden, "outcome": frontmost(app) ? "activated" : "activation_not_granted", "state": state]
         }
         if op == "requestPermission" {
-            var result = requestPermissions()
-            result["id"] = id; result["ok"] = true; result["state"] = snapshot()
+            let automatic = request["automatic"] as? Bool == true
+            var result = requestPermissions(automatic: automatic)
+            result["id"] = id; result["ok"] = true
+            if !automatic { result["state"] = snapshot() }
             return result
         }
+
         if op == "inspect" {
             // Read-only diagnostic (2026-11-25): dump the accessibility tree of open AudioSuite windows so a
             // button such as Render can be identified by role/identifier/title before any action uses it.
@@ -2224,9 +2279,52 @@ private func output(_ object: [String: Any]) {
     FileHandle.standardOutput.write(data); FileHandle.standardOutput.write(Data([10]))
 }
 
+private final class AutomaticPermissionMarkerTestState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var attempts: [AutomaticFullDiskAccessAttempt] = []
+
+    func record(_ attempt: AutomaticFullDiskAccessAttempt) {
+        lock.lock()
+        attempts.append(attempt)
+        lock.unlock()
+    }
+
+    func snapshot() -> [AutomaticFullDiskAccessAttempt] {
+        lock.lock()
+        defer { lock.unlock() }
+        return attempts
+    }
+}
+
+private func automaticPermissionMarkerSelfTest() -> Bool {
+    let fileManager = FileManager.default
+    let temporaryDirectory = fileManager.temporaryDirectory
+        .appendingPathComponent("PTDirectBridge-PermissionMarker-\(UUID().uuidString)", isDirectory: true)
+    do {
+        try fileManager.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
+    } catch {
+        return false
+    }
+    defer { try? fileManager.removeItem(at: temporaryDirectory) }
+
+    let state = AutomaticPermissionMarkerTestState()
+    DispatchQueue.concurrentPerform(iterations: 16) { _ in
+        guard let attempt = reserveAutomaticFullDiskAccessAttempt(in: temporaryDirectory) else { return }
+        state.record(attempt)
+    }
+    let winners = state.snapshot()
+    guard winners.count == 1,
+          reserveAutomaticFullDiskAccessAttempt(in: temporaryDirectory) == nil else { return false }
+
+    releaseAutomaticFullDiskAccessAttemptAfterOpenFailure(winners[0])
+    guard reserveAutomaticFullDiskAccessAttempt(in: temporaryDirectory) != nil else { return false }
+    return reserveAutomaticFullDiskAccessAttempt(in: temporaryDirectory) == nil
+}
+
 private func runL10nSelfTest() -> Int32 {
     let checks: [(String, Bool)] = [
         ("edit_en", editWindowName("Edit: Main_261031") == "Main_261031"),
+        ("automatic_permission_marker_atomic_and_repeat", automaticPermissionMarkerSelfTest()),
         ("edit_zh_fullwidth", editWindowName("编辑：Main_261031") == "Main_261031"),
         ("edit_zh_halfwidth", editWindowName("编辑: Main_261031") == "Main_261031"),
         ("mix_en", mixWindowName("Mix: Main_261031") == "Main_261031"),

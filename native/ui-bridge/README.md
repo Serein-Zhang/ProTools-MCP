@@ -14,15 +14,25 @@ snapshots never activate Pro Tools.
 
 Permissions: Accessibility (shown as "System & App Protection Override" in
 System Settings on macOS 27; still `kTCCServiceAccessibility`) and Full Disk
-Access (`kTCCServiceSystemPolicyAllFiles`). Permissions are requested only by an
-explicit `requestPermission` JSON operation, or when the user explicitly runs
-`native/build/self-responsible native/build/PTUIBridge.app/Contents/MacOS/PTUIBridge --request-permissions`
-from the repository root. Missing Accessibility permission opens the system
-prompt; Full Disk Access has no prompt, so if missing the helper opens its
-settings page and selects the app in Finder. The command may open a system
-prompt or Settings and must be run explicitly by the user. The MCP server does
-not invoke it at startup. Snapshots report `fullDiskAccess` (true/false, null
-when unknown).
+Access (`kTCCServiceSystemPolicyAllFiles`). Missing Accessibility permission
+still uses the macOS system request. A manual `requestPermission` JSON request
+(without `automatic`) retains the prior response, including its Pro Tools
+`state` snapshot. The explicit `--request-permissions` CLI remains manual and
+its output is unchanged.
+
+The MCP may send `{"op":"requestPermission","automatic":true}` at most once per
+Node process. This internal automatic request does not create a Pro Tools
+snapshot. It opens the Full Disk Access settings page only when the helper
+definitely detects that access is missing. Before opening, it atomically creates
+and synchronizes this per-user marker shared by builds and processes:
+`~/Library/Application Support/ProToolsMCP/PTDirectBridge/automatic-full-disk-access-page-opened`.
+If the marker exists or cannot be created, the automatic settings-page launch is
+skipped. If `NSWorkspace.open` explicitly reports failure, the helper removes
+only its own marker so a later automatic request can retry. Manual requests
+bypass the marker and retain the prior behavior of opening Settings and selecting
+the app in Finder. The offline self-test (including concurrent marker checks)
+can be run with `native/build/PTUIBridge.app/Contents/MacOS/PTUIBridge --self-test-l10n`;
+it uses a temporary directory and does not request permissions.
 ## Experimental workflow protocol
 
 `op:"workflow"` uses `workflowVersion:1` and one of `clip_gain`, `send`, `plugin`, `track_structure`, or `atmos_object`. The server supplies fresh PID, session token, selected-track evidence, stopped/unarmed transport timestamp, an eight-second native deadline, and explicit foreground acknowledgement. Arguments are fixed domain fields; callers cannot supply scripts, coordinates, menus, keystrokes, or AX paths. JSONL requests remain limited to 16384 bytes.

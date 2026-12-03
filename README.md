@@ -95,12 +95,14 @@ oi！帮我装一下 https://github.com/Serein-Zhang/ProTools-MCP ，然后以�
 
 ## 动手前先知道
 
-- 11 类写权限默认全开。只想让它看、不想让它改，在 `.env.local` 里写一行 `PT_MCP_PERMISSIONS=`（值留空），重连客户端。
+- 11 类工程写权限默认全开。只想让它看、不想让它改，在 `.env.local` 里写一行 `PT_MCP_PERMISSIONS=`（值留空），重连客户端。
+- macOS 系统权限与工程写权限分开：首次进入界面桥时才自动请求所需系统权限；虚拟 HUI 和纯离线工具不会触发。是否授权由 macOS 决定，用户必须在系统设置中手动授予。设置 `PT_MCP_REQUEST_PERMISSIONS=0` 或 `false` 可关闭自动请求；手动调用 `ui_request_permission` 仍可重新打开授权入口。完全磁盘访问设置页的自动打开最多一次。
 - 工程里开着编组时，静音、独奏会跟着编组走。实测里一个覆盖全部轨道的编组，让“静音一条”变成了“静音全部”。动这类状态前先挂起编组。
 - “读回一致”只说明查过的字段对上了。声音对不对，还得你自己听。
-- 自动化曲线：`get_track_automation_curve` 和 `export_track_automation_curve` 依赖 Avid Private API；宿主数值单位不明，不回退到 HUI。`set_track_automation_curve_experimental` 可在明确确认后尝试原生写入，但替换/合并、范围端点和空数组语义尚未确定，宿主接受不等于验证通过；尚未在实机验证。
+- 在线自动化曲线：`get_track_automation_curve` 和 `export_track_automation_curve` 依赖 Avid Private API，宿主数值单位未声明且不会回退到 HUI；已知私有查询照常发送给主机，收到授权拒绝不绕过。`set_track_automation_curve_experimental` 只尝试一次原生写入；替换/合并、范围端点和空数组语义尚未确定，宿主接受不等于验证通过，尚未实机验证。
+- 离线曲线统计：`inspect_automation_curve_file` 只接收一个必填的绝对本地 `.json` 路径，不连接 Pro Tools 工程；返回来源、精确标记、曲线元数据、点数/段数、样本和值范围、警告与限制。校验失败会返回无效状态。
 - 播放列表读取分两层且均为只读：`get_track_playlists` 用 `track_id` 或在完整轨道快照中唯一精确匹配的 `track_name` 选轨；`get_playlist_elements` 用 `playlist_id` 或原样交给宿主的 `playlist_name` 选播放列表，名称不保证全工程唯一。元素时间范围须同时提供 `start_time` 和 `end_time`，或都省略；每个值为 `{location,time_type}`，两端使用同一输入单位。分页默认 `offset=0`、`limit=50`，`limit` 最大 500；按实际返回行数推进，满页不代表结束。私有 API 错误仅在目标命令返回 `Failed` + `CannotBeDone` 且宿主提示与授权失败完全匹配时归类为 `private_api_not_enabled`；宿主 `UnsupportedCommand` 单独映射为 `unsupported_command`。MCP 错误为 `isError:true`、`verified:false` 并保留原始 PTSL 明细，不绕过授权。
-- `create_signal_path_experimental` 尝试原生创建：Pro Tools 26.11 的 Bus 曾返回未实现，Object/Bed 要求内置渲染器，不能代替外部 Atmos 映射。另有五个实验界面工作流，覆盖片段增益、发送、插件、轨道结构与外部 Renderer Object；需要前台同意及可辨识的辅助功能结构，不能识别时停止。这些流程尚未实机验证。`QuitProTools` 始终硬阻止。
+- `create_signal_path_experimental` 尝试原生创建：Pro Tools 26.11 的 Bus 曾返回未实现，Object/Bed 要求内置渲染器，不能代替外部 Atmos 映射。另有五个实验界面工作流，覆盖片段增益、发送、插件、轨道结构与外部 Renderer Object；前台操作须先取得用户同意，辅助功能结构不可辨识时停止。`acknowledge_foreground_control`、`acknowledge_unverified_write_semantics`、`acknowledge_host_limitations` 可省略，传入时必须为 `true`；`confirm_audio_processing` 省略默认为同意，明确传 `false` 会拒绝。流程尚未实机验证。`QuitProTools` 始终硬阻止。
 - 新工具和参数的说明不等于新增实机验证；离线检查或历史版本记录不代表本轮已在 Pro Tools 实机验证，状态以[验证记录](docs/validation.md)为准。
 - 服务本身不联网，但它读到的轨道名、标记、路径，会经你的智能体发给背后的模型。
 - 独立项目，不是 Avid 官方产品。
@@ -120,9 +122,9 @@ oi！帮我装一下 https://github.com/Serein-Zhang/ProTools-MCP ，然后以�
 | 交付检查 | 响度、true peak、静音段、文件格式 QC，生成交付清单；离线运行，不需要打开 Pro Tools |
 | 菜单命令 | 执行 PTSL 没有开放的 129 条菜单、窗口和 AudioSuite 命令，包括 RX Connect 发送与渲染 |
 | 推子控制 | 通过虚拟 HUI 控制推子、选择、静音、独奏，播放时实时写入音量自动化（尚未实机验证） |
-| 自动化曲线 | `get_track_automation_curve` 读取、`export_track_automation_curve` 导出；`set_track_automation_curve_experimental` 在明确确认后尝试写入。授权及宿主语义不由工具保证，值的单位不明 |
+| 自动化曲线 | `get_track_automation_curve` 读取、`export_track_automation_curve` 导出；`inspect_automation_curve_file` 离线统计本地 JSON 曲线；`set_track_automation_curve_experimental` 尝试原生写入。在线读写受宿主授权和未明语义限制，值的单位未声明 |
 
-- 当前注册 69 个工具，其中七个是实验工具；它们尚未在 Pro Tools 实机验证，可能因宿主授权或界面结构而拒绝。
+- 当前注册 70 个工具，其中七个是实验工具；它们尚未在 Pro Tools 实机验证，可能因宿主授权或界面结构而拒绝。
 </details>
 
 <details>
@@ -130,7 +132,7 @@ oi！帮我装一下 https://github.com/Serein-Zhang/ProTools-MCP ，然后以�
 
 - 写入前核对工程：每个写操作必须带上 `get_session_info` 返回的工程路径，当前打开的不是这个工程就拒绝。
 - 写入后读回比对：与预期不一致时报错，失败不自动重试。
-- 权限分级：11 类写权限可单独开启。退出 Pro Tools、启用私有 API、批处理任务始终禁止；Pro Tools 升级后新增、尚未归类的命令默认禁止。`QuitProTools` 在任何权限下都被拒绝。
+- 权限分级：11 类写权限默认全部开启，可单独配置。未分类的原生命令走 `advanced` 权限，并在 policy 中标为未分类；执行前要求走带停止且未录音待命。`QuitProTools`、注册/授权/激活命令以及批执行和批控制命令始终硬阻止；`GetBatchJobStatus` 只读。已知私有查询发送给主机，主机拒绝时不绕过；命令 `146`/`150` 的写入仍只能通过专用实验写工具。
 - PTSL 之外：菜单命令走辅助功能界面桥，推子和播放时的实时音量自动化走虚拟 HUI，交付检查是不依赖 Pro Tools 的离线工具。
 - 中文界面：在中文版 Pro Tools 上实测，修过片段列表只认英文表头、标记标尺名称不同等本地化问题。
 
@@ -181,7 +183,7 @@ Claude 桌面应用：先打成扩展包，再把 `artifacts/` 里的 `.mcpb` �
 npm run pack-mcpb
 ```
 
-服务启动时不会申请系统权限。需要界面桥时，可明确调用 `ui_request_permission`；只有缺少权限时才会打开辅助功能的系统提示，或打开完全磁盘访问设置页并在访达里选中界面桥（macOS 27 的辅助功能名称为 System & App Protection Override）。也可由用户在仓库根目录明确运行 `native/build/self-responsible native/build/PTUIBridge.app/Contents/MacOS/PTUIBridge --request-permissions`；这会打开系统提示或设置页，不要在用户未明确要求时运行。`npm run pack-mcpb -- --with-catalog` 会把本机的 PTSL 命令描述一起打进去，只在给自己装时用。
+服务启动时不会申请系统权限；首次实际进入界面桥时才自动请求缺少的系统权限，虚拟 HUI 和纯离线工具不会触发。macOS 决定是否授权，用户必须在系统设置中手动授予。设置 `PT_MCP_REQUEST_PERMISSIONS=0` 或 `false` 可关闭自动请求；手动调用 `ui_request_permission` 始终可重新打开授权入口。完全磁盘访问设置页的自动打开最多一次；需要界面桥时可由 AI 明确调用 `ui_request_permission`。macOS 27 的辅助功能名称为 System & App Protection Override。也可由用户在仓库根目录明确运行 `native/build/self-responsible native/build/PTUIBridge.app/Contents/MacOS/PTUIBridge --request-permissions`；这会打开系统提示或设置页，不要在用户未明确要求时运行。`npm run pack-mcpb -- --with-catalog` 会把本机的 PTSL 命令描述一起打进去，只在给自己装时用。
 
 其他支持本机 stdio 的客户端：command 填 Node 的绝对路径，参数填 `scripts/launch.mjs` 的绝对路径。
 
@@ -193,7 +195,7 @@ npm run pack-mcpb
 npm run install-skill -- --client codex      # 或 claude、antigravity、omp、agents，多个用逗号隔开
 ```
 
-装完重启客户端。里面有 Pro Tools 的操作逻辑、69 个工具的说明、参数、界面限制和报错对照表。更新仓库或新增工具后，在客户端重装/更新 Skill：重跑 `npm run install-skill -- --client <客户端>`，再重启客户端；加 `--check` 可以看已安装的副本是不是最新的。
+装完重启客户端。里面有 Pro Tools 的操作逻辑、70 个工具的说明、参数、界面限制和报错对照表。更新仓库或新增工具后，在客户端重装/更新 Skill：重跑 `npm run install-skill -- --client <客户端>`，再重启客户端；加 `--check` 可以看已安装的副本是不是最新的。
 
 ### 第一次查询
 

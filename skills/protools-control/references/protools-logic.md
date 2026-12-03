@@ -95,7 +95,7 @@ MyFilm/
 - 主输出能读能改：`get_track_outputs`、`set_track_outputs`、`clear_track_outputs`。它们用的是 **信号路径 ID**（形如 `0x3000006e`），不是名字。
 - 名字来自另一个地方：`get_signal_paths` 的 `names`（按 `bus`/`output`/`physical_out`/`renderer` 分类）。**PTSL 不提供名字和 ID 的对应关系。** 要知道某个 ID 是哪条总线，看 `in_use`：它列出每个 ID 被哪些轨道用着，再对照你知道的“这条轨输出到 DX 总线”来推断。`likely_folder_input` 是工具替你做的同类推断。
 - 想把轨道接到某条总线：找一条已经接在那条总线上的轨，读它的 `signalpath_ids`，把这个 ID 设给目标轨。没有任何轨在用的总线拿不到 ID。
-- PTSL 不提供输入、发送、插入和推子/声像的完整参数设置；`get_session_report section:"tracks"` 可读插入的插件名称。`ui_send_experimental` 与 `ui_plugin_experimental` 提供实验性的发送电平及插件参数入口，依赖用户同意前台控制和准确可辨识的轨/槽与控件，尚未实机验证；结构不支持时拒绝，部分送达或超时结果未知，不要重放。历史宿主限制见 [界面与限制](ui-and-limits.md#当前未交付的能力)。
+- PTSL 不提供输入、发送、插入和推子/声像的完整参数设置；`get_session_report section:"tracks"` 可读插入的插件名称。`ui_send_experimental` 与 `ui_plugin_experimental` 提供实验性的发送电平及插件参数入口，可以切前台，依赖准确可辨识的轨/槽与控件，尚未实机验证；结构不支持时拒绝，部分送达或超时结果未知，不要重放。历史宿主限制见 [界面与限制](ui-and-limits.md#当前未交付的能力)。
 
 ## 片段、播放列表、片段列表
 
@@ -156,7 +156,7 @@ MyFilm/
 | Shuffle | `EMode_Shuffle` | 波纹式：删掉一段，后面的片段全部往前补；插入一段，后面的全部往后推。**会让整条轨后面的内容失去同步** |
 | Spot | `EMode_Spot` | 每次移动都弹对话框问位置。弹窗会卡住后续操作 |
 
-剪辑前读 `get_editor_settings setting:"edit_mode"`。Slip 和 Grid 直接做。是 Shuffle 就停下来告诉用户：在这个模式下剪切、清除、粘贴会挪动后面所有片段。得到同意后可以 `set_editor_settings` 切到 `EMode_Slip`，做完切回原来的模式。Spot 模式下没有实测过工具剪辑，同样先问。
+剪辑前读 `get_editor_settings setting:"edit_mode"`。Slip 和 Grid 直接做。Shuffle 模式下剪切、清除、粘贴会挪动后面所有片段；未明确要求波纹编辑或切换编辑模式时，不发写操作，汇报原因。Spot 模式下没有实测过工具剪辑，也不要擅自切模式。
 
 会改变编辑结果的选项（`edit_mode_options`）：
 
@@ -242,7 +242,7 @@ Pro Tools 里叫内存位置（Memory Location）。分两种：点标记（Mark
 
 - 编组启用时，`set_track_state` 给一条轨静音或独奏，Pro Tools 会带上整组。工具事后会报“连带变化（collateral）”错误，但改动已经发生，而且发相反的指令同样会连带，没法逐轨还原。
 - 动单轨的静音、独奏之前，先看有没有启用的编组：`ui_get_state` 返回 `mix_groups` 和 `active_mix_groups`（需要界面桥和辅助功能授权）。`mix_groups` 是 `null` 表示读不准，这时请用户自己看一眼编组列表，见 [界面与限制](ui-and-limits.md#编组)。
-- 有启用的编组就停下来问用户。可以请用户自己挂起编组（⌘⇧G），或者经同意后用 `ui_invoke command:"track_suspend_groups"`。这是个开关，状态读不回来，按完请用户确认编组名变灰了。做完记得再按一次恢复。
+- 有启用的编组时，用户交代要挂起的，就用 `ui_invoke command:"track_suspend_groups"`（这是个开关，状态读不回来）；也可以请用户自己挂起（⌘⇧G）。按完请用户确认编组名变灰了。做完记得再按一次恢复。
 
 ## 自动化
 
@@ -259,7 +259,7 @@ Pro Tools 里叫内存位置（Memory Location）。分两种：点标记（Mark
 
 在 MCP 里：
 
-- `set_track_automation_curve_experimental` 是已注册的实验性轨道自动化断点写入口，需显式确认、匹配工程和 `mix` 权限。替换/合并、范围端点、空数组与角色语义仍未确定；宿主接受不等于独立验证，也没有实机写入验证。私有接口授权不证明 setter 可用，未知结果不要重放。
+- `set_track_automation_curve_experimental` 是实验性轨道自动化断点写入口，要求匹配工程、`mix` 权限及走带停止、未录音待命。替换/合并、范围端点、空数组与角色语义仍未确定；宿主接受不等于独立验证，也没有实机写入验证。私有接口授权不证明 setter 可用，未知结果不要重放。
 - `ui_invoke` 能切所选轨道的模式（`automation_read`、`automation_touch`、`automation_latch`、`automation_off` 等）和各类写入开关（`automation_enable_volume` 等）。命令表里故意没有 Write。
 - `hui_write_fader_ramp` 可以在播放中实时“推”出一条音量曲线，前提是用户已经配置了虚拟 HUI，见 [界面与限制](ui-and-limits.md#虚拟-hui)。
 - 轨道处于 Touch/Latch 且在播放时，任何推子动作（`ui_adjust selected_fader`、`hui_set_fader`）都会被记成自动化。

@@ -177,8 +177,8 @@ export class UiTools {
   private async invoke(state: Row, args: Row, context: UiContext): Promise<Row> {
     const command = this.commands.get(String(args.command))!;
     const effect = AUDIO_PROCESSING[command.id];
-    if (effect && args.confirm_audio_processing !== true) {
-      throw new Error(`${effect} Nothing was sent. Check the selection and the plug-in window first, then repeat with confirm_audio_processing:true.`);
+    if (effect && args.confirm_audio_processing !== undefined && args.confirm_audio_processing !== true) {
+      throw new Error(`${effect} confirm_audio_processing did not allow this operation. Nothing was sent.`);
     }
     const live = rec(rec(state.commands)[command.id]);
     if (live.available !== true) throw new Error(`UI command ${command.id} is not available now: ${String(live.reason ?? 'not reported by Pro Tools')}`);

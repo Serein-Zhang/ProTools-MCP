@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { ProToolsService, type CatalogAccess } from '../src/service.js';
-import { PtslCommandError, type PtslGateway, type PtslResult } from '../src/ptsl.js';
+import { PtslCommandError, ptslErrorDetails, type PtslGateway, type PtslResult } from '../src/ptsl.js';
 import type { HostProbe } from '../src/host-probe.js';
 import type { UiTools } from '../src/ui-tools.js';
 
@@ -288,7 +288,7 @@ test('selection is restored after failed marker readback only when command had a
 });
 
 function catalogFixture(idOverrides: Record<string, number> = {}): CatalogAccess {
-  const names = ['GetTrackList', 'SetTrackMuteState', 'UpdateVideo', 'OpaqueFutureCommand', 'EnableAPI', 'CreateBatchJob', 'CreateSession', 'CloseSession', 'TogglePlayState', 'OpenSession', 'HostReadyCheck', 'GetPTSLVersion'];
+  const names = ['GetTrackList', 'SetTrackMuteState', 'UpdateVideo', 'OpaqueFutureCommand', 'EnableAPI', 'CreateBatchJob', 'CreateSession', 'CloseSession', 'TogglePlayState', 'OpenSession', 'HostReadyCheck', 'GetPTSLVersion', 'QuitProTools', 'CompleteBatchJob', 'CancelBatchJob', 'GetTrackControlInfo'];
   const commands = names.map((name, id) => ({ id: idOverrides[name] ?? id + 1, name, aliases: [`CId_${name}`], requestType: `${name}RequestBody`, evidence: 'descriptor-only' as const }));
   function getCommand(name: string) {
     const command = commands.find(c => c.name === name || c.aliases.includes(name));
@@ -322,9 +322,9 @@ function unknownOutcomeError(command: string, taskId?: string): PtslCommandError
 
 test('catalog discovery works offline and never implies host verification', async () => {
   const f = new Fixture(); const service = new ProToolsService(f, { catalog: catalogFixture() });
-  const listed = await service.execute('list_commands', { query: 'Get', limit: 1 });
+  const listed = await service.execute('list_commands', { query: 'GetTrackList', limit: 1 });
   assert.equal(listed.capability_status, 'schema_only');
-  assert.equal(listed.total, 2);
+  assert.equal(listed.total, 1);
   const described = await service.execute('describe_command', { command: 'CId_GetTrackList' });
   assert.equal(described.capability_status, 'schema_only');
   const nested = await service.execute('describe_command', { command: 'GetTrackList', type_name: 'NestedType' });
@@ -345,13 +345,15 @@ test('generic request schema validation runs before any RPC', async () => {
   await assert.rejects(service.execute('execute_command', { command: 'GetTrackList', params: [] }), /JSON object/);
   assert.equal(f.calls.length, 0); assert.equal(f.genericCalls.length, 0);
 });
-test('execute_command rejects a read name mapped to command ID 168 before dispatch', async () => {
-  const f = new Fixture(); const service = new ProToolsService(f, { catalog: catalogFixture({ GetTrackList: 168 }) });
-  await assert.rejects(service.execute('execute_command', { command: 'GetTrackList' }));
-  assert.equal(f.genericCalls.length, 0);
-  assert.equal(f.calls.length, 0);
+test('execute_command rejects an innocent name mapped to a release-pinned quit or batch ID before dispatch', async () => {
+  for (const [id, name] of [[168, /QuitProTools/], [129, /CreateBatchJob/], [137, /CompleteBatchJob/], [138, /CancelBatchJob/]] as const) {
+    const f = new Fixture();
+    const service = new ProToolsService(f, { catalog: catalogFixture({ GetTrackList: id }) });
+    await assert.rejects(service.execute('execute_command', { command: 'GetTrackList' }), name);
+    assert.equal(f.genericCalls.length, 0);
+    assert.equal(f.calls.length, 0);
+  }
 });
-
 test('generic reads report actual responses with unverified semantics and preserve warnings', async () => {
   const f = new Fixture(); const service = new ProToolsService(f, { catalog: catalogFixture() });
   const result = await service.execute('execute_command', { command: 'CId_GetTrackList', params: { enabled: false } });
@@ -367,14 +369,34 @@ test('generic advanced writes require permission and path, and never bypass hard
   await assert.rejects(new ProToolsService(f, { catalog }).execute('execute_command', { command: 'UpdateVideo' }), /Permission denied: advanced/);
   const service = new ProToolsService(f, { catalog, permissions: ['advanced'], expectedSessionPath: sessionPath });
   await assert.rejects(service.execute('execute_command', { command: 'UpdateVideo' }), /expected_session_path/);
-  // A command the host advertises but nobody has classified is refused, whatever permissions are on.
-  await assert.rejects(service.execute('execute_command', { command: 'OpaqueFutureCommand', expected_session_path: sessionPath }), /blocked: Unclassified/);
-  for (const name of ['EnableAPI', 'CId_EnableAPI', 'CreateBatchJob']) {
+  const unknown = { command: 'OpaqueFutureCommand', expected_session_path: sessionPath };
+  await assert.rejects(new ProToolsService(f, { catalog }).execute('execute_command', unknown), /Permission denied: advanced; Unclassified/);
+  f.armed = true;
+  await assert.rejects(service.execute('execute_command', unknown), /stopped, unarmed/);
+  f.armed = false;
+  for (const name of ['EnableAPI', 'CId_EnableAPI', 'QuitProTools', 'CreateBatchJob', 'CompleteBatchJob', 'CancelBatchJob']) {
     await assert.rejects(service.execute('execute_command', { command: name, expected_session_path: sessionPath }), /blocked/);
   }
   assert.equal(f.genericCalls.length, 0);
-  const result = await service.execute('execute_command', { command: 'UpdateVideo', expected_session_path: sessionPath });
-  assert.equal(result.verified, false); assert.equal(f.genericCalls.length, 1);
+  const result = await service.execute('execute_command', unknown);
+  assert.equal(result.verified, false);
+  assert.equal((result.policy as Row).unclassified, true);
+  assert.equal((result.policy as Row).permission, 'advanced');
+  assert.deepEqual(f.genericCalls.map(({ command }) => [command.name, command.effect]), [['OpaqueFutureCommand', 'advanced']]);
+});
+
+test('generic private reads are sent once and surface the host entitlement decision', async () => {
+  const f = new Fixture();
+  const service = new ProToolsService(f, { catalog: catalogFixture() });
+  f.genericHook = command => {
+    throw new PtslCommandError('Pro Tools rejected the request', {
+      command: command.name, outcome: 'failed',
+      commandErrors: [{ command_error_type: 135, command_error_message: 'Private API has not been enabled in this session.' }],
+    });
+  };
+  await assert.rejects(service.execute('execute_command', { command: 'GetTrackControlInfo' }), error =>
+    ptslErrorDetails(error)?.error_code === 'private_api_not_enabled');
+  assert.deepEqual(f.genericCalls.map(({ command }) => [command.name, command.effect]), [['GetTrackControlInfo', 'read']]);
 });
 
 test('generic session changes return new identity without granting future writes there', async () => {

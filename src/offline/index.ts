@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { compareEdlFiles, parseEdlFile } from './edl.js';
 import { deliveryManifest } from './manifest.js';
 import { QC_PRESETS, qcAudioFiles } from './qc.js';
+import { inspectAutomationCurveFile } from '../automation-curve-file.js';
 
 type Row = Record<string, unknown>;
 const absolute = z.string().min(1).max(4096);
@@ -22,6 +23,8 @@ export const offlineToolDefinitions = [
   { name: 'delivery_manifest', description: 'List a delivery folder with size, checksum and WAV format for every file, and check it against a file-name pattern and/or an expected list of names (missing, unexpected, duplicates). Reads files only; optionally writes a JSON manifest that never overwrites an existing file.',
     schema: z.strictObject({ folder: absolute, recursive: z.boolean().optional(), name_pattern: z.string().max(300).optional(), expected_names: z.array(z.string().min(1)).max(2000).optional(),
       checksum: z.enum(['sha256', 'md5', 'none']).optional(), manifest_path: absolute.optional(), max_files: z.number().int().min(1).max(2000).optional() }) },
+  { name: 'inspect_automation_curve_file', description: 'Validate a local automation-curve.v1 JSON file and report its source, precision, track, control, point count, sample and value ranges, and segment statistics. Reads the file only; no Pro Tools connection or permission required.',
+    schema: z.strictObject({ file_path: absolute.describe('Absolute path to the local .json curve file.') }) },
 ] as const;
 
 export async function executeOfflineTool(name: string, args: Row, signal?: AbortSignal): Promise<Row> {
@@ -31,6 +34,7 @@ export async function executeOfflineTool(name: string, args: Row, signal?: Abort
     case 'parse_edl': return parseEdlFile(args, signal);
     case 'compare_edl': return compareEdlFiles(args, signal);
     case 'delivery_manifest': return deliveryManifest(args, signal);
+    case 'inspect_automation_curve_file': return inspectAutomationCurveFile(args.file_path as string);
     default: throw new Error(`Unknown offline tool: ${name}`);
   }
 }

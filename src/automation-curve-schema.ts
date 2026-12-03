@@ -16,6 +16,10 @@ const validateCurve = new Ajv({
   validateSchema: true,
 }).compile(curveSchema);
 
+export function isValidCurveDocument(document: unknown): boolean {
+  return validateCurve(document) === true;
+}
+
 export function encodeCurveDocument(document: unknown): Buffer {
   // The producer supplies plain JSON-shaped data. Strict validation checks the shape,
   // item limits and finite values before allocating the serialized file.

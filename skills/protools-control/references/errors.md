@@ -24,7 +24,7 @@
 | `Permission denied: <类别>` | 服务没开这类权限 | 告诉用户缺哪类。不要改配置 |
 | `Expected session does not match the currently open session` | `expected_session_path` 不是当前工程 | 用报错里的 `current_session.path`；如果工程真的换了，停下来问用户 |
 | `Session path must be an exact absolute .ptx path` | 路径不是绝对路径或不以 `.ptx` 结尾 | 照抄 `get_session_info` 的 `session.path` |
-| `Track changes require a stopped, unarmed transport` | 在播放或录音待命 | 告诉用户；用户同意后 `stop`。录音待命不要动 |
+| `Track changes require a stopped, unarmed transport` | 在播放或录音待命 | 任务明确包含停止播放时可 `stop` 再核对，否则报告播放状态并停止。录音或录音待命不要动 |
 | `Edit selection does not match expected sample range and track IDs; no edit sent` | `expected_selection` 和实际编辑选区不同 | 重新 `get_edit_selection`。轨道不对就查两个链接选项，不要硬凑 |
 | `Edit refused; nothing was sent. … inside closed folder` | 目标轨在收起的文件夹里 | `set_track_state state:"open" enabled:true` 展开报错里给出的文件夹，再重读选区 |
 | `Tracks changed during preflight` / `Selection changed before write` / `Clip list changed before rename` | 你读完之后用户（或别的会话）动了工程 | 重新读，重新确认目标。反复出现说明用户正在操作，停下来问 |
@@ -60,7 +60,7 @@
 | `… readback mismatch` / `readback did not match` | 命令发了，读回和预期不一样。**改动可能已经部分生效** | 报错通常写了是哪个字段、现在的值。用只读工具看清实际状态再决定 |
 | `Collateral changes detected` | 目标改成功了，同时别的轨也被改了（多半是编组）| 不要发相反的指令。把被波及的轨告诉用户，见 [编组](ui-and-limits.md#编组) |
 | `… was accepted, but the edit selection lost all its tracks` | 编辑被接受，但很可能没生效（收起的文件夹、隐藏的轨）| `get_timeline_clips` 看时间线有没有变 |
-| `Clear was done, but … Paste was not sent` | `clear_first` 的清除做了，粘贴没做 | 目标范围现在是空的。告诉用户；经同意后重新走选区流程再粘贴 |
+| `Clear was done, but … Paste was not sent` | `clear_first` 的清除做了，粘贴没做 | 报告目标范围现在是空的。只读核对当前状态；不要自动重发原调用 |
 | `The track was activated for this change and has been left ACTIVE` | `activate_temporarily` 中途失败 | 轨道现在是激活的。查清输出后用 `set_track_state state:"inactive" enabled:true` 恢复 |
 | `The native helper did not answer in time; the action may have been performed` | 界面动作发出后桥没回话 | `ui_get_state` 加 PTSL 读回，确认状态后再决定 |
 | `Session changed during the operation` | 操作期间工程被换了 | 结果作废。`get_session_info` 看现在是哪个工程，问用户 |

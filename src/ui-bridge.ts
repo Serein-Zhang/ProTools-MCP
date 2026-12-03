@@ -10,6 +10,13 @@ export interface UiGateway {
   requestWorkflow?(fields: Row, timeoutMs?: number): { response: Promise<Row>; settled: Promise<void> };
   close(): void;
 }
+export interface UiBridgeOptions { automaticPermissionRequest?: boolean }
+
+export function shouldRequestUiPermissionAutomatically(env: NodeJS.ProcessEnv = process.env): boolean {
+  const value = env.PT_MCP_REQUEST_PERMISSIONS;
+  return value === undefined || !['0', 'false'].includes(value.trim().toLowerCase());
+}
+
 export interface UiBridgeLocation { binary: string; launcher: string | null }
 
 const executable = (path: string): boolean => { try { accessSync(path, constants.X_OK); return true; } catch { return false; } };
@@ -37,7 +44,17 @@ export class UiBridge implements UiGateway {
   private readonly pending = new Map<string, { resolve: (value: Row) => void; reject: (error: Error) => void; timer: NodeJS.Timeout; settle?: () => void }>();
   private counter = 0;
   private buffer = '';
-  constructor(private readonly location: UiBridgeLocation) {}
+  private automaticPermissionRequestStarted = false;
+  constructor(private readonly location: UiBridgeLocation, private readonly options: UiBridgeOptions = {}) {}
+
+  private queueAutomaticPermissionRequest(op: string): void {
+    if (!this.options.automaticPermissionRequest || this.automaticPermissionRequestStarted) return;
+    this.automaticPermissionRequestStarted = true;
+    if (op === 'requestPermission') return;
+    try {
+      void this.request('requestPermission', { automatic: true }, 6000).catch(() => {});
+    } catch {}
+  }
 
   private start(): ChildProcessWithoutNullStreams {
     if (this.child) return this.child;
@@ -79,6 +96,7 @@ export class UiBridge implements UiGateway {
   }
 
   request(op: string, fields: Row = {}, timeoutMs = 5000): Promise<Row> {
+    this.queueAutomaticPermissionRequest(op);
     const child = this.start(), id = String(++this.counter);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -101,6 +119,7 @@ export class UiBridge implements UiGateway {
     const id = String(++this.counter);
     const line = JSON.stringify({ id, op: 'workflow', ...fields }) + '\n';
     if (Buffer.byteLength(line, 'utf8') > 16384) throw new Error('Workflow request exceeds the 16384-byte JSONL limit');
+    this.queueAutomaticPermissionRequest('workflow');
     const response = Promise.withResolvers<Row>();
     const settled = Promise.withResolvers<void>();
     const child = this.start();

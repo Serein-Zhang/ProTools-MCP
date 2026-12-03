@@ -5,7 +5,7 @@
   "display_name": "Pro Tools MCP Control",
   "version": "0.0.0",
   "description": "通过 PTSL、界面桥和虚拟 HUI 读取与操控本机 Pro Tools：轨道、路由、选区剪辑、标记、导入导出、并轨与交付质检。",
-  "long_description": "在 Claude 里直接操控本机正在运行的 Pro Tools。\n\n读取工程、轨道、播放列表、片段、路由与设置，处理选区、剪辑、标记、导入导出、对版与交付质检；固定界面命令和虚拟 HUI 补充 PTSL。\n\n另有七个尚未实机验证的实验工具：原生自动化断点与信号路径写入，以及片段增益、发送、插件、轨道结构和外部 Renderer Object 的界面工作流。界面操作需要用户同意前台控制，结构不可辨识时拒绝；主机接受、送达和核对是不同证据，未知结果不自动重试。\n\n所有写操作必须带 get_session_info 返回的工程路径。扩展启动不会申请系统权限；用户可显式调用 ui_request_permission。完全磁盘访问缺失时需在系统设置中由用户操作。\n\n需要：Pro Tools 已开启 PTSL（默认 127.0.0.1:31416），仅支持 Apple 芯片 Mac。",
+  "long_description": "在 Claude 里直接操控本机正在运行的 Pro Tools。\n\n读取工程、轨道、播放列表、片段、路由与设置，处理选区、剪辑、标记、导入导出、对版与交付质检；固定界面命令和虚拟 HUI 补充 PTSL。\n\n另有七个尚未实机验证的实验工具：原生自动化断点与信号路径写入，以及片段增益、发送、插件、轨道结构和外部 Renderer Object 的界面工作流。界面操作需要用户同意前台控制，结构不可辨识时拒绝；主机接受、送达和核对是不同证据，未知结果不自动重试。\n\n服务器启动时不会申请系统权限；默认在首次调用无障碍界面桥时自动提交权限请求，也可关闭自动请求后显式调用 ui_request_permission。权限必须由用户在 macOS 系统设置中授予。",
   "author": {
     "name": "Serein Zhang"
   },
@@ -18,6 +18,7 @@
       "args": ["${__dirname}/scripts/launch.mjs"],
       "env": {
         "PT_MCP_PERMISSIONS": "${user_config.permissions}",
+        "PT_MCP_REQUEST_PERMISSIONS": "${user_config.request_ui_permissions}",
         "PTSL_SERVER_ADDRESS": "${user_config.ptsl_address}",
         "PTSL_TIMEOUT_MS": "${user_config.ptsl_timeout_ms}",
         "PTSL_VERSION": "${user_config.ptsl_version}"
@@ -30,6 +31,13 @@
       "title": "写权限",
       "description": "允许的写操作类别，逗号分隔。可选：navigation, markers, transport, editing, tracks, mix, routing, session, export, recording, advanced。留空则只读。",
       "default": "navigation,markers,transport,editing,tracks,mix,routing,session,export,recording,advanced",
+      "required": false
+    },
+    "request_ui_permissions": {
+      "type": "boolean",
+      "title": "首次使用时自动请求界面权限",
+      "description": "默认在首次调用无障碍界面桥时提交系统权限请求；关闭后可通过 ui_request_permission 手动申请。此设置不会自动授予权限。",
+      "default": true,
       "required": false
     },
     "ptsl_address": {
