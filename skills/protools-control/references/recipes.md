@@ -22,12 +22,14 @@
 - [工程文件](#工程文件)
 - [标记](#标记)
 - [单轨静音和独奏](#单轨静音和独奏)
+- [加混响、调发送](#加混响调发送)
 - [片段增益](#片段增益)
 - [AudioSuite 和 RX](#audiosuite-和-rx)
 - [EDL 对版](#edl-对版)
 - [交付质检](#交付质检)
 - [把单声道拼成多声道轨](#把单声道拼成多声道轨)
 - [通用入口的例子](#通用入口的例子)
+- [读备选播放列表](#读备选播放列表)
 
 ## 开工体检
 
@@ -47,6 +49,24 @@
 6. 标记：`get_markers`（`fields:["number","name","start_timecode"]`）。
 
 汇报时指出：离线文件、没挂主输出的轨、重名或默认名的轨（`Audio 1`、`xxx.dup1`）、静音却有片段的轨、空轨、采样率或位深和交付要求不符。只列出来，不要动。
+
+## 读备选播放列表
+
+先按 [开工体检](#开工体检) 读取会话和完整轨道列表，再按这两步读取。`get_track_playlists` 的轨道名必须在完整快照中精确唯一匹配；优先使用 `track_id`。该工具解析后只把 ID 交给宿主。
+
+<!-- call:get_track_playlists -->
+```json
+{ "track_id": "<TRACK_ID>", "offset": 0, "limit": 50 }
+```
+
+从返回的 `playlists` 中选目标播放列表，优先用其 ID。名称选择器原样交给宿主且不保证全工程唯一。
+
+<!-- call:get_playlist_elements -->
+```json
+{ "playlist_id": "<PLAYLIST_ID>", "start_time": { "location": "0", "time_type": "TLType_Samples" }, "end_time": { "location": "48000", "time_type": "TLType_Samples" }, "time_format": "TLType_Samples", "offset": 0, "limit": 50 }
+```
+
+每次只取一页；用返回行数推进 `offset`，按 `has_more` / `next_offset` 继续，不因满页 `total` 与本页数量相等就停。`get_playlist_elements` 需要 Avid Private API entitlement。26.11.1 曾实机读取 `GetTrackPlaylists`，但原生 `GetPlaylistElements` 被精确拒绝为私有接口；本次专用工具与分页契约尚未在本机实测。若返回 `private_api_not_enabled` 就停止，不改用 `execute_command`。
 
 ## 批量改名
 
@@ -499,9 +519,43 @@
 
 4. 报 `Collateral changes detected`：别的轨被带着改了。停下来，把被波及的轨（报错里有）告诉用户。不要发相反的指令。
 
+## 加混响、调发送
+
+用户说“对白加点混响”“要点房间感”“给音效加个空间”这类话时。来源：一次真实会话的复盘（2026-12-01）。
+
+`ui_send_experimental` 和 `ui_plugin_experimental` 可在前台确认后尝试对应操作，但尚未实机验证且依赖可辨识的准确轨/槽及控件；26.11 的 `CreateSignalPath` 建总线历史上曾被拒绝。不可识别时交由用户处理，不用通用入口绕过。
+
+1. **找现成的返回轨。** 工程里多半已经有对白、音效各自的混响返回（常见名字 `DX_VERB`、`RVB_DX`、`FX_VERB`，类型是辅助输入）。
+
+<!-- call:get_session_report -->
+```json
+{ "section": "tracks", "query": "VERB", "fields": ["name", "plugins", "state_flags", "clip_count"] }
+```
+
+   看它挂了什么插件、在不在用（未激活、静音），用 `get_track_list` 的 `parent_folder_name` 看它在哪个文件夹里，用 `get_track_outputs` 看它回到哪条总线。混响返回应该回到它所服务的分轨总线（对白的回 DX），见 [后期工程惯例](post-conventions.md#信号结构)。
+
+2. **说清楚现状和方案，等用户选。** 至少给两条路：
+   - 用现有的返回轨。它现在是什么插件、作什么用，你读不到参数，要说明。
+   - 另建一条短的房间混响，原来那条不动。房间感一般是短衰减（约 0.3–0.8 秒）、短预延迟、发送量不大；具体听感交给用户。
+
+   现有混响是用户调好的，**不要因为一句“加点混响”就改它的参数**。用户点头要改，先把原值读出来记下。
+
+3. **MCP 能做的部分。**
+- 另建辅助轨并插入已有文件夹时，使用高层 `create_tracks` 的 `TIPoint_After`，锚定一个现有文件夹成员；参数见本节“通用入口的例子”之后的 `create_tracks` 示例。该专用工具会读回同级位置和父文件夹，但新封装目前尚未实机验证。历史 26.11 原生 `After` 测试显示成员锚可进入非空文件夹，文件夹自身锚则会并排。
+- 新辅助轨输入、发送与插件参数必须分别核对；实验工作流无法识别控件时交给用户处理。
+
+4. **出待办清单，交给用户。** 逐条写清楚：
+   - 哪些对白轨（或哪个对白文件夹）的哪个发送槽（A–J）选哪条总线、推到多少 dB 起步（比如 −20 dB 起，边听边推）。用户要整组一起推，提醒他发送电平也会跟着编组走。
+   - 返回轨上挂什么插件、湿声 100%（返回轨上通常全湿，干声在原轨上）。
+   - 返回轨的输出回哪条总线。
+
+5. **用户明确要你代点。** 先按 [界面与限制](ui-and-limits.md#用别的桌面控制工具点-pro-tools-时) 拿锁、征得同意。动任何已有参数前读出原值。一个控件点两次不成（窗口跳走、焦点丢失）就停，改交清单，不要拉着用户挪窗口配合。
+
+6. **汇报。** 写明：用的是哪条返回轨；哪些参数改了，“原值 → 新值”；哪些发送还没推起来（没推起来就等于还没有混响）；工程没保存。
+
 ## 片段增益
 
-只能相对调，读不到绝对值。
+`ui_clip_gain_experimental` 可在准确片段和带 dB 单位的可读控件均可辨识时尝试绝对值读取或设置，但尚未实机验证。下方 `ui_adjust` 是历史相对步进路线，不提供绝对值读回。
 
 1. 只选中一条轨，编辑选区盖住要调的片段（走标准剪辑流程的 4–6 步）。
 2. 一次最多 10 步，默认每步 0.5 dB：
@@ -606,30 +660,22 @@
 { "command": "ExportSelectedTracksAsAAFOMF", "depth": 2 }
 ```
 
-在指定轨道后面建轨（**实测**；`create_tracks` 只能建在末尾）。这是不用鼠标把新轨建进已有文件夹的办法：
+在指定轨道前后或轨道列表开头/末尾建轨，优先用高层工具：
 
-<!-- call:execute_command -->
+<!-- call:create_tracks -->
 ```json
 {
   "expected_session_path": "/path/to/MyFilm/MyFilm.ptx",
-  "command": "CreateNewTracks",
-  "params": {
-    "number_of_tracks": 1,
-    "track_name": "FX_09",
-    "track_type": "TType_Audio",
-    "track_format": "TFormat_Mono",
-    "track_timebase": "TTimebase_Samples",
-    "insertion_point_position": "TIPoint_After",
-    "insertion_point_track_name": "FX_08"
-  }
+  "count": 1,
+  "name": "FX_09",
+  "type": "TType_Aux",
+  "format": "TFormat_Mono",
+  "timebase": "TTimebase_Samples",
+  "insertion_point_position": "TIPoint_After",
+  "insertion_point_track_name": "FX_08"
 }
 ```
 
-通用入口不做读回。建完用 `get_track_list` 确认新轨的位置、`parent_folder_name` 和 `get_track_outputs`。
+省略 `insertion_point_position` 保持原有建在末尾的行为。`TIPoint_Before` / `TIPoint_After` 要给唯一的 `insertion_point_track_name`；`TIPoint_First` / `TIPoint_Last` 禁止给锚点。成功返回 `insertion` 并由服务按完整轨道列表核对父文件夹和精确位置；不一致时报 `insertion_unverified`，先查现状，不重发。
 
-2026-12 在 Pro Tools 26.11 上实测的规律：
-
-- `insertion_point_track_name` 填文件夹**里的某个成员**，新轨就落进这个文件夹（`parent_folder_name` 是该文件夹）。新建的路由文件夹也可以这样放进上级文件夹。
-- 填的是**文件夹本身**（包括刚建的空文件夹），新轨落在文件夹外面，和文件夹并排。所以空文件夹里放不进第一条轨。
-- 新建的空路由文件夹，它的输入总线 ID 读不到（`get_signal_paths` 的名字列表里也没有它），在有成员接上去之前拿不到。往空文件夹里放轨、接它的总线，只能走界面的“移动至新文件夹...”。
-- 新轨和新文件夹的默认输出都是 Pro Tools 随手挑的，实测落到过别的文件夹的总线上。每建一条都要 `set_track_outputs` 改到目标总线：从同一文件夹的老成员身上读出总线 ID。
+2026-11 在 Pro Tools 26.11 上的原生 `After` 历史验证：锚定文件夹成员会进入已有非空文件夹，锚定文件夹本身则与文件夹并排。新 `create_tracks` 封装以及 `Before` / `First` / `Last` 尚未实机验证。新轨的输出仍可能被 Pro Tools 分配到其他总线，建完看 `default_outputs` 和 `routing_warnings`，再用 `set_track_outputs` 明确设置。
