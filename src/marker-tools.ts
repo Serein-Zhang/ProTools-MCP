@@ -36,7 +36,7 @@ export class MarkerTools {
     if (operation !== 'create_marker' && !existing) throw new Error('Marker number does not exist');
     if (existing && !['TProperties_Marker', 'TP_Marker'].includes(String(existing.time_properties))) throw new Error('Only point markers can be edited or deleted with these tools');
     if (existing && !['MLReference_Absolute', 'MLR_Absolute'].includes(String(existing.reference))) throw new Error('Only absolute sample-based markers are supported');
-    if (existing && !this.isMainRulerMarker(existing)) throw new Error('Only main-ruler markers are supported; track and other named rulers are excluded');
+    if (existing && !this.isSupportedMarkerRuler(existing)) throw new Error('Only main-ruler and named-ruler markers are supported; track markers are excluded');
     if (operation === 'delete_marker') {
       await this.context.assertIdentity();
       await this.assertMarkerUnchanged(number, existing);
@@ -142,7 +142,7 @@ export class MarkerTools {
     if (!page.complete || JSON.stringify(current) !== JSON.stringify(expected)) throw new Error('Marker changed during preflight; no marker command sent');
   }
 
-  isMainRulerMarker(marker: Row): boolean {
+  isSupportedMarkerRuler(marker: Row): boolean {
     // Pro Tools 26.11 reports the default ruler ("标记点") and secondary named
     // rulers ("标记点 2", "标记点 3") as MarkerLocation_NamedRuler.
     // Keep track markers excluded because track-specific targeting is not modeled.
