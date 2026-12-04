@@ -564,3 +564,13 @@ npm run call -- inspect_automation_curve_file '{"file_path":"/absolute/path/to/c
 ```
 
 成功返回 `ok:true` 与 `validation:{valid:true,...}`，并给出 `source`、`exact`、`session`、`track`、`control`、`timebase`、`value_unit`、`point_count`、`sample_range`、`value_range`、`segment_count`、`warnings`、`limitations`。这些字段都来自文件内容，不读工程，也不证明文件与当前工程仍然一致。`value_unit` 通常为 `host_unspecified`，不能按 dB 解释；`exact:true` 的含义同导出工具。非法文件返回 `ok:false` 与 `validation:{valid:false,...}`，原因写在 `validation` 里，照实报告给用户，不要替它修正文件。
+
+## 新增的五个工具（待注册）
+
+这一组尚未出现在服务器的工具注册里，接入前不要调用；参数以 MCP schema 为准，这里只写用途、分组和注意事项。
+
+- 媒体：`get_media_info`（action `get_file_location`、`get_media_file_info`），只读。
+- 信号路径：`delete_signal_paths`（action `delete`），破坏性，批量删除需 `confirm:true`，带 `expected_session_path`。
+- 走带：`transport_command`（`play_half_speed`、`toggle_record_enable`、`record_half_speed`、`begin_scrub`、`continue_scrub`、`end_scrub`）。录音相关动作需 `confirm:true`；scrub 按 begin → continue → end 收尾。
+- 事件：`event_command`（`subscribe`、`poll`、`unsubscribe`、`install_menu_handler`、`uninstall_menu_handler`）。订阅或安装成功不代表已收到事件，只有 `poll` 实际返回了事件才能说收到；连接内部事件不对外暴露。
+- 批处理：`get_batch_job_status`（action `get_status`），只读。批处理的 create / complete / cancel 仍然硬拦截。

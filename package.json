@@ -17,6 +17,7 @@
     "smoke": "tsx scripts/smoke.ts",
     "call": "tsx scripts/call.ts",
     "probe": "tsx scripts/probe-capabilities.ts",
+    "ptsl:coverage": "tsx scripts/ptsl-coverage.ts",
     "doctor": "node scripts/doctor.mjs",
     "install-skill": "node scripts/install-skill.mjs",
     "pack-mcpb": "node scripts/pack-mcpb.mjs"
