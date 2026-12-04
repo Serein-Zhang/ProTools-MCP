@@ -2,6 +2,14 @@
 
 ## 未发布
 
+### 2026-12-04 · PTSL 26.11.1 实测行为与调用边界
+
+- 标记工具的创建读回只核对调用方指定字段；`edit_marker`、`delete_marker` 支持命名标尺标记，轨道标记仍拒绝。`PollEvents` 新增可选 `params.timeout_ms`（100–60000 毫秒），超时结果明确返回客户端截止原因与等待时间。
+- 事件订阅要求 `events` 非空且每项有 `event_id`；轨道事件可指定 `track_id`。宿主接受了 11 种订阅，但未观察到事件投递。无外部渲染器时 `ShowRendererWindow` 会打开模态 I/O 设置并阻塞 PTSL，超时后按“取消”恢复，不能按 Esc。
+- `stop` 仅在走带未停止时发送；相关走带命令发送后最多读回 2.5 秒，超时报告状态未确认且不重发。`ContinueScrub` 只提供状态快照；`BeginScrub` 因私有 API 未启用被拒，`ClearSpecial` 被宿主以 `Forbidden` 拒绝。
+- `CreateAudioClips` 的源范围位置须为整数；创建的片段不进入撤销历史，也不能按 ID 删除。实测 `UndoAll` 后配对 `RedoAll` 可恢复状态。
+- 验证：`npm run check` 412/412；在 Pro Tools 26.11.1 测试工程实测 `create_marker`、`delete_marker`、`event_command` 的订阅/轮询/取消订阅、`transport_command` 的录音启停与 `begin_scrub`、`edit_timeline` 的 `create_audio_clips` 和 `clear_special`，以及 `history_command` 的 `UndoAll`/`RedoAll`。结果概要：标记可按指定字段读回，宿主接受事件订阅但未观察到投递，录音启停可读回，`BeginScrub`/`ClearSpecial` 分别被拒，数值源位置创建的片段成功但不可撤销或按 ID 删除，成对撤销全部/重做全部可恢复状态。
+
 ### 2026-12-03 · PTSL 26.11.1 专用命令覆盖
 
 - 增加时间运算、原生选区、标记、剪辑、编辑历史、媒体、编辑器和输出查询动作；工具数 70→75。新增 `get_media_info`、`delete_signal_paths`、`transport_command`、`event_command`、`get_batch_job_status`。`npm run ptsl:coverage` 从本机描述符生成覆盖报告；离线清单固定 168 条命令（161 个专用入口、7 个硬拦截）。

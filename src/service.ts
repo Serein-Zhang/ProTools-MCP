@@ -25,12 +25,14 @@ import { samePath } from './session-path.js';
 import { experimentalFailure, experimentalToolDefinitions, experimentalToolNames } from './experimental-contract.js';
 import { createSignalPath, ExperimentalError, writeAutomation } from './experimental-ptsl.js';
 import { runUiWorkflow } from './ui-workflow-tools.js';
-import { findNativeAction, nativeActionToolNames, nativeInput, nativeOnlyTools, resolveNativeAction, type NativeAction } from './ptsl-native-actions.js';
+import { encodeEventParams, findNativeAction, nativeActionToolNames, nativeInput, nativeOnlyTools, resolveNativeAction, type NativeAction, type NativeEventParams } from './ptsl-native-actions.js';
 
 export type { Permission } from './policy.js';
 export type CatalogAccess = Pick<PtslCatalog, 'search' | 'describe' | 'describeType' | 'validateRequest' | 'getCommand'>;
-export interface ServiceOptions { permissions?: Permission[]; expectedSessionPath?: string; catalog?: CatalogAccess; ui?: UiTools; hui?: HuiTools; host?: HostProbe;
-  uiWorkflowLock?: () => Promise<() => Promise<void>> }
+export interface ServiceOptions {
+  permissions?: Permission[]; expectedSessionPath?: string; catalog?: CatalogAccess; ui?: UiTools; hui?: HuiTools; host?: HostProbe;
+  uiWorkflowLock?: () => Promise<() => Promise<void>>
+}
 type Row = Record<string, unknown>;
 type CommandName = Parameters<PtslGateway['request']>[0];
 interface Identity { name: string; path: string }
@@ -46,8 +48,12 @@ const permissionFor: Record<string, Permission> = {
   select_tracks: 'navigation', set_timeline_range: 'navigation', rename_clip: 'editing', edit_timeline: 'editing', spot_clips: 'editing',
   export_track_automation_curve: 'export',
 };
-const timeTypes = { samples: 'TLType_Samples', ticks: 'TLType_Ticks', frames: 'TLType_Frames', min_secs: 'TLType_MinSecs',
-  timecode: 'TLType_TimeCode', bars_beats: 'TLType_BarsBeats', feet_frames: 'TLType_FeetFrames', seconds: 'TLType_Seconds' } as const;
+const STOP_READBACK_INTERVAL_MS = 100;
+const STOP_READBACK_TIMEOUT_MS = 2500;
+const timeTypes = {
+  samples: 'TLType_Samples', ticks: 'TLType_Ticks', frames: 'TLType_Frames', min_secs: 'TLType_MinSecs',
+  timecode: 'TLType_TimeCode', bars_beats: 'TLType_BarsBeats', feet_frames: 'TLType_FeetFrames', seconds: 'TLType_Seconds'
+} as const;
 // Pin read-only native IDs independently of the configured descriptor.
 const playlistCommandIds: Record<PlaylistCommand, number> = { GetTrackPlaylists: 154, GetPlaylistElements: 158 };
 const tools = new Set(['get_session_info', 'get_track_list', 'get_timeline_clips', 'get_session_report', 'get_timeline_selection',
@@ -193,8 +199,10 @@ export class ProToolsService {
     if (toolName === 'get_capabilities') {
       const query = args.query === undefined ? '' : str(args.query, 'query', true).toLowerCase();
       const families = CAPABILITY_FAMILIES.filter(f => JSON.stringify(f).toLowerCase().includes(query));
-      return { families: families.map(f => ({ ...f, commands: [...f.reads, ...f.writes, ...f.deletes].map(getCapabilityForCommand) })),
-        note: 'Read functions remain read-only. Related write/delete commands are distinct operations; metadata never grants host entitlement.' };
+      return {
+        families: families.map(f => ({ ...f, commands: [...f.reads, ...f.writes, ...f.deletes].map(getCapabilityForCommand) })),
+        note: 'Read functions remain read-only. Related write/delete commands are distinct operations; metadata never grants host entitlement.'
+      };
     }
     if (toolName === 'get_task_status') return this.getTaskStatus(args);
     if (toolName === 'get_track_automation_curve') return this.trackAutomationCurve(args);
@@ -206,8 +214,8 @@ export class ProToolsService {
     if (hui && toolName === 'hui_get_state') return { ...await hui.execute(toolName, args, this.uiContext()), warnings: this.warnings };
     const permission = ui ? ui.permissionFor(toolName, args) : hui ? hui.permissionFor(toolName, args)
       : toolName === 'set_track_state' ? trackState(args.state).permission
-      : toolName === 'set_track_properties' ? args.height !== undefined ? 'navigation' : 'tracks'
-      : toolName === 'set_transport_modes' ? args.setting === 'record_mode' ? 'recording' : 'transport' : permissionFor[toolName];
+        : toolName === 'set_track_properties' ? args.height !== undefined ? 'navigation' : 'tracks'
+          : toolName === 'set_transport_modes' ? args.setting === 'record_mode' ? 'recording' : 'transport' : permissionFor[toolName];
     if (permission && !this.permissions.has(permission)) throw new Error(`Permission denied: ${permission}; server is read-only unless explicitly enabled`);
     if (args.activate_temporarily === true && !this.permissions.has('tracks')) throw new Error('Permission denied: tracks; activate_temporarily toggles the track active state');
     if (permission) this.assertNoPendingWrite();
@@ -220,8 +228,10 @@ export class ProToolsService {
       const current = await this.identityOrNone();
       openReport = await new WorkflowTools(this.workflowContext()).settlePendingOpen(current);
       if (current === null) {
-        return { session: null, ptsl: await this.request('GetPTSLVersion'), host: await this.request('HostReadyCheck'), permissions: [...this.permissions],
-          ...(openReport ? { pending_open: openReport } : {}), note: 'No session is open in Pro Tools.', warnings: this.warnings };
+        return {
+          session: null, ptsl: await this.request('GetPTSLVersion'), host: await this.request('HostReadyCheck'), permissions: [...this.permissions],
+          ...(openReport ? { pending_open: openReport } : {}), note: 'No session is open in Pro Tools.', warnings: this.warnings
+        };
       }
       initialSession = this.lastIdentity = current;
     }
@@ -255,11 +265,13 @@ export class ProToolsService {
         result = await new EditTools(context).execute(toolName, args); break;
       case 'get_session_info': {
         const timing = await this.sessionTiming();
-        result = { ptsl: await this.request('GetPTSLVersion'), host: await this.request('HostReadyCheck'),
+        result = {
+          ptsl: await this.request('GetPTSLVersion'), host: await this.request('HostReadyCheck'),
           ...timing,
           length: (await this.request('GetSessionLength')).session_length,
           permissions: [...this.permissions], ...(openReport ? { pending_open: openReport } : {}),
-          ...(args.context === false ? {} : { context: await this.sessionContext(timing) }) };
+          ...(args.context === false ? {} : { context: await this.sessionContext(timing) })
+        };
         break;
       }
       case 'get_track_list': result = await this.listPage('GetTrackList', 'track_list', args, 'tracks'); break;
@@ -269,18 +281,24 @@ export class ProToolsService {
       case 'rename_track': result = await new TrackStateTools(this.trackStateContext(session)).renameTrack(args); break;
       case 'get_markers': {
         const time = await this.timeBase();
-        result = { ...await this.listPage('GetMemoryLocations', 'memory_locations', args, 'markers',
-          row => ({ ...row, start_timecode: time.timecode(row.start_time), end_timecode: time.timecode(row.end_time) })),
-          time_unit: 'samples_from_session_start', ...(time.note ? { timecode_note: time.note } : {}) };
+        result = {
+          ...await this.listPage('GetMemoryLocations', 'memory_locations', args, 'markers',
+            row => ({ ...row, start_timecode: time.timecode(row.start_time), end_timecode: time.timecode(row.end_time) })),
+          time_unit: 'samples_from_session_start', ...(time.note ? { timecode_note: time.note } : {})
+        };
         break;
       }
       case 'get_timeline_clips': result = await new InspectionTools(this.inspectionContext(session)).timelineClips(args); break;
       case 'get_session_report': result = await new InspectionTools(this.inspectionContext(session)).sessionReport(args); break;
       case 'get_timeline_selection': {
         const samples = await this.selection('TLType_Samples');
-        result = { selection: await this.selection(), time_unit: 'timecode',
-          samples: { in_sample: samples.in_time, out_sample: samples.out_time, play_start_sample: samples.play_start_marker_time,
-            pre_roll_start_sample: samples.pre_roll_start_time, post_roll_stop_sample: samples.post_roll_stop_time } };
+        result = {
+          selection: await this.selection(), time_unit: 'timecode',
+          samples: {
+            in_sample: samples.in_time, out_sample: samples.out_time, play_start_sample: samples.play_start_marker_time,
+            pre_roll_start_sample: samples.pre_roll_start_time, post_roll_stop_sample: samples.post_roll_stop_time
+          }
+        };
         break;
       }
       case 'get_transport_state': result = await this.transport(); break;
@@ -326,9 +344,11 @@ export class ProToolsService {
     let beforeTransport: Row | undefined;
     if (transport) beforeTransport = await this.transport();
     if (route.write && !transport && route.tool !== 'event_command') await this.requireStopped();
-    const editTools = new EditTools({ request: (name, body) => this.requestNative(name, body), tracks: () => this.trackSnapshot(),
+    const editTools = new EditTools({
+      request: (name, body) => this.requestNative(name, body), tracks: () => this.trackSnapshot(),
       clips: async () => (await this.collect('GetClipList', 'clip_list')).rows,
-      assertIdentity: () => this.assertIdentity(session), requireStopped: () => this.requireStopped() });
+      assertIdentity: () => this.assertIdentity(session), requireStopped: () => this.requireStopped()
+    });
     if (route.selection) await editTools.assertExpectedNativeSelection(rec(args.expected_selection));
     if (command === 'SelectAllClipsOnTrack') {
       const tracks = await this.trackSnapshot();
@@ -349,11 +369,19 @@ export class ProToolsService {
     if (route.write && !poll) this.beginWrite();
     let response: PtslResult;
     const request = { id: route.id, name: command, effect: policy.permission };
+    const pollTimeoutMs = poll && typeof params.timeout_ms === 'number' ? params.timeout_ms : undefined;
+    const nativeParams = command === 'SubscribeToEvents' || command === 'UnsubscribeFromEvents'
+      ? encodeEventParams(params as NativeEventParams) : params;
     try {
-      response = poll ? await stream!.call(this.gateway, request, params, { signal: this.preflightSignal })
-        : await send!.call(this.gateway, request, params);
+      if (poll) response = await stream!.call(this.gateway, request, {}, {
+        ...(pollTimeoutMs === undefined ? {} : { timeoutMs: pollTimeoutMs }), signal: this.preflightSignal,
+      });
+      else response = await send!.call(this.gateway, request, nativeParams);
     } catch (error) {
       this.rememberPendingWrite(error, route.write && !poll, command);
+      if (command === 'ShowRendererWindow' && error instanceof Error && /deadline exceeded/i.test(error.message)) {
+        error.message += ' On Pro Tools 26.11.1, when no external Renderer is connected, this command opens a modal I/O Setup window on the Renderer page and blocks PTSL until it is dismissed. If that window is open, click Cancel (not Esc); do not retry this command or send further PTSL requests until it closes. The result is unknown. Query any returned task_id; without one, the service keeps its pending-write lock until the MCP service is restarted.';
+      }
       throw error;
     }
     this.warnings.push(...response.warnings);
@@ -368,12 +396,25 @@ export class ProToolsService {
           evidence = await this.selection('TLType_Samples');
           break;
         case 'transport': {
-          evidence = await this.transport();
-          if (command === 'ToggleRecordEnable') verified = evidence.record_armed === !beforeTransport?.record_armed;
-          if (command === 'PlayHalfSpeed') verified = evidence.state === 'TState_TransportPlayingHalfSpeed' && evidence.record_armed === false;
-          if (command === 'RecordHalfSpeed') verified = evidence.state === 'TState_TransportRecordingHalfSpeed';
-          if (command === 'BeginScrub') verified = evidence.state === 'TState_TransportScrub';
-          if (command === 'EndScrub') verified = evidence.state === 'TState_TransportStopped';
+          let matches: ((state: Row) => boolean) | undefined;
+          switch (command) {
+            case 'ToggleRecordEnable': matches = state => state.record_armed === !beforeTransport!.record_armed; break;
+            case 'PlayHalfSpeed': matches = state => state.state === 'TState_TransportPlayingHalfSpeed' && state.record_armed === false; break;
+            case 'RecordHalfSpeed': matches = state => state.state === 'TState_TransportRecordingHalfSpeed'; break;
+            case 'BeginScrub': matches = state => state.state === 'TState_TransportScrub' && state.record_armed === false; break;
+            case 'EndScrub': matches = state => state.state === 'TState_TransportStopped'; break;
+          }
+          if (matches) {
+            const readback = await this.waitForTransportReadback(matches);
+            evidence = readback.transport;
+            verified = readback.confirmed;
+            if (!verified) this.warnings.push({
+              code: 'TRANSPORT_READBACK_UNCONFIRMED',
+              message: `${command} was sent, but its target transport state was unconfirmed after ${STOP_READBACK_TIMEOUT_MS} ms; inspect Pro Tools and do not resend.`
+            });
+          } else evidence = await this.transport();
+          // A scrub-state snapshot cannot show that the requested velocity took effect.
+          if (command === 'ContinueScrub') verified = false;
           break;
         }
         case 'marker_mode': {
@@ -399,8 +440,10 @@ export class ProToolsService {
           break;
         }
         case 'routing':
-          evidence = await new TrackTools({ request: (name, body) => this.requestNative(name, body),
-            tracks: () => this.trackSnapshot(), assertIdentity: () => this.assertIdentity(session), requireStopped: () => this.requireStopped() })
+          evidence = await new TrackTools({
+            request: (name, body) => this.requestNative(name, body),
+            tracks: () => this.trackSnapshot(), assertIdentity: () => this.assertIdentity(session), requireStopped: () => this.requireStopped()
+          })
             .execute('get_signal_paths', {});
           break;
       }
@@ -408,10 +451,17 @@ export class ProToolsService {
       this.warnings.push({ code: 'NATIVE_READBACK_FAILED', message: error instanceof Error ? error.message : String(error) });
     }
     await this.assertIdentity(session);
-    return { session, command: { id: route.id, name: command }, action: route.action, response: { header: response.header, body: response.body },
-      ...(poll ? { event: response.body.event ?? null } : {}), ...(evidence ? { readback: evidence } : {}),
-      verified, warnings: this.warnings, verification_scope: verified ? route.readback
-        : evidence ? `${route.readback} snapshot only, not verification of the complete effect` : 'native response only' };
+    const timedOutPoll = poll && response.body.timed_out === true;
+    return {
+      session, command: { id: route.id, name: command }, action: route.action, response: { header: response.header, body: response.body },
+      ...(poll ? {
+        event: response.body.event ?? null,
+        ...(timedOutPoll ? { events: response.body.events, timed_out: true, timeout_source: 'client_deadline', waited_ms: response.body.waited_ms } : {})
+      } : {}),
+      ...(evidence ? { readback: evidence } : {}), verified, warnings: this.warnings, verification_scope: verified ? route.readback
+        : route.readback === 'transport' && evidence && command !== 'ContinueScrub' ? 'transport state was unconfirmed after the command was sent; do not resend'
+          : evidence ? `${route.readback} snapshot only, not verification of the complete effect` : 'native response only'
+    };
   }
 
   private async runExperimental(toolName: string, args: Row): Promise<Row> {
@@ -420,14 +470,16 @@ export class ProToolsService {
     const isUi = toolName.startsWith('ui_');
     const extra = isUi ? { stages: [], foreground_effect: false }
       : toolName === 'set_track_automation_curve_experimental'
-        ? { command: 'SetTrackControlBreakpoints', command_id: 150, track_id: null, track_name: null, value_unit: 'host_unspecified',
-          host_accepted: null, raw_host_response: null, snapshot_before: null, snapshot_after: null }
+        ? {
+          command: 'SetTrackControlBreakpoints', command_id: 150, track_id: null, track_name: null, value_unit: 'host_unspecified',
+          host_accepted: null, raw_host_response: null, snapshot_before: null, snapshot_after: null
+        }
         : { command: 'CreateSignalPath', command_id: 146, host_accepted: null, raw_host_response: null, signalpath_info: null };
     if (!parsed.success) return experimentalFailure('invalid_request', 'Invalid experimental tool arguments.', extra);
     const permissions: Permission[] = toolName === 'set_track_automation_curve_experimental' || toolName === 'ui_plugin_experimental' ? ['mix']
       : toolName === 'ui_clip_gain_experimental' ? ['editing', 'navigation']
-      : toolName === 'ui_track_structure_experimental' ? ['tracks', 'navigation']
-      : toolName === 'ui_atmos_object_experimental' ? ['routing', 'navigation'] : ['routing'];
+        : toolName === 'ui_track_structure_experimental' ? ['tracks', 'navigation']
+          : toolName === 'ui_atmos_object_experimental' ? ['routing', 'navigation'] : ['routing'];
     if (toolName === 'ui_track_structure_experimental' && args.folder_type === 'routing' && args.assign_tracks_to_folder === true) permissions.push('routing');
     try {
       for (const permission of permissions) {
@@ -553,8 +605,10 @@ export class ProToolsService {
   }
 
   private uiContext(session?: Identity): { beginWrite(): void; transport(): Promise<{ state: string; record_armed: boolean }>; assertIdentity(): Promise<void> } {
-    return { beginWrite: () => this.beginWrite(), transport: async () => await this.transport() as { state: string; record_armed: boolean },
-      assertIdentity: async () => { if (session) await this.assertIdentity(session); } };
+    return {
+      beginWrite: () => this.beginWrite(), transport: async () => await this.transport() as { state: string; record_armed: boolean },
+      assertIdentity: async () => { if (session) await this.assertIdentity(session); }
+    };
   }
 
   private async playlistPage(tool: PlaylistTool, args: Row): Promise<Row> {
@@ -569,7 +623,7 @@ export class ProToolsService {
       throw new PlaylistError('unsupported_command', `The configured PTSL catalog does not define ${name}.`, name, error);
     }
     if (command.id !== playlistCommandIds[name] || command.name.replace(/^CId_/, '') !== name ||
-        command.requestType !== `ptsl.${name}RequestBody` || commandPolicy(command.name).permission !== 'read') {
+      command.requestType !== `ptsl.${name}RequestBody` || commandPolicy(command.name).permission !== 'read') {
       throw new PlaylistError('catalog_unavailable', `The configured PTSL catalog does not match the verified read-only contract for ${name}.`, name);
     }
     const session = await this.identity();
@@ -706,19 +760,27 @@ export class ProToolsService {
       const result = catalog.search(args.query === undefined ? '' : str(args.query, 'query', true), limit, int(args.offset, 0, 0, 1000000, 'offset'));
       const commands = result.commands.map(c => {
         const policy = commandPolicy(c.name);
-        return full ? { ...c, policy, capability: getCapabilityForCommand(c.name) } : { name: c.name, permission: policy.permission,
-          read_only: policy.permission === 'read', ...(policy.unclassified ? { unclassified: true } : {}) };
+        return full ? { ...c, policy, capability: getCapabilityForCommand(c.name) } : {
+          name: c.name, permission: policy.permission,
+          read_only: policy.permission === 'read', ...(policy.unclassified ? { unclassified: true } : {})
+        };
       });
-      return { ...result, commands, next_offset: result.offset + limit < result.total ? result.offset + limit : null, detail: full ? 'full' : 'compact',
-        capability_status: 'schema_only', note: `Catalog entries describe API schemas; availability and behavior have not been verified for every command on this host.${full ? '' : ' Use describe_command, or detail:"full" (max 20 per page), for IDs, types and policy reasons.'}` };
+      return {
+        ...result, commands, next_offset: result.offset + limit < result.total ? result.offset + limit : null, detail: full ? 'full' : 'compact',
+        capability_status: 'schema_only', note: `Catalog entries describe API schemas; availability and behavior have not been verified for every command on this host.${full ? '' : ' Use describe_command, or detail:"full" (max 20 per page), for IDs, types and policy reasons.'}`
+      };
     }
     const command = catalog.getCommand(str(args.command, 'command'));
     if (args.type_name !== undefined) {
-      return { command: { id: command.id, name: command.name }, type_schema: catalog.describeType(str(args.type_name, 'type_name')),
-        policy: commandPolicy(command.name), capability_status: 'schema_only' };
+      return {
+        command: { id: command.id, name: command.name }, type_schema: catalog.describeType(str(args.type_name, 'type_name')),
+        policy: commandPolicy(command.name), capability_status: 'schema_only'
+      };
     }
-    return { command_schema: catalog.describe(command.name, { depth: int(args.depth, 1, 0, 2, 'depth') }),
-      policy: commandPolicy(command.name), capability: getCapabilityForCommand(command.name), capability_status: 'schema_only' };
+    return {
+      command_schema: catalog.describe(command.name, { depth: int(args.depth, 1, 0, 2, 'depth') }),
+      policy: commandPolicy(command.name), capability: getCapabilityForCommand(command.name), capability_status: 'schema_only'
+    };
   }
 
   private async executeCommand(args: Row, timeoutMs?: number): Promise<Row> {
@@ -761,12 +823,17 @@ export class ProToolsService {
     if (command.name === 'OpenSession' && before !== null) throw new Error('OpenSession over an open session makes Pro Tools save that session without asking. Use session_command open (it closes the current session first, saving only with save_current:true) or CloseSession first.');
     if (expected && (!before || !samePath(before.path, expected))) throw new Error('Expected session does not match the currently open session');
     if (before === null && !isHostRead && !(expectNoSession && write && canOpenWithoutSession)) throw new Error('This command requires an open saved session');
+    const togglePlayState = command.name.replace(/^CId_/, '') === 'TogglePlayState';
+    let transportBefore: Row | undefined;
     if (policy.unclassified) {
       await this.requireStopped();
       await this.assertIdentity(before!);
     } else if (policy.permission === 'transport') {
-      const state = await this.transport();
-      if (state.record_armed || /record/i.test(String(state.state))) throw new Error('Transport is record-armed or recording; generic transport controls are blocked');
+      transportBefore = await this.transport();
+      const stopping = togglePlayState && transportBefore.state !== 'TState_TransportStopped';
+      if (!stopping && (transportBefore.record_armed || /record/i.test(String(transportBefore.state)))) {
+        throw new Error('Transport is record-armed or recording; generic transport controls are blocked');
+      }
       await this.assertIdentity(before!);
     }
     let response: PtslResult;
@@ -776,11 +843,25 @@ export class ProToolsService {
     this.warnings.push(...response.warnings);
     const after = command.name === 'CloseSession' || isHostRead ? await this.identityOrNone() : await this.identity();
     const sameSession = before === null && after === null || before !== null && after !== null && same(before, after);
+    if (togglePlayState && transportBefore && transportBefore.state !== 'TState_TransportStopped') {
+      const readback = await this.waitForTransportReadback(state => state.state === 'TState_TransportStopped');
+      const verificationNote = readback.confirmed
+        ? 'TogglePlayState was sent as a stop and transport readback confirmed the stopped state.'
+        : `TogglePlayState was sent, but transport state was unconfirmed after ${STOP_READBACK_TIMEOUT_MS} ms; inspect Pro Tools and do not resend.`;
+      if (!readback.confirmed) this.warnings.push({ code: 'TRANSPORT_READBACK_UNCONFIRMED', message: verificationNote });
+      return {
+        command: { id: command.id, name: command.name }, policy, session_before: before, session_after: after,
+        response: { header: response.header, body: response.body }, warnings: this.warnings,
+        capability_status: 'executed', verified: readback.confirmed, verification_note: verificationNote, transport: readback.transport
+      };
+    }
     if (!policy.changesSession && !sameSession) throw new Error('Session changed during the operation; discard this result and inspect the current session');
-    return { command: { id: command.id, name: command.name }, policy, session_before: before, session_after: after,
+    return {
+      command: { id: command.id, name: command.name }, policy, session_before: before, session_after: after,
       response: { header: response.header, body: response.body }, warnings: this.warnings,
       capability_status: 'executed', verified: false,
-      verification_note: 'PTSL reported completion. This generic command has no command-specific semantic readback; inspect its response and the affected Pro Tools state.' };
+      verification_note: 'PTSL reported completion. This generic command has no command-specific semantic readback; inspect its response and the affected Pro Tools state.'
+    };
   }
 
   private async identityOrNone(): Promise<Identity | null> {
@@ -817,11 +898,13 @@ export class ProToolsService {
       this.pendingSelectionRelease = undefined;
       this.pendingWrite = undefined;
     }
-    return { task_id: taskId, task_found: found, status: found ? body.status : null, status_code: status ?? null,
+    return {
+      task_id: taskId, task_found: found, status: found ? body.status : null, status_code: status ?? null,
       progress: body.progress ?? null, terminal, completed: status === 3, pending_write_released: released,
       mutation_blocked: this.pendingWrite !== undefined, pending_write: this.pendingWrite ?? null,
       response: body, warnings: this.warnings, verified: false,
-      verification_note: 'This is the host task status, not semantic verification of the original command. A missing or expired task does not prove completion; commands are never replayed automatically.' };
+      verification_note: 'This is the host task status, not semantic verification of the original command. A missing or expired task does not prove completion; commands are never replayed automatically.'
+    };
   }
 
   private async convertTime(args: Row): Promise<Row> {
@@ -859,9 +942,11 @@ export class ProToolsService {
     if (converted.time_type !== timeTypes[to] && converted.time_type !== enumNumber[to]) throw new Error('Native time conversion returned a missing or mismatched time unit');
     const output = normalizeLocation(converted.location, to);
     if (rate && frameRate((await this.request('GetSessionTimeCodeRate')).current_setting).name !== rate.name) throw new Error('Session timecode rate changed during conversion');
-    return { input: { location, time_type: timeTypes[from] }, converted_location: { location: output, time_type: timeTypes[to] },
+    return {
+      input: { location, time_type: timeTypes[from] }, converted_location: { location: output, time_type: timeTypes[to] },
       normalized: output !== converted.location || converted.time_type !== timeTypes[to], native_response: response, verified: false,
-      verification_note: 'Pro Tools performed the conversion. converted_location normalizes ruler padding and numeric representation; native_response preserves the original. Format and time unit were validated; arithmetic has not been independently verified.' };
+      verification_note: 'Pro Tools performed the conversion. converted_location normalizes ruler padding and numeric representation; native_response preserves the original. Format and time unit were validated; arithmetic has not been independently verified.'
+    };
   }
 
   private async trackSnapshot(): Promise<Row[]> {
@@ -971,8 +1056,10 @@ export class ProToolsService {
       const total = query ? (batch.eof ? matched : null) : batch.total;
       const hasMore = total !== null ? end < total : matched > (query ? offset : 0) + limit;
       if (batch.eof || hasMore && rows.length === limit) {
-        return { ...this.projectRows(rows, key, fields, decorate), total, source_total: batch.total, loaded_count: loaded,
-          offset, limit, next_offset: hasMore ? end : null, complete: total !== null, has_more: hasMore };
+        return {
+          ...this.projectRows(rows, key, fields, decorate), total, source_total: batch.total, loaded_count: loaded,
+          offset, limit, next_offset: hasMore ? end : null, complete: total !== null, has_more: hasMore
+        };
       }
     }
     throw new Error('PTSL returned no list response');
@@ -1012,12 +1099,16 @@ export class ProToolsService {
     let selected: Row[] | null;
     try { selected = tracks.rows.filter(track => explicit(rec(track.track_attributes).is_selected)).map(track => ({ id: track.id, name: track.name })); }
     catch { selected = null; this.warnings.push({ code: 'SELECTION_UNKNOWN', message: 'A track reported an unrecognized selection state; selected_tracks is null' }); }
-    return { transport,
-      timeline_selection: { in_sample: selection.in_time, out_sample: selection.out_time, in_timecode: time.timecode(selection.in_time), out_timecode: time.timecode(selection.out_time),
-        play_start_sample: selection.play_start_marker_time },
+    return {
+      transport,
+      timeline_selection: {
+        in_sample: selection.in_time, out_sample: selection.out_time, in_timecode: time.timecode(selection.in_time), out_timecode: time.timecode(selection.out_time),
+        play_start_sample: selection.play_start_marker_time
+      },
       // A select-all would otherwise dominate the reply; the full set is in get_edit_selection.
       selected_tracks: selected?.slice(0, 25) ?? null, selected_track_count: tracks.complete ? selected?.length ?? null : null, track_count: tracks.total, marker_count: markers.total,
-      ...(time.note ? { timecode_note: time.note } : {}) };
+      ...(time.note ? { timecode_note: time.note } : {})
+    };
   }
 
   private paginate(page: Page, args: Row, key: string, decorate?: (row: Row) => Row): Row {
@@ -1027,9 +1118,11 @@ export class ProToolsService {
     const query = args.query === undefined ? '' : str(args.query, 'query', true).toLocaleLowerCase();
     const rows = query ? page.rows.filter(r => matchesQuery(r, query)) : page.rows;
     const hasMore = offset + limit < rows.length;
-    return { ...this.projectRows(rows.slice(offset, offset + limit), key, fields, decorate), total: page.complete ? rows.length : null,
+    return {
+      ...this.projectRows(rows.slice(offset, offset + limit), key, fields, decorate), total: page.complete ? rows.length : null,
       source_total: page.total, loaded_count: page.rows.length, offset, limit, next_offset: hasMore ? offset + limit : null, complete: page.complete,
-      has_more: hasMore };
+      has_more: hasMore
+    };
   }
 
   private projectRows(slice: Row[], key: string, fields?: string[], decorate?: (row: Row) => Row): Row {
@@ -1061,21 +1154,38 @@ export class ProToolsService {
     return { state, record_armed: armed };
   }
 
+  private async waitForTransportReadback(matches: (transport: Row) => boolean): Promise<{ transport: Row; confirmed: boolean }> {
+    let elapsed = 0;
+    let transport = await this.transport();
+    while (!matches(transport) && elapsed < STOP_READBACK_TIMEOUT_MS) {
+      await this.host.sleep(STOP_READBACK_INTERVAL_MS);
+      elapsed += STOP_READBACK_INTERVAL_MS;
+      transport = await this.transport();
+    }
+    return { transport, confirmed: matches(transport) };
+  }
   private async setTransport(session: Identity, playing: boolean): Promise<Row> {
     const before = await this.transport();
-    if (before.record_armed || /record/i.test(String(before.state))) throw new Error('Transport is record-armed or recording; playback controls are blocked');
     const target = playing ? 'TState_TransportPlaying' : 'TState_TransportStopped';
+    if (playing && (before.record_armed || /record/i.test(String(before.state)))) throw new Error('Transport is record-armed or recording; playback controls are blocked');
     if (before.state === target) return { changed: false, transport: before };
-    if (!['TState_TransportPlaying', 'TState_TransportStopped', 'TState_TransportPlayingHalfSpeed'].includes(String(before.state))) {
+    if (playing && !['TState_TransportPlaying', 'TState_TransportStopped', 'TState_TransportPlayingHalfSpeed'].includes(String(before.state))) {
       throw new Error(`Unsupported transition from ${String(before.state)}; wait for a stable stopped or playing transport`);
     }
     if (playing && before.state === 'TState_TransportPlayingHalfSpeed') return { changed: false, transport: before };
+    if (!playing && before.state === 'TState_TransportStopped') return { changed: false, transport: before };
     await this.assertIdentity(session);
-    // Guard again immediately before the toggle; there is no atomic compare-and-set in PTSL.
+    // Guard playback again immediately before the toggle; stopping is safe from any active state.
     const checked = await this.transport();
-    if (checked.state !== before.state || checked.record_armed) throw new Error('Transport changed during preflight; no toggle sent');
+    if (playing && (checked.state !== before.state || checked.record_armed)) throw new Error('Transport changed during preflight; no toggle sent');
+    if (!playing && checked.state === 'TState_TransportStopped') return { changed: false, transport: checked };
     await this.request('TogglePlayState');
     await this.assertIdentity(session);
+    if (!playing) {
+      const readback = await this.waitForTransportReadback(state => state.state === target);
+      if (!readback.confirmed) throw new Error(`Stop was sent, but the stopped transport state was unconfirmed after ${STOP_READBACK_TIMEOUT_MS} ms; inspect Pro Tools and do not resend.`);
+      return { changed: true, transport: readback.transport };
+    }
     const after = await this.transport();
     if (after.state !== target || after.record_armed) throw new Error('Transport readback did not match the request; inspect Pro Tools before retrying');
     return { changed: true, transport: after };
@@ -1090,8 +1200,10 @@ export class ProToolsService {
     if (start.hundredthFrames < origin.hundredthFrames) throw new Error('start_time precedes the session start');
     await this.assertIdentity(session);
     if (frameRate((await this.request('GetSessionTimeCodeRate')).current_setting).name !== rate.name) throw new Error('Session frame rate changed during preflight');
-    await this.request('SetTimelineSelection', { in_time: start.text, out_time: end.text,
-      play_start_marker_time: start.text, location_type: 'TLType_TimeCode', propagate_to_satellites: 'TBool_False' });
+    await this.request('SetTimelineSelection', {
+      in_time: start.text, out_time: end.text,
+      play_start_marker_time: start.text, location_type: 'TLType_TimeCode', propagate_to_satellites: 'TBool_False'
+    });
     await this.assertIdentity(session);
     const after = await this.selection();
     if (parseTimecode(after.in_time, rate).hundredthFrames !== start.hundredthFrames || parseTimecode(after.out_time, rate).hundredthFrames !== end.hundredthFrames) {

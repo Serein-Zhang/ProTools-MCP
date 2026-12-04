@@ -20,14 +20,41 @@ const expectedSelection = z.strictObject({ in_sample: z.string().regex(/^\d{1,19
 
 const trackEventIds = ['EId_TrackRecordEnabledStateChanged', 'EId_TrackInputMonitorStateChanged', 'EId_TrackSoloStateChanged',
   'EId_TrackMuteStateChanged', 'EId_TrackNameChanged', 'EId_TrackMainOutChanged', 'EId_TrackDeleted'] as const;
+const verifiedEventIds = ['EId_SessionOpened', 'EId_SessionCreated', 'EId_SessionClosed', 'EId_MenuItemSelected', ...trackEventIds] as const;
+const unverifiedEventIds = ['EId_BatchJobStatusChanged'] as const;
+const eventId = z.enum([...verifiedEventIds, ...unverifiedEventIds]).describe(
+  'The 11 event IDs verified as accepted are session open/create/close, menu selection, and the seven track events. EId_BatchJobStatusChanged is retained but unverified.');
 const eventData = z.string().max(8192).refine(value => {
   try { const decoded: unknown = JSON.parse(value); return decoded !== null && typeof decoded === 'object' && !Array.isArray(decoded); }
   catch { return false; }
 }, 'Expected an encoded JSON object');
+function hasTrackFilter(value: string): boolean {
+  try {
+    const decoded: unknown = JSON.parse(value);
+    return decoded !== null && typeof decoded === 'object' && !Array.isArray(decoded) &&
+      'track_id' in decoded && id.safeParse(decoded.track_id).success;
+  } catch { return false; }
+}
 const eventParams = z.strictObject({ events: z.array(z.strictObject({
-  event_id: z.enum(['EId_SessionOpened', 'EId_SessionCreated', 'EId_SessionClosed', 'EId_MenuItemSelected', 'EId_BatchJobStatusChanged', ...trackEventIds]),
-  event_data_json: eventData.optional().describe('Native event filter as an encoded JSON object; use {"track_id":"…"} for track events that require a track filter.'),
+  event_id: eventId,
+  event_data_json: eventData.optional().describe('Native event filter as an encoded JSON object. Track events require a track_id filter.'),
+  track_id: id.optional().describe('Track-event filter; encoded by this tool as event_data_json containing {"track_id":"…"}; do not combine with event_data_json.'),
+}).superRefine((event, ctx) => {
+  const trackEvent = trackEventIds.some(id => id === event.event_id);
+  if (event.track_id !== undefined && !trackEvent) ctx.addIssue({ code: 'custom', path: ['track_id'], message: 'track_id is only valid for track events' });
+  if (event.track_id !== undefined && event.event_data_json !== undefined) {
+    ctx.addIssue({ code: 'custom', path: ['event_data_json'], message: 'Give either track_id or event_data_json, not both' });
+  }
+  if (trackEvent && event.track_id === undefined &&
+      (event.event_data_json === undefined || !hasTrackFilter(event.event_data_json))) {
+    ctx.addIssue({ code: 'custom', path: ['event_data_json'], message: 'Track events require a track_id filter' });
+  }
 })).min(1).max(32) });
+export type NativeEventParams = z.infer<typeof eventParams>;
+export function encodeEventParams(params: NativeEventParams) {
+  return { events: params.events.map(({ track_id, ...event }) =>
+    track_id === undefined ? event : { ...event, event_data_json: JSON.stringify({ track_id }) }) };
+}
 const pageLimit = z.number().int().min(1).max(500);
 
 interface ActionSpec {
@@ -92,7 +119,10 @@ const groups: Readonly<Record<string, Readonly<Record<string, ActionSpec>>>> = {
   },
   event_command: {
     subscribe: { command: 'SubscribeToEvents', params: eventParams },
-    poll: { command: 'PollEvents', params: empty },
+    poll: { command: 'PollEvents', params: z.strictObject({
+      timeout_ms: z.number().int().min(100).max(60_000).optional()
+        .describe('Maximum poll wait in milliseconds (100–60000); omitted uses the configured PTSL timeout.'),
+    }) },
     unsubscribe: { command: 'UnsubscribeFromEvents', params: eventParams },
     install_menu_handler: { command: 'InstallMenuHandler', params: z.strictObject({ menu_info: z.strictObject({
       menu_area: z.enum(['MArea_Import', 'MArea_Export']),

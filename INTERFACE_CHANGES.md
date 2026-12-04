@@ -10,6 +10,15 @@
 
 ## 记录
 
+- 2026-12-04 `main` [流程] `create_marker` 读回只比较调用方指定的字段；`edit_marker`、`delete_marker` 支持命名标尺标记，轨道标记仍明确拒绝。
+- 2026-12-04 `main` [改参数] `PollEvents` 的 `params.timeout_ms` 可选，范围为 100–60000 毫秒；到期返回 `events: []`、`timed_out: true`、`timeout_source: "client_deadline"` 和 `waited_ms`。
+- 2026-12-04 `main` [改参数/流程] `SubscribeToEvents` 的 `events` 必须非空，每项需有 `event_id`；轨道事件可传 `track_id`（编码进 `event_data_json`）。26.11.1 实机确认宿主接受 11 种事件订阅，但未观察到事件投递。
+- 2026-12-04 `main` [流程] 无外部渲染器时调用 `ShowRendererWindow` 会打开模态 I/O 设置并阻塞 PTSL；超时后按“取消”关闭，不要按 Esc。
+- 2026-12-04 `main` [流程] `transport_command stop` 在非停止状态发送，已停止时不发送。`stop`、`toggle_record_enable`、`play_half_speed`、`record_half_speed`、`begin_scrub`、`end_scrub` 发送后最多轮询读回 2.5 秒；超时只报告“已发送、状态未确认”，不要重发。`continue_scrub` 只返回状态快照，不标记为已验证。
+- 2026-12-04 `main` [改参数] `create_audio_clips` 的源范围位置必须是整数；字符串形式不被 Pro Tools 接受。
+- 2026-12-04 `main` [改权限] Pro Tools 26.11.1 会以私有 API 未启用拒绝 `BeginScrub`；`ClearSpecial` 会以 `Forbidden` 拒绝，不要依赖它执行。
+- 2026-12-04 `main` [流程] `CreateAudioClips` 创建的片段不进入撤销历史，且不能按 ID 删除；调用方不能假设可用常规撤销或按 ID 清理。
+- 2026-12-04 `main` [流程] 实机验证 `UndoAll` 后配对 `RedoAll` 可恢复状态；使用这组操作时应成对执行。
 - 2026-12-03 `main` [新增/改参数/流程] 26.11.1 描述符的 168 条 PTSL 命令中，161 条有专用工具或动作，7 条硬拦截。工具总数 70→75，新增 `get_media_info`、`delete_signal_paths`、`transport_command`、`event_command`、`get_batch_job_status`；既有工具保留旧参数，新原生动作使用 `action` 和 `params`。已接管的写命令不能走 `execute_command` 绕过检查。
   `event_command` 的动作共用同一连接，`poll` 打开限时服务端流。批创建、完成及取消仍拦截：描述符未给出可完整核验的批中命令绑定。运行 `npm run ptsl:coverage` 核对本机描述符及新增命令。
 - 2026-12-03 `main` [新增/改权限/流程] 新增只读离线 `inspect_automation_curve_file`（69→70），唯一必填参数 `file_path` 是绝对本地 `.json` 路径，不读取工程。成功返回有效校验及来源/精确性、会话/轨道/控件、时基/单位、点数/范围/分段与警告/限制；非法文件返回 `ok:false` 与无效校验。

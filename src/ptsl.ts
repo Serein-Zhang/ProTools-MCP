@@ -288,8 +288,9 @@ export class PtslClient implements PtslGateway {
     const connection = await this.connect();
     options.signal?.throwIfAborted();
     return new Promise((resolve, reject) => {
+      const startedAt = Date.now();
       const call = connection.client.makeServerStreamRequest(method.path, method.requestSerialize, method.responseDeserialize,
-        this.envelope(connection, command.id, json), { deadline: Date.now() + timeoutMs });
+        this.envelope(connection, command.id, json), { deadline: startedAt + timeoutMs });
       let settled = false;
       let latestHeader: JsonObject = {};
       const warnings: unknown[] = [];
@@ -307,7 +308,13 @@ export class PtslClient implements PtslGateway {
       const streamError = (message: string, cause?: unknown) => new PtslCommandError(`PTSL ${command.name}: ${message}.`,
         { command: command.name, outcome: 'unknown', header: latestHeader, warnings }, { cause });
       call.on('error', (error: grpc.ServiceError) => {
-        if (finish()) reject(streamError(`gRPC ${error.code}: ${error.details}`, error));
+        if (!finish()) return;
+        if (command.name === 'PollEvents' && error.code === grpc.status.DEADLINE_EXCEEDED) {
+          call.cancel();
+          resolve({ body: { events: [], timed_out: true, waited_ms: Date.now() - startedAt }, header: latestHeader, warnings });
+          return;
+        }
+        reject(streamError(`gRPC ${error.code}: ${error.details}`, error));
       });
       call.on('end', () => {
         if (finish()) reject(streamError('stream ended without a completed response'));

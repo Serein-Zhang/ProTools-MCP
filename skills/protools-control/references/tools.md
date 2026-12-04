@@ -40,7 +40,7 @@
 
 ### `create_signal_path_experimental`
 
-需 `routing`。`acknowledge_host_limitations` 可省略，传入时须为 `true`。`params:{name,type,format}` 使用目录定义的非 Unknown 原生枚举；Pro Tools 26.11 的 Bus 曾返回未实现，Renderer 类型要求内置 Renderer。它不建立外部 Atmos 映射；宿主回包或名称出现都不单独证明创建了新 ID。
+- 需 `routing`。`acknowledge_host_limitations` 可省略，传入时须为 `true`。`params:{name,type,format}` 使用目录定义的非 Unknown 原生枚举；Pro Tools 26.11.1 的 `SPType_Bus` 返回 `CEType_PT_UnsupportedCommand`，Renderer 类型要求内置 Renderer。它不建立外部 Atmos 映射；宿主回包或名称出现都不单独证明创建了新 ID。Bus 可通过 Pro Tools 的发送或输出选择器“新轨道…”创建；不要用通用 `execute_command` 重试。
 
 ### `ui_clip_gain_experimental`
 
@@ -165,6 +165,8 @@
 ### `get_clip_list`
 
 片段列表（素材库），含未使用的片段。行字段：`clip_id`、`clip_full_name`、`clip_root_name`、`clip_type`、`is_online`、`file_id`、`start_point`、`end_point`、`sync_point`、`original_timestamp_point`、`user_timestamp_point`、`src_start_point`、`src_end_point`。
+
+通过 `CreateAudioClips` 新建片段时，Pro Tools 26.11.1 不会把创建操作放进撤销历史；紧接着 `Undo` 会返回 `Nothing to undo`。PTSL 没有按片段 ID 删除片段的命令。**创建前先告知用户：片段会留在片段列表，只能在 Pro Tools 界面清理。**
 
 立体声和多声道素材在这里可能按声道分成多行（名字带 `.L`、`.R` 或 `.A1`、`.A2`），数数量时留意。
 
@@ -394,7 +396,7 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 ```
 
 - `action`：`cut`、`copy`、`paste`、`clear`、`trim`、`duplicate`、`repeat`、`consolidate`、`group`、`ungroup`、`ungroup_all`、`regroup`、`fades`。
-- 另有新增动作：`cut_special`、`copy_special`、`clear_special`、`paste_special`、`spot`、`rename_selected_clip`、`create_audio_clips`。
+- `clear_special` 在 Pro Tools 26.11.1 上，即使选中完整片段并处于 Slip 模式也会因命令当前禁用而被拒；该情况下用 `clear` 替代。
 - `expected_selection` 要和此刻的编辑选区**完全相同**（起止 sample 和轨道 ID 集合）。不同就拒绝，什么都不发。所以调用顺序固定为：`select_tracks` → `set_timeline_selection` → `get_edit_selection` → 把读到的三个值原样填进来。
 - `repeat` 另需 `repeats`（1–1000）。
 - `fades` 另需 `fade_preset_name` 和 `auto_adjust_bounds`（布尔）。预设名是 `~/Documents/Pro Tools/Fade Presets/Batch Fade/` 里的文件名去掉 `.fdpreset`，出厂自带 `Only New Fades`、`Only Fade Ins`、`Only Fade Outs`、`Only Crossfades`。它在选区内**每个**片段边界上建淡变，淡变长度等于选区长度，所以头尾各选一小段分别做。
@@ -487,13 +489,14 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 - `export_mix` / `bounce_track` 返回 `output_check`：目标目录里新写出或变化的文件，WAV 附声道数、采样率、位深、时长。以它为准，不以“主机说完成”为准。
 - 等待超时不代表失败，Pro Tools 可能还在导。**不要重发。**
 - 导入多声道 WAV 时留意返回里的 `import_notes`。
-- 新增动作：`refresh_target_audio_files`、`refresh_all_modified_audio_files`、`enable_cue_pro_video_plugin`、`update_video`。
+- 26.11.1 实测：对未修改文件执行 `refresh_target_audio_files` 返回 `success_count 0`、`failure_count 1`，宿主不提供单项错误码。不要推断具体失败原因，也不要盲目重试未修改文件；只有确认文件确有外部修改时才刷新，并报告原始计数。
+- `enable_cue_pro_video_plugin`、`update_video`、`refresh_all_modified_audio_files` 在 26.11.1 上被主机接受，但其效果无法通过 PTSL 读回；只报告主机接受，不报告效果已验证。
 
 ### `history_command`
 
-权限 `editing`。`action`：`undo` / `redo`，`levels` 1–100（默认 1）。返回被撤销的操作名。
+权限 `editing`。`action`：`undo` / `redo`，`levels` 1–100（默认 1）。返回被撤销的操作名。26.11.1 上无可撤销内容时 `Undo` 返回 `Nothing to undo`。
 
-新增动作：`undo_all`、`redo_all`、`clear_undo_queue`。`clear_undo_queue` 清空整个撤销队列，不可逆，执行前先问用户。
+新增动作：`undo_all`、`redo_all`、`clear_undo_queue`。26.11.1 实测 `UndoAll` / `RedoAll` 成对可恢复；`UndoAll` 会撤掉整个撤销队列，使用前先告诉用户影响范围，且只有中间没有其他编辑时才用 `RedoAll` 恢复。队列为空时 `ClearUndoQueue` 返回 `CEType_PT_CannotBeDone: Nothing to clear`；清空非空队列不可逆，执行前先问用户。
 
 撤销历史是你和用户共用的，撤的可能是用户手动做的那一步。只在两种情况下用：用户明确让你撤销；你刚做的一步错了、而且确认中间没有别的操作。先看返回的 `operations` 是不是你以为的那一步。
 
@@ -592,9 +595,10 @@ npm run call -- inspect_automation_curve_file '{"file_path":"/absolute/path/to/c
 
 - 媒体：`get_media_info`（action `get_file_location`、`get_media_file_info`），只读。
 - 信号路径：`delete_signal_paths`（action `delete`），破坏性，批量删除需 `confirm:true`，带 `expected_session_path`。
-- 走带：`transport_command`（`play_half_speed`、`toggle_record_enable`、`record_half_speed`、`begin_scrub`、`continue_scrub`、`end_scrub`）。录音相关动作需 `confirm:true`；scrub 按 begin → continue → end 收尾。
-- 事件：`event_command`（`subscribe`、`poll`、`unsubscribe`、`install_menu_handler`、`uninstall_menu_handler`）。事件 ID 限于 `EId_SessionOpened`、`EId_SessionCreated`、`EId_SessionClosed`、`EId_MenuItemSelected`、`EId_BatchJobStatusChanged` 和七个轨道事件（`EId_TrackRecordEnabledStateChanged`、`EId_TrackInputMonitorStateChanged`、`EId_TrackSoloStateChanged`、`EId_TrackMuteStateChanged`、`EId_TrackNameChanged`、`EId_TrackMainOutChanged`、`EId_TrackDeleted`）。轨道事件的 `event_data_json` 必须是带 `track_id` 的编码对象，例如 `{"track_id":"…"}`。
-- 实测（`EId_TrackNameChanged` 加有效 `track_id` 过滤）：`subscribe` 与 `unsubscribe` 成功；在测试轨改名后核对并已恢复原名；但 `poll` 在 4.5 秒后 gRPC 超时，没有投递任何事件。
-- 因此不能据此断定"无事件"就是轨道没有变化、或事件不受支持：超时与空结果无法区分。订阅成功不代表收到事件，只有 `poll` 实际返回了事件才能说收到。
+- 26.11.1 实测：删除不存在的路径名返回 `CEType_PT_CannotBeDone`，并带 `CEType_PT_InvalidParameter` 警告。重读 `get_signal_paths` 确认准确名称后再决定是否删除。
+- 走带：`transport_command`（`play_half_speed`、`toggle_record_enable`、`record_half_speed`、`begin_scrub`、`continue_scrub`、`end_scrub`）。录音相关动作需 `confirm:true`；scrub 按 begin → continue → end 收尾。26.11.1 上 `BeginScrub` 因 Avid Private API 未启用而返回 `CEType_PT_CannotBeDone`，停止调用，不尝试启用或绕过；`ContinueScrub` / `EndScrub` 未能实测。
+- 事件：`event_command`（`subscribe`、`poll`、`unsubscribe`、`install_menu_handler`、`uninstall_menu_handler`）。`subscribe` / `unsubscribe` 的 `events` 必须是非空数组，每项包含 `event_id`，可选 `event_data_json`。实测接受的 11 种 ID 为 `EId_SessionOpened`、`EId_SessionCreated`、`EId_SessionClosed`、`EId_MenuItemSelected`，以及七个轨道事件（`EId_TrackRecordEnabledStateChanged`、`EId_TrackInputMonitorStateChanged`、`EId_TrackSoloStateChanged`、`EId_TrackMuteStateChanged`、`EId_TrackNameChanged`、`EId_TrackMainOutChanged`、`EId_TrackDeleted`）。`EId_BatchJobStatusChanged` 保留在参数枚举中，但尚未验证；`EId_Unknown` 不支持。
+- 轨道事件必须带 `track_id` 过滤，可直接传 `{ "event_id": "EId_TrackNameChanged", "track_id": "<轨道 ID>" }`，工具会编码为 `event_data_json:"{\"track_id\":\"<轨道 ID>\"}"`；也可直接传该编码 JSON 字符串。二者不能同时给。
+- 在线实测：有效轨道过滤下 `subscribe` / `unsubscribe` 均成功。26.11.1 上订阅被接受，但对已订阅轨道的改名、删除操作，`PollEvents` 和流式通道都没有收到事件；事件投递尚未观察到，不要依赖事件通知，改用相应只读工具核对当前状态。
 - `install_menu_handler` 与 `uninstall_menu_handler` 的返回表明 Avid 私有 API 未获授权，不能当作可用的菜单集成。
 - 批处理：`get_batch_job_status`（action `get_status`），只读。批处理的 create / complete / cancel 仍然硬拦截。

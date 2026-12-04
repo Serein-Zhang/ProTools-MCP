@@ -94,6 +94,18 @@ class Fixture implements PtslGateway {
 }
 type PslResultCompat = PtslResult;
 function fixtureMarker(): Row { return { number: 1, name: 'Mark', start_time: '0', end_time: '0', reference: 'MLReference_Absolute', time_properties: 'TProperties_Marker', location: 'MarkerLocation_NamedRuler', track_name: 'Markers', color_index: 5, general_properties: general, comments: 'Keep' }; }
+function fixturePTSL2611CreatedMarker(): Row {
+  return {
+    number: 9800, name: 'MCP_TEST_PTSL_26',
+    location: 'MarkerLocation_NamedRuler', track_name: '标记点 2',
+    reference: 'MLReference_Absolute', start_time: '96000', end_time: '96000',
+    time_properties: 'TProperties_Marker',
+    general_properties: { ...general, window_configuration_index: 0, window_configuration_name: '（无）' },
+    comments: '', color_index: 13,
+    start_timecode: '01:00:02:00', end_timecode: '01:00:02:00',
+  };
+}
+
 
 test('default service blocks every mutation before contacting Pro Tools', async () => {
   const f = new Fixture(); const s = new ProToolsService(f);
@@ -149,16 +161,84 @@ test('selection uses live rate, verifies actual selection and never retries fail
   assert.equal(f.calls.slice(count).filter(c => c.command === 'SetTimelineSelection').length, 1);
 });
 
-test('armed and unstable transport never toggles; play/stop are idempotent and verified', async () => {
-  const f = new Fixture(); const s = new ProToolsService(f, { permissions: ['transport'] }); const args = { expected_session_path: sessionPath };
+test('stop sends from any active state, waits for stopped readback, and keeps play guarded while armed', async () => {
+  const f = new Fixture(); const host = fakeHost(); const s = new ProToolsService(f, { permissions: ['transport'], host });
+  const args = { expected_session_path: sessionPath };
   f.armed = true; await assert.rejects(s.execute('play', args), /record-armed/);
-  f.armed = false; f.state = 'TState_TransportRecording'; await assert.rejects(s.execute('stop', args), /recording/);
-  f.state = 'TState_TransportStopped';
+  assert.equal(f.calls.filter(c => c.command === 'TogglePlayState').length, 0);
+  f.state = 'TState_TransportRecording';
+  let stopSent = false; let postStopReads = 0;
+  f.hook = command => {
+    if (command === 'TogglePlayState') stopSent = true;
+    if (command === 'GetTransportState' && stopSent) {
+      postStopReads++;
+      f.state = postStopReads < 3 ? 'TState_TransportIsCued' : 'TState_TransportStopped';
+    }
+  };
+  const recordingStop = await s.execute('stop', args);
+  assert.equal(recordingStop.changed, true);
+  assert.equal((recordingStop.transport as Row).state, 'TState_TransportStopped');
+  assert.equal(host.t, 200);
+  assert.equal(f.calls.filter(c => c.command === 'TogglePlayState').length, 1);
+  f.hook = undefined;
+  for (const state of ['TState_TransportIsCued', 'TState_TransportPlayingHalfSpeed', 'TState_TransportScrub']) {
+    f.state = state;
+    const result = await s.execute('stop', args);
+    assert.equal(result.changed, true);
+    assert.equal((result.transport as Row).state, 'TState_TransportStopped');
+  }
   assert.equal((await s.execute('stop', args)).changed, false);
+  await assert.rejects(s.execute('play', args), /record-armed/);
+  f.armed = false;
   assert.equal((await s.execute('play', args)).changed, true);
   assert.equal((await s.execute('play', args)).changed, false);
-  assert.equal(f.calls.filter(c => c.command === 'TogglePlayState').length, 1);
-  f.ignoreMutation = true; await assert.rejects(s.execute('stop', args), /readback did not match/);
+  const beforeUnconfirmedStop = f.calls.filter(c => c.command === 'TogglePlayState').length;
+  f.ignoreMutation = true;
+  await assert.rejects(s.execute('stop', args), /Stop was sent.*unconfirmed/);
+  assert.equal(f.calls.filter(c => c.command === 'TogglePlayState').length, beforeUnconfirmedStop + 1);
+  assert.equal(host.t, 2700);
+});
+
+test('transport writes poll until record-arm and half-speed states settle', async () => {
+  const f = new Fixture(); const host = fakeHost();
+  const s = new ProToolsService(f, { permissions: ['recording', 'transport'], host });
+  let toggleCount = 0; let expectedArmed = false; let armedReads = 0;
+  let halfSpeedSent = false; let halfSpeedReads = 0;
+  f.genericHook = command => {
+    if (command.name === 'ToggleRecordEnable') {
+      toggleCount++;
+      expectedArmed = toggleCount % 2 === 1;
+      armedReads = 0;
+    }
+    if (command.name === 'PlayHalfSpeed') {
+      halfSpeedSent = true;
+      halfSpeedReads = 0;
+    }
+  };
+  f.hook = command => {
+    if (command === 'GetTransportArmed' && toggleCount > 0 && toggleCount <= 2) {
+      armedReads++;
+      f.armed = armedReads >= 2 ? expectedArmed : !expectedArmed;
+    }
+    if (command === 'GetTransportState' && halfSpeedSent) {
+      halfSpeedReads++;
+      f.state = halfSpeedReads >= 2 ? 'TState_TransportPlayingHalfSpeed' : 'TState_TransportIsCued';
+    }
+  };
+  const expected_session_path = sessionPath;
+  const arm = await s.execute('transport_command', { action: 'toggle_record_enable', params: {}, confirm: true, expected_session_path });
+  assert.equal(arm.verified, true);
+  assert.equal((arm.readback as Row).record_armed, true);
+  assert.equal(host.t, 100);
+  const disarm = await s.execute('transport_command', { action: 'toggle_record_enable', params: {}, confirm: true, expected_session_path });
+  assert.equal(disarm.verified, true);
+  assert.equal((disarm.readback as Row).record_armed, false);
+  assert.equal(host.t, 200);
+  const halfSpeed = await s.execute('transport_command', { action: 'play_half_speed', params: {}, expected_session_path });
+  assert.equal(halfSpeed.verified, true);
+  assert.equal((halfSpeed.readback as Row).state, 'TState_TransportPlayingHalfSpeed');
+  assert.equal(host.t, 300);
+  assert.deepEqual(f.genericCalls.map(c => c.command.name), ['ToggleRecordEnable', 'ToggleRecordEnable', 'PlayHalfSpeed']);
 });
 
 test('marker creation avoids collisions, verifies samples from session origin and restores selection', async () => {
@@ -219,12 +299,36 @@ test('marker metadata edit preserves unspecified fields and deletion verifies ab
 test('marker mutation refuses track markers and detects concurrent target changes', async () => {
   const f = new Fixture(); f.markers = [{ ...fixtureMarker(), location: 'MarkerLocation_Track' }]; const s = new ProToolsService(f, { permissions: ['markers'] });
   const args = { expected_session_path: sessionPath, number: 1, name: 'Updated' };
-  await assert.rejects(s.execute('edit_marker', args), /main-ruler/);
-  f.markers = [fixtureMarker()]; let reads = 0;
-  f.hook = c => { if (c === 'GetMemoryLocations' && ++reads === 2) f.markers[0]!.name = 'User changed'; };
-  await assert.rejects(s.execute('edit_marker', args), /changed during preflight/);
-  assert.ok(f.calls.every(c => c.command !== 'EditMemoryLocation'));
+  await assert.rejects(s.execute('edit_marker', args), /track markers are excluded/);
+  for (const change of [{ name: 'User changed' }, { start_time: '1' }]) {
+    const changed = new Fixture(); changed.markers = [fixtureMarker()]; let reads = 0;
+    changed.hook = c => { if (c === 'GetMemoryLocations' && ++reads === 2) Object.assign(changed.markers[0]!, change); };
+    await assert.rejects(new ProToolsService(changed, { permissions: ['markers'] }).execute('edit_marker', args), /changed during preflight/);
+    assert.ok(changed.calls.every(c => c.command !== 'EditMemoryLocation'));
+  }
 });
+test('Pro Tools 26.11 named-ruler snapshots support exact-number edit and delete', async () => {
+  const f = new Fixture();
+  const unrelated = { ...fixtureMarker(), name: 'Unchanged' };
+  const unrelatedSnapshot = structuredClone(unrelated);
+  f.markers = [fixturePTSL2611CreatedMarker(), unrelated];
+  const s = new ProToolsService(f, { permissions: ['markers'] });
+  const args = { expected_session_path: sessionPath, number: 9800 };
+  assert.equal((await s.execute('edit_marker', { ...args, name: 'Renamed' })).changed, true);
+  const edit = f.calls.find(c => c.command === 'EditMemoryLocation')!.body;
+  assert.equal(edit.number, 9800);
+  assert.equal(edit.name, 'Renamed');
+  assert.equal(edit.start_time, '96000');
+  assert.equal(edit.end_time, '96000');
+  assert.equal(edit.location, 'MarkerLocation_NamedRuler');
+  assert.equal(edit.track_name, '标记点 2');
+  assert.deepEqual(f.markers[1], unrelatedSnapshot);
+  assert.equal((await s.execute('delete_marker', args)).deleted_number, 9800);
+  const clear = f.calls.find(c => c.command === 'ClearMemoryLocation')!.body;
+  assert.deepEqual(clear.location_list, [9800]);
+  assert.deepEqual(f.markers, [unrelatedSnapshot]);
+});
+
 
 test('malformed or truncated paging cannot claim complete results', async () => {
   const f = new Fixture(); const base = f.request.bind(f);
@@ -250,9 +354,45 @@ test('edit readback detects unexpected changes to omitted fields and general pro
   }
 });
 
-test('create readback detects unexpected ruler, reference, type and saved UI properties', async () => {
-  for (const corruption of [{ location: 'MarkerLocation_Track' }, { reference: 'MLReference_BarBeat' },
-    { time_properties: 'TProperties_Selection' }, { general_properties: { ...general, track_heights: true } }]) {
+test('create readback accepts Pro Tools 26.11 marker-ruler normalization', async () => {
+  const f = new Fixture(); const base = f.request.bind(f);
+  f.request = async (command, body) => {
+    const result = await base(command, body);
+    if (command === 'CreateMemoryLocation') Object.assign(f.markers[0]!, {
+      location: 'MarkerLocation_NamedRuler',
+      track_name: '标记点 2',
+      reference: 'MLReference_Absolute',
+      start_time: '96000',
+      end_time: '96000',
+      time_properties: 'TProperties_Marker',
+      general_properties: { ...general, window_configuration_index: 0, window_configuration_name: '（无）' },
+      comments: '',
+      color_index: 13,
+      start_timecode: '01:00:02:00',
+      end_timecode: '01:00:02:00',
+    });
+    return result;
+  };
+  const result = await new ProToolsService(f, { permissions: ['markers'] }).execute('create_marker', {
+    expected_session_path: sessionPath, number: 9800, name: 'MCP_TEST_PTSL_26', start_time: '01:00:02:00',
+  });
+  assert.equal(result.changed, true);
+  assert.equal(result.timeline_selection_restored, true);
+  assert.deepEqual(result.marker, f.markers[0]);
+  assert.equal(f.markers[0]!.location, 'MarkerLocation_NamedRuler');
+  assert.equal(f.markers[0]!.track_name, '标记点 2');
+  assert.equal(f.markers[0]!.start_time, '96000');
+  assert.equal(f.markers[0]!.end_time, '96000');
+  assert.deepEqual(f.selection, selected);
+});
+
+test('create readback rejects mismatches in caller-specified fields', async () => {
+  const cases: Array<{ args: Row; corruption: Row }> = [
+    { args: { number: 1, name: 'Marker', start_time: '01:00:00:00' }, corruption: { name: 'Wrong name' } },
+    { args: { number: 1, name: 'Marker', start_time: '01:00:00:00' }, corruption: { end_time: '1' } },
+    { args: { number: 1, name: 'Marker', comments: 'Expected', start_time: '01:00:00:00' }, corruption: { comments: 'Lost' } },
+  ];
+  for (const { args, corruption } of cases) {
     const f = new Fixture(); const base = f.request.bind(f);
     f.request = async (command, body) => {
       const result = await base(command, body);
@@ -260,10 +400,9 @@ test('create readback detects unexpected ruler, reference, type and saved UI pro
       return result;
     };
     await assert.rejects(new ProToolsService(f, { permissions: ['markers'] }).execute('create_marker', {
-      expected_session_path: sessionPath, number: 1, name: 'Marker', start_time: '01:00:00:00',
+      expected_session_path: sessionPath, ...args,
     }), /Marker readback did not match/);
     assert.deepEqual(f.selection, selected);
-    assert.equal(f.markers.length, 1, 'A failed readback must not automatically undo/delete the marker');
   }
 });
 
@@ -430,14 +569,20 @@ test('generic unexpected session switch invalidates result; Close needs confirme
   await assert.rejects(service.execute('execute_command', { command: 'CloseSession', expected_session_path: sessionPath }), /host is not ready/);
 });
 
-test('generic writes never retry and transport permission cannot trigger armed recording', async () => {
-  const f = new Fixture(); const service = new ProToolsService(f, { catalog: catalogFixture(), permissions: ['advanced', 'transport'] });
+test('generic writes never retry; armed transport cannot start, but active TogglePlayState can stop', async () => {
+  const f = new Fixture(); const service = new ProToolsService(f, { catalog: catalogFixture(), permissions: ['advanced', 'transport'], host: fakeHost() });
   f.genericHook = () => { throw new Error('Timeout: write outcome unknown'); };
   await assert.rejects(service.execute('execute_command', { command: 'OpaqueFutureCommand', expected_session_path: sessionPath }), /outcome unknown/);
   assert.equal(f.genericCalls.length, 1);
   f.armed = true;
   await assert.rejects(service.execute('execute_command', { command: 'TogglePlayState', expected_session_path: sessionPath }), /record-armed/);
   assert.equal(f.genericCalls.length, 1);
+  f.state = 'TState_TransportRecording';
+  f.genericHook = command => { if (command.name === 'TogglePlayState') f.state = 'TState_TransportStopped'; };
+  const stop = await service.execute('execute_command', { command: 'TogglePlayState', expected_session_path: sessionPath });
+  assert.equal(stop.verified, true);
+  assert.equal((stop.transport as Row).state, 'TState_TransportStopped');
+  assert.equal(f.genericCalls.filter(c => c.command.name === 'TogglePlayState').length, 1);
 });
 test('generic unknown write timeout blocks retries but allows reads and exact task completion to release', async () => {
   const f = new Fixture();
@@ -905,12 +1050,17 @@ test('a failed write reports the session that is actually open', async () => {
   assert.equal(offline!.currentSession, undefined);
 });
 
-test('the default marker ruler is recognized under a localized name, and other named rulers stay excluded', async () => {
+test('marker deletion supports default and secondary named rulers', async () => {
   const f = new Fixture(); const s = new ProToolsService(f, { permissions: ['markers'] });
-  f.markers = [{ ...fixtureMarker(), track_name: '标记点' }, { ...fixtureMarker(), number: 2, track_name: '标记点 2' }, { ...fixtureMarker(), number: 3, track_name: 'Markers 2' }];
-  assert.equal((await s.execute('delete_marker', { expected_session_path: sessionPath, number: 1 })).deleted_number, 1);
-  for (const number of [2, 3]) await assert.rejects(s.execute('delete_marker', { expected_session_path: sessionPath, number }), /main-ruler/);
-  assert.deepEqual(f.markers.map(m => m.number), [2, 3]);
+  f.markers = [
+    { ...fixtureMarker(), track_name: '标记点' },
+    { ...fixtureMarker(), number: 2, track_name: '标记点 2' },
+    { ...fixtureMarker(), number: 3, track_name: '标记点 3' },
+  ];
+  for (const number of [1, 2, 3]) {
+    assert.equal((await s.execute('delete_marker', { expected_session_path: sessionPath, number })).deleted_number, number);
+  }
+  assert.deepEqual(f.markers, []);
 });
 
 function folderFixture(): Fixture {

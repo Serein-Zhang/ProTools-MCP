@@ -5,7 +5,6 @@ type Row = Record<string, unknown>;
 type CommandName = Parameters<PtslGateway['request']>[0];
 export interface MarkerPage { rows: Row[]; complete: boolean; total: number | null }
 
-export const MAIN_MARKER_RULER_NAMES = new Set(['Markers', '标记点']);
 
 export interface MarkerContext {
   request(command: CommandName, body?: Row): Promise<Row>;
@@ -100,7 +99,13 @@ export class MarkerTools {
       marker = after.rows.find(r => r.number === number);
       let mismatch = !after.complete || !marker;
       if (marker) {
-        for (const key of ['name', 'comments']) if (body[key] !== undefined && marker[key] !== body[key]) mismatch = true;
+        if (operation === 'create_marker') {
+          for (const key of ['name', 'comments']) {
+            if (args[key] !== undefined && marker[key] !== args[key]) mismatch = true;
+          }
+        } else {
+          for (const key of ['name', 'comments']) if (body[key] !== undefined && marker[key] !== body[key]) mismatch = true;
+        }
         if (expectedSample !== undefined && (String(marker.start_time) !== expectedSample || String(marker.end_time) !== expectedSample)) mismatch = true;
         if (existing) {
           for (const key of ['location', 'track_name', 'reference', 'time_properties', 'color_index', 'general_properties']) {
@@ -109,12 +114,6 @@ export class MarkerTools {
           for (const key of ['name', 'comments', 'start_time', 'end_time']) {
             const requested = key === 'end_time' ? args.start_time : args[key];
             if (requested === undefined && existing[key] !== marker[key]) mismatch = true;
-          }
-        } else {
-          if (!this.isMainRulerMarker(marker) || !['MLReference_Absolute', 'MLR_Absolute'].includes(String(marker.reference)) || !['TProperties_Marker', 'TP_Marker'].includes(String(marker.time_properties))) mismatch = true;
-          const general = rec(marker.general_properties);
-          for (const key of ['zoom_settings', 'pre_post_roll_times', 'track_visibility', 'track_heights', 'group_enables', 'window_configuration']) {
-            if (general[key] !== false) mismatch = true;
           }
         }
       }
@@ -127,17 +126,27 @@ export class MarkerTools {
   }
 
   async assertMarkerUnchanged(number: number, expected: Row | undefined): Promise<void> {
+    if (expected) {
+      const keys = ['name', 'start_time', 'end_time', 'location'];
+      if (expected.location === 'MarkerLocation_NamedRuler') keys.push('track_name');
+      const missing = keys.filter(key => expected[key] === undefined || expected[key] === null);
+      if (missing.length) throw new Error(`Incomplete marker snapshot: ${missing.join(', ')}; refusing mutation`);
+      if (typeof expected.name !== 'string' ||
+          (expected.location === 'MarkerLocation_NamedRuler' &&
+            (typeof expected.track_name !== 'string' || !expected.track_name.trim()))) {
+        throw new Error('Incomplete marker snapshot: name or ruler; refusing mutation');
+      }
+    }
     const page = await this.context.collect('GetMemoryLocations', 'memory_locations');
     const current = page.rows.find(r => r.number === number);
     if (!page.complete || JSON.stringify(current) !== JSON.stringify(expected)) throw new Error('Marker changed during preflight; no marker command sent');
   }
 
   isMainRulerMarker(marker: Row): boolean {
-    // Current hosts report the default marker ruler as a named ruler whose name is localized
-    // ("Markers", "标记点"). Only names observed from a real host are accepted; additional
-    // rulers ("Markers 2", user-named) and track markers stay excluded.
-    return ['MarkerLocation_MainRuler', 'MLC_MainRuler'].includes(String(marker.location)) ||
-      (marker.location === 'MarkerLocation_NamedRuler' && MAIN_MARKER_RULER_NAMES.has(String(marker.track_name)));
+    // Pro Tools 26.11 reports the default ruler ("标记点") and secondary named
+    // rulers ("标记点 2", "标记点 3") as MarkerLocation_NamedRuler.
+    // Keep track markers excluded because track-specific targeting is not modeled.
+    return ['MarkerLocation_MainRuler', 'MLC_MainRuler', 'MarkerLocation_NamedRuler'].includes(String(marker.location));
   }
 
   async restoreSelection(before: Row): Promise<void> {

@@ -13,8 +13,9 @@ const events = { events: [{ event_id: 'EId_SessionOpened' }] };
 class EventGateway implements PtslGateway {
   readonly typedCalls: TypedCommand[] = [];
   readonly unaryCalls: Array<{ command: NativeCommand; body: Row }> = [];
-  readonly streamCalls: Array<{ command: NativeCommand; body: Row }> = [];
+  readonly streamCalls: Array<{ command: NativeCommand; body: Row; options: { timeoutMs?: number; signal?: AbortSignal } }> = [];
   readonly event = { event_id: 'EId_SessionOpened', event_data_json: '{}' };
+  streamResponse: PtslResult | undefined;
 
   close(): void {}
 
@@ -31,9 +32,10 @@ class EventGateway implements PtslGateway {
     return { body: {}, header: { status: 3 }, warnings: [] };
   }
 
-  async requestKnownCommandStream(command: NativeCommand, body: Row = {}): Promise<PtslResult> {
-    this.streamCalls.push({ command, body });
-    return { body: { event: this.event }, header: { status: 3 }, warnings: [] };
+  async requestKnownCommandStream(command: NativeCommand, body: Row = {},
+    options: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<PtslResult> {
+    this.streamCalls.push({ command, body, options });
+    return this.streamResponse ?? { body: { event: this.event }, header: { status: 3 }, warnings: [] };
   }
 }
 
@@ -60,17 +62,97 @@ test('event subscribe and unsubscribe use unary dispatch while poll streams the 
   const service = new ProToolsService(gateway, { permissions: ['advanced'] });
 
   await service.execute('event_command', { action: 'subscribe', params: events, expected_session_path: sessionPath });
-  const polled = await service.execute('event_command', { action: 'poll', expected_session_path: sessionPath });
+  const polled = await service.execute('event_command', {
+    action: 'poll', params: { timeout_ms: 250 }, expected_session_path: sessionPath,
+  });
   await service.execute('event_command', { action: 'unsubscribe', params: events, expected_session_path: sessionPath });
 
   assert.deepEqual(gateway.unaryCalls.map(({ command, body }) => ({ command, body })), [
     { command: { id: 132, name: 'SubscribeToEvents', effect: 'advanced' }, body: events },
     { command: { id: 136, name: 'UnsubscribeFromEvents', effect: 'advanced' }, body: events },
   ]);
-  assert.deepEqual(gateway.streamCalls, [{
+  assert.deepEqual(gateway.streamCalls.map(({ command, body }) => ({ command, body })), [{
     command: { id: 135, name: 'PollEvents', effect: 'advanced' }, body: {},
   }]);
+  assert.equal(gateway.streamCalls[0]?.options.timeoutMs, 250);
   assert.deepEqual(polled.event, gateway.event);
+  for (const timeout_ms of [99, 60_001]) {
+    await assert.rejects(service.execute('event_command', {
+      action: 'poll', params: { timeout_ms }, expected_session_path: sessionPath,
+    }));
+  }
+  assert.equal(gateway.streamCalls.length, 1);
+});
+test('track event filters accept direct track_id and encode it as event_data_json', async () => {
+  const gateway = new EventGateway();
+  const service = new ProToolsService(gateway, { permissions: ['advanced'] });
+  const params = { events: [
+    { event_id: 'EId_TrackNameChanged', track_id: 'track-7' },
+    { event_id: 'EId_TrackMuteStateChanged', event_data_json: '{"track_id":"track-8"}' },
+  ] };
+
+  await service.execute('event_command', { action: 'subscribe', params, expected_session_path: sessionPath });
+  await service.execute('event_command', { action: 'unsubscribe', params, expected_session_path: sessionPath });
+
+  const body = { events: [
+    { event_id: 'EId_TrackNameChanged', event_data_json: '{"track_id":"track-7"}' },
+    { event_id: 'EId_TrackMuteStateChanged', event_data_json: '{"track_id":"track-8"}' },
+  ] };
+  assert.deepEqual(gateway.unaryCalls.map(({ body: sent }) => sent), [body, body]);
+});
+
+test('event actions reject empty, unknown, and unfiltered track subscriptions but retain unverified IDs', async () => {
+  const gateway = new EventGateway();
+  const service = new ProToolsService(gateway, { permissions: ['advanced'] });
+  for (const events of [
+    [],
+    [{ event_id: 'EId_Unknown' }],
+    [{ event_id: 'EId_TrackNameChanged' }],
+    [{ event_id: 'EId_TrackNameChanged', event_data_json: '{"other":"value"}' }],
+    [{ event_id: 'EId_TrackNameChanged', track_id: 'track-1', event_data_json: '{"track_id":"track-1"}' }],
+    [{ event_id: 'EId_SessionOpened', track_id: 'track-1' }],
+  ]) {
+    await assert.rejects(service.execute('event_command', {
+      action: 'subscribe', params: { events }, expected_session_path: sessionPath,
+    }));
+  }
+  assert.equal(gateway.unaryCalls.length, 0);
+
+  await service.execute('event_command', {
+    action: 'subscribe', params: { events: [{ event_id: 'EId_BatchJobStatusChanged' }] }, expected_session_path: sessionPath,
+  });
+  assert.deepEqual(gateway.unaryCalls[0]?.body, { events: [{ event_id: 'EId_BatchJobStatusChanged' }] });
+});
+
+test('event poll identifies timeout as a client deadline, not host-confirmed emptiness', async () => {
+  const gateway = new EventGateway();
+  gateway.streamResponse = { body: { events: [], timed_out: true, waited_ms: 249 }, header: {}, warnings: [] };
+  const service = new ProToolsService(gateway, { permissions: ['advanced'] });
+
+  const polled = await service.execute('event_command', {
+    action: 'poll', params: { timeout_ms: 250 }, expected_session_path: sessionPath,
+  });
+
+  assert.deepEqual(polled.events, []);
+  assert.equal(polled.timed_out, true);
+  assert.equal(polled.timeout_source, 'client_deadline');
+});
+
+test('event poll exposes timeout metadata when no event arrives', async () => {
+  const gateway = new EventGateway();
+  gateway.streamResponse = { body: { events: [], timed_out: true, waited_ms: 249 }, header: {}, warnings: [] };
+  const service = new ProToolsService(gateway, { permissions: ['advanced'] });
+
+  const polled = await service.execute('event_command', {
+    action: 'poll', params: { timeout_ms: 250 }, expected_session_path: sessionPath,
+  });
+
+  assert.deepEqual(polled.events, []);
+  assert.equal(polled.timed_out, true);
+  assert.equal(polled.waited_ms, 249);
+  assert.equal(polled.timeout_source, 'client_deadline');
+  assert.deepEqual(gateway.streamCalls[0]?.body, {});
+  assert.equal(gateway.streamCalls[0]?.options.timeoutMs, 250);
 });
 
 test('event actions reject a mismatched session path and require advanced permission before dispatch', async () => {

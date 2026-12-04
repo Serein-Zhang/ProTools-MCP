@@ -156,6 +156,45 @@ test('a signal already aborted before the call does not register or contact the 
   assert.deepEqual(f.streamRequests, []);
 });
 
+test('PollEvents deadline returns an empty timed-out result with the elapsed wait', { timeout: 8_000 }, async (t) => {
+  const f = await fixture(t, () => {});
+  const result = await f.client.requestKnownCommandStream(pollEvents, {}, { timeoutMs: 100 });
+
+  assert.deepEqual(result.body.events, []);
+  assert.equal(result.body.timed_out, true);
+  assert.equal(typeof result.body.waited_ms, 'number');
+  assert.ok((result.body.waited_ms as number) >= 50 && (result.body.waited_ms as number) < 2_000);
+  assert.deepEqual(result.warnings, []);
+});
+
+test('PollEvents non-deadline gRPC errors remain errors', { timeout: 8_000 }, async (t) => {
+  const f = await fixture(t, (call) => {
+    call.emit('error', Object.assign(new Error('server unavailable'), {
+      code: grpc.status.UNAVAILABLE, details: 'server unavailable',
+    }));
+  });
+
+  await assert.rejects(f.client.requestKnownCommandStream(pollEvents, {}, { timeoutMs: 1_000 }), (error: unknown) => {
+    assert.ok(error instanceof PtslCommandError);
+    assert.equal(error.command, 'PollEvents');
+    assert.match(error.message, /gRPC/);
+    assert.doesNotMatch(error.message, /deadline exceeded/i);
+    return true;
+  });
+});
+
+test('other streaming commands still fail on deadline', { timeout: 8_000 }, async (t) => {
+  const subscribeEvents = { id: 132, name: 'SubscribeToEvents', effect: 'advanced' };
+  const f = await fixture(t, () => {});
+
+  await assert.rejects(f.client.requestKnownCommandStream(subscribeEvents, {}, { timeoutMs: 100 }), (error: unknown) => {
+    assert.ok(error instanceof PtslCommandError);
+    assert.equal(error.command, 'SubscribeToEvents');
+    assert.match(error.message, /gRPC 4: Deadline exceeded/i);
+    return true;
+  });
+});
+
 test('retains the native error, warning, partial body and task header from a failed stream', { timeout: 8_000 }, async (t) => {
   const warning = { command_error_type: 'notice', command_error_message: 'Partial event data', is_warning: true };
   const failure = { command_error_type: 'CEType_PT_UnknownError', command_error_message: 'Native poll failed', is_warning: false };

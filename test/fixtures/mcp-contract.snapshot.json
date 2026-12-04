@@ -1488,7 +1488,7 @@
                             "SFormat_2_1",
                             "SFormat_Overhead"
                           ],
-                          "description": "Enum ptsl.StemFormat from the descriptor; support of every listed format is not established."
+                          "description": "Enum ptsl.StemFormat; the live-verified CreateAudioClips recipe uses SFormat_Mono with dst_channel.name SChannel_Mono; support of other listed formats remains unverified."
                         },
                         "original_timestamp": {
                           "type": "object",
@@ -1563,19 +1563,10 @@
                                 "type": "object",
                                 "properties": {
                                   "position": {
-                                    "anyOf": [
-                                      {
-                                        "type": "integer",
-                                        "minimum": -9007199254740991,
-                                        "maximum": 9007199254740991
-                                      },
-                                      {
-                                        "type": "string",
-                                        "maxLength": 20,
-                                        "pattern": "^-?(?:0|[1-9]\\d*)$"
-                                      }
-                                    ],
-                                    "description": "PTSL MediaTimePosition.position is int64; accepts a safe JSON integer or decimal string to avoid precision loss."
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991,
+                                    "description": "Use a safe JSON integer number (live-validated with 0 and 48000 samples); do not use a decimal string, which Pro Tools rejected for this source range."
                                   },
                                   "time_type": {
                                     "type": "string",
@@ -1592,25 +1583,16 @@
                                   "time_type"
                                 ],
                                 "additionalProperties": false,
-                                "description": "Source range start; required by the demonstrated CreateAudioClips recipe."
+                                "description": "Source range start; use a numeric JSON position, not a decimal string."
                               },
                               "src_end_point": {
                                 "type": "object",
                                 "properties": {
                                   "position": {
-                                    "anyOf": [
-                                      {
-                                        "type": "integer",
-                                        "minimum": -9007199254740991,
-                                        "maximum": 9007199254740991
-                                      },
-                                      {
-                                        "type": "string",
-                                        "maxLength": 20,
-                                        "pattern": "^-?(?:0|[1-9]\\d*)$"
-                                      }
-                                    ],
-                                    "description": "PTSL MediaTimePosition.position is int64; accepts a safe JSON integer or decimal string to avoid precision loss."
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991,
+                                    "description": "Use a safe JSON integer number (live-validated with 0 and 48000 samples); do not use a decimal string, which Pro Tools rejected for this source range."
                                   },
                                   "time_type": {
                                     "type": "string",
@@ -1627,7 +1609,7 @@
                                   "time_type"
                                 ],
                                 "additionalProperties": false,
-                                "description": "Source range end; required by the demonstrated CreateAudioClips recipe."
+                                "description": "Source range end; use a numeric JSON position, not a decimal string."
                               },
                               "src_sync_point": {
                                 "type": "object",
@@ -1872,7 +1854,7 @@
                                   }
                                 },
                                 "additionalProperties": false,
-                                "description": "Destination channel mapping; required by the demonstrated CreateAudioClips recipe."
+                                "description": "Destination channel mapping; the live-verified mono recipe uses name SChannel_Mono with channel_format SFormat_Mono."
                               },
                               "start_point": {
                                 "type": "object",
@@ -4405,20 +4387,28 @@
                             "EId_SessionCreated",
                             "EId_SessionClosed",
                             "EId_MenuItemSelected",
-                            "EId_BatchJobStatusChanged",
                             "EId_TrackRecordEnabledStateChanged",
                             "EId_TrackInputMonitorStateChanged",
                             "EId_TrackSoloStateChanged",
                             "EId_TrackMuteStateChanged",
                             "EId_TrackNameChanged",
                             "EId_TrackMainOutChanged",
-                            "EId_TrackDeleted"
-                          ]
+                            "EId_TrackDeleted",
+                            "EId_BatchJobStatusChanged"
+                          ],
+                          "description": "The 11 event IDs verified as accepted are session open/create/close, menu selection, and the seven track events. EId_BatchJobStatusChanged is retained but unverified."
                         },
                         "event_data_json": {
-                          "description": "Native event filter as an encoded JSON object; use {\"track_id\":\"…\"} for track events that require a track filter.",
+                          "description": "Native event filter as an encoded JSON object. Track events require a track_id filter.",
                           "type": "string",
                           "maxLength": 8192
+                        },
+                        "track_id": {
+                          "description": "Track-event filter; encoded by this tool as event_data_json containing {\"track_id\":\"…\"}; do not combine with event_data_json.",
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "pattern": "^[^\\0]+$"
                         }
                       },
                       "required": [
@@ -4436,7 +4426,14 @@
               },
               {
                 "type": "object",
-                "properties": {},
+                "properties": {
+                  "timeout_ms": {
+                    "description": "Maximum poll wait in milliseconds (100–60000); omitted uses the configured PTSL timeout.",
+                    "type": "integer",
+                    "minimum": 100,
+                    "maximum": 60000
+                  }
+                },
                 "additionalProperties": false,
                 "description": "poll: PollEvents"
               },
@@ -4457,20 +4454,28 @@
                             "EId_SessionCreated",
                             "EId_SessionClosed",
                             "EId_MenuItemSelected",
-                            "EId_BatchJobStatusChanged",
                             "EId_TrackRecordEnabledStateChanged",
                             "EId_TrackInputMonitorStateChanged",
                             "EId_TrackSoloStateChanged",
                             "EId_TrackMuteStateChanged",
                             "EId_TrackNameChanged",
                             "EId_TrackMainOutChanged",
-                            "EId_TrackDeleted"
-                          ]
+                            "EId_TrackDeleted",
+                            "EId_BatchJobStatusChanged"
+                          ],
+                          "description": "The 11 event IDs verified as accepted are session open/create/close, menu selection, and the seven track events. EId_BatchJobStatusChanged is retained but unverified."
                         },
                         "event_data_json": {
-                          "description": "Native event filter as an encoded JSON object; use {\"track_id\":\"…\"} for track events that require a track filter.",
+                          "description": "Native event filter as an encoded JSON object. Track events require a track_id filter.",
                           "type": "string",
                           "maxLength": 8192
+                        },
+                        "track_id": {
+                          "description": "Track-event filter; encoded by this tool as event_data_json containing {\"track_id\":\"…\"}; do not combine with event_data_json.",
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "pattern": "^[^\\0]+$"
                         }
                       },
                       "required": [

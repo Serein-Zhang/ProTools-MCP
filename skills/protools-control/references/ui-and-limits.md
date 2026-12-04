@@ -188,6 +188,28 @@ PTSL 看不到编组，也挂不起编组。编组启用时，对一条轨的静
 - “新路径”对话框里，下拉没展开时按回车会直接触发“创建”。
 - 下拉菜单用鼠标点选项经常点不中。先点开下拉，再用方向键加回车选。
 - 用辅助功能去点开渲染器页的对象编号下拉之后，Pro Tools 停止响应过，PTSL 跟着超时（`deadline exceeded`），最后只能强制退出。这一步用方向键选，点开之后不要在下拉上反复读写。
+### Pro Tools 26.11.1（PTSL 2026.11）宿主行为
+
+以下记录仅适用于该次实机观察，不推断其他版本或会话的行为。
+
+| 命令 | 实机观察 | 怎么办 |
+| --- | --- | --- |
+| `GetDynamicProperties` | 返回 `CEType_PT_UnsupportedCommand` | 视为该主机不支持；不要用 `execute_command` 重试，也不要推断其他版本的支持情况 |
+| `InstallMenuHandler`、`UninstallMenuHandler` | 返回 `CEType_PT_CannotBeDone: Private API has not been enabled in this session.` | 停止调用；不尝试启用 Avid Private API entitlement 或绕过拒绝 |
+| `GetBatchJobStatus` | 随便给一个 ID 会返回 `CEType_PT_InvalidParameter`（ID 格式无效或任务不存在；回包不区分） | 只查询本流程自己创建并记录的批处理任务 ID |
+| `BeginScrub` | `CEType_PT_CannotBeDone`，因 Avid Private API 未启用；`ContinueScrub` / `EndScrub` 未能实测 | 停止 `BeginScrub`，不尝试启用或绕过授权；不推断其他两个命令的结果 |
+| `ClearSpecial` | 选中完整片段并处于 Slip 模式时仍返回 `CEType_PT_Forbidden`，命令在当前状态禁用 | 对选中的时间线内容用 `Clear`；此结果不推广到其他状态 |
+| `RefreshTargetAudioFiles` | 对未修改文件返回 `success_count 0 / failure_count 1`，没有单项错误码 | 不据此猜测失败原因，不盲目重试；确认文件确有外部修改后再刷新 |
+| `CreateSignalPath`（`SPType_Bus`） | 返回 `CEType_PT_UnsupportedCommand` | 通过 Pro Tools 的发送或输出选择器“新轨道…”建总线；不要用 `execute_command` 重试 |
+| `DeleteSignalPaths` | 不存在的路径名返回 `CEType_PT_CannotBeDone`，并附 `CEType_PT_InvalidParameter` 警告 | 重读 `get_signal_paths`，核对当前存在的准确名称 |
+| `ClearUndoQueue`、`Undo` | 空撤销队列时分别返回 `CEType_PT_CannotBeDone: Nothing to clear`、`Nothing to undo` | 空队列无需重试；`ClearUndoQueue` 非空时会清空整段历史，使用前告知用户 |
+| `CreateAudioClips` | 创建的片段不进入撤销历史，紧接着 `Undo` 返回 `Nothing to undo`；PTSL 没有按 ID 删除片段的命令 | 创建前告诉用户片段会留在片段列表，只能在 Pro Tools 界面清理 |
+| `UndoAll`、`RedoAll` | 成对使用可恢复；`UndoAll` 会撤掉整个撤销队列 | 用 `UndoAll` 前告知用户整个队列都会撤销；没有中间编辑时再用 `RedoAll` 恢复 |
+| `EnableCueProVideoPlugIn`、`UpdateVideo`、`RefreshAllModifiedAudioFiles` | 主机接受，但效果无法通过 PTSL 读回 | 只报告主机接受；效果需要确认时在 Pro Tools 界面或其他可读状态中核对 |
+| `SubscribeToEvents`、`PollEvents` | 订阅被接受；对已订阅轨道的改名、删除操作，轮询和流式通道都未收到事件；26.11.1 上未观察到事件投递 | 不依赖事件通知；需要当前状态时直接调用相应只读工具 |
+| `ShowRendererWindow` | Pro Tools 26.11.1（PTSL 2026.11）上，外部 Dolby Atmos Renderer 未连接时不会打开 Renderer 窗口，而会打开模态“I/O 设置”的 Renderer 页；该页可查看“渲染器主机”“连接状态”和“监听路径”。`sample` 已确认主线程进入 `runModalForWindow`，直到窗口关闭前 PTSL 请求持续超时，超时结果未知。`GetRendererOutSignalPath` 只返回信号路径信息，不提供 Renderer 连接状态，不能作为发送前检查 | 若已超时，不重发且停止发送 PTSL 请求；在“I/O 设置”窗口按“取消”（不要按 Esc），保持 Pro Tools 运行；如服务仍保留未决写入保护，按错误提示以 `task_id` 或重启 MCP 服务解除 |
+
+详细错误处理见[报错对照](errors.md)。
 
 ### 多声道文件导入
 

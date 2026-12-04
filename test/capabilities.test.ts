@@ -65,7 +65,7 @@ test('host state and arithmetic are intrinsically read-only, rather than missing
   }
 });
 
-test('private host observations remain reads and are not generalized to related writers or every version', () => {
+test('private and limited host observations remain scoped to the tested versions', () => {
   const gated = expectedReads.filter(n => getCapabilityForCommand(n)!.availability === 'known-host-private-gate');
   assert.deepEqual(gated.sort(), ['GetPlaylistElements', 'GetTrackControlInfo', 'GetTrackControlBreakpoints'].sort());
   for (const name of gated) {
@@ -77,8 +77,20 @@ test('private host observations remain reads and are not generalized to related 
   }
   assert.equal(getCapabilityForCommand('SetTrackControlBreakpoints')!.availability, 'notverified');
   const unsupported = getCapabilityForCommand('GetDynamicProperties')!;
-  assert.equal(unsupported.availability, 'notverified');
-  assert.match(unsupported.notes.join(' '), /UnsupportedCommand/);
+  assert.equal(unsupported.availability, 'known-host-limitation');
+  assert.match(unsupported.notes.join(' '), /Pro Tools 26\.11\.1 \(PTSL 2026\.11\).*CEType_PT_UnsupportedCommand/);
+  for (const name of ['InstallMenuHandler', 'UninstallMenuHandler', 'GetBatchJobStatus', 'ShowRendererWindow']) {
+    const result = getCapabilityForCommand(name)!;
+    assert.equal(result.availability, 'known-host-limitation');
+    assert.match(result.notes.join(' '), /Pro Tools 26\.11\.1 \(PTSL 2026\.11\)/);
+  }
+  for (const name of ['InstallMenuHandler', 'UninstallMenuHandler']) {
+    assert.match(getCapabilityForCommand(name)!.notes.join(' '),
+      /CEType_PT_CannotBeDone: Private API has not been enabled in this session\./);
+  }
+  assert.match(getCapabilityForCommand('GetBatchJobStatus')!.notes.join(' '), /CEType_PT_InvalidParameter/);
+  assert.match(getCapabilityForCommand('ShowRendererWindow')!.notes.join(' '),
+    /external Dolby Atmos Renderer is not connected.*modal I\/O Setup.*Renderer page.*Renderer Host.*Connection Status.*Monitor Path.*runModalForWindow.*timeout leaves the result unknown.*Cancel.*not Esc.*GetRendererOutSignalPath.*does not report Renderer connection state/i);
 });
 
 test('clip mappings preserve name targeting and do not invent ID rename or clip-library deletion', () => {
@@ -121,13 +133,39 @@ test('static discovery data does not embed session paths, user paths or SDK desc
   assert.doesNotMatch(data, /\/Users\/|\/Volumes\/|\.ptx\b|\.local\/|requestType|responseType|typeName|client_key_string/);
 });
 
-test('CreateSignalPath carries the observed 26.11 host limitation and points to the UI route', () => {
+test('CreateSignalPath carries the observed 26.11.1 host limitation and points to the UI route', () => {
   const capability = getCapabilityForCommand('CreateSignalPath')!;
   assert.equal(capability.availability, 'known-host-limitation');
   const notes = capability.notes.join(' ');
-  assert.match(notes, /SPType_Bus.*not yet implemented/);
+  assert.match(notes, /Pro Tools 26\.11\.1 \(PTSL 2026\.11\)/);
+  assert.match(notes, /SPType_Bus.*CEType_PT_UnsupportedCommand/);
   assert.match(notes, /SPType_RendererObject\/RendererBed.*internal global renderer/);
   assert.match(notes, /New Track/);
   assert.match(notes, /create_signal_path_experimental/);
   assert.match(getCapabilityForCommand('SetTrackControlBreakpoints')!.notes.join(' '), /set_track_automation_curve_experimental/);
+});
+
+test('Pro Tools 26.11.1 host observations include scoped outcomes and safe next steps', () => {
+  const notesFor = (command: string): string => {
+    const capability = getCapabilityForCommand(command)!;
+    assert.equal(capability.availability, 'known-host-limitation', command);
+    return capability.notes.join(' ');
+  };
+  assert.match(notesFor('BeginScrub'), /CEType_PT_CannotBeDone.*Private API.*ContinueScrub and EndScrub were not measured/);
+  assert.match(notesFor('ClearSpecial'), /complete clip.*Slip mode.*CEType_PT_Forbidden.*Use Clear/);
+  assert.match(notesFor('RefreshTargetAudioFiles'), /success_count 0.*failure_count 1.*no per-item error code/);
+  assert.match(notesFor('DeleteSignalPaths'), /CEType_PT_CannotBeDone.*CEType_PT_InvalidParameter warning.*verify the exact current name/);
+  assert.match(notesFor('ClearUndoQueue'), /Nothing to clear.*entire undo history.*tell the user/);
+  assert.match(notesFor('Undo'), /Nothing to undo/);
+  assert.match(notesFor('CreateAudioClips'), /do not enter the undo history.*Nothing to undo.*no command to delete a clip by ID.*Warn the user before creation/);
+  assert.match(notesFor('UndoAll'), /removes the entire undo queue.*recoverable pair.*tell the user/);
+  assert.match(notesFor('RedoAll'), /recoverable pair/);
+  for (const command of ['EnableCueProVideoPlugIn', 'UpdateVideo', 'RefreshAllModifiedAudioFiles']) {
+    assert.match(notesFor(command), /host accepted.*effect cannot be read back through PTSL/);
+  }
+  for (const command of ['SubscribeToEvents', 'PollEvents']) {
+    assert.match(notesFor(command), /subscription was accepted|after subscription/);
+    assert.match(notesFor(command), /renaming or deleting a subscribed track.*no event.*polling or streaming channel|renaming or deleting a subscribed track.*no event on either the PollEvents or streaming channel/);
+    assert.match(notesFor(command), /Event delivery was not observed.*query current state directly/);
+  }
 });

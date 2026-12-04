@@ -66,6 +66,11 @@ const mediaTimePosition = z.strictObject({
   position: int64.describe('PTSL MediaTimePosition.position is int64; accepts a safe JSON integer or decimal string to avoid precision loss.'),
   time_type: z.enum(basicTimeTypes).describe('PTSL MediaTimePosition.time_type; descriptor enum ptsl.BasicTimeType.'),
 });
+const audioClipSourcePosition = z.strictObject({
+  position: z.number().int().min(Number.MIN_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER)
+    .describe('Use a safe JSON integer number (live-validated with 0 and 48000 samples); do not use a decimal string, which Pro Tools rejected for this source range.'),
+  time_type: z.enum(basicTimeTypes).describe('PTSL MediaTimePosition.time_type; descriptor enum ptsl.BasicTimeType.'),
+});
 const stemChannelId = z.strictObject({
   name: z.enum(stemChannels).optional().describe('PTSL StemChannelId.name; descriptor enum ptsl.StemChannel.'),
   index: int32.optional().describe('PTSL StemChannelId.index is int32. Its relationship to name is not documented in the available descriptor/example; prefer name.'),
@@ -73,11 +78,11 @@ const stemChannelId = z.strictObject({
   'Provide exactly one StemChannelId selector; the descriptor does not establish combined name/index behavior.');
 const createAudioClipInfo = z.strictObject({
   file_id: z.string().min(1).describe('Source file ID from the Clip List; required by the demonstrated CreateAudioClips recipe.'),
-  src_start_point: mediaTimePosition.describe('Source range start; required by the demonstrated CreateAudioClips recipe.'),
-  src_end_point: mediaTimePosition.describe('Source range end; required by the demonstrated CreateAudioClips recipe.'),
+  src_start_point: audioClipSourcePosition.describe('Source range start; use a numeric JSON position, not a decimal string.'),
+  src_end_point: audioClipSourcePosition.describe('Source range end; use a numeric JSON position, not a decimal string.'),
   src_sync_point: mediaTimePosition.optional(),
   src_channel: stemChannelId.optional(),
-  dst_channel: stemChannelId.describe('Destination channel mapping; required by the demonstrated CreateAudioClips recipe.'),
+  dst_channel: stemChannelId.describe('Destination channel mapping; the live-verified mono recipe uses name SChannel_Mono with channel_format SFormat_Mono.'),
   start_point: mediaTimePosition.optional(),
   end_point: mediaTimePosition.optional(),
   transpose_semitones: int32.optional(),
@@ -152,7 +157,7 @@ export const editNativeActions = {
       params: z.strictObject({
         clip_list: z.array(z.strictObject({
           name: z.string().min(1),
-          channel_format: z.enum(stemFormats).describe('Enum ptsl.StemFormat from the descriptor; support of every listed format is not established.'),
+          channel_format: z.enum(stemFormats).describe('Enum ptsl.StemFormat; the live-verified CreateAudioClips recipe uses SFormat_Mono with dst_channel.name SChannel_Mono; support of other listed formats remains unverified.'),
           original_timestamp: timelineLocation.optional(),
           user_timestamp: timelineLocation.optional(),
           clip_info: z.array(createAudioClipInfo).min(1),

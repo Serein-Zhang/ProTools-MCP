@@ -53,6 +53,7 @@
 | 报错里的关键字 | 发生了什么 | 怎么查 |
 | --- | --- | --- |
 | `deadline exceeded`，后面跟着 `Operation result is unknown` | 主机在限定时间内没回话。操作可能已完成、正在进行、或卡在对话框上 | 用对应的只读工具看现状：建轨看 `get_track_list`，导入看 `get_clip_list`，导出看目标目录。Pro Tools 完全不回话时等一会儿再读 |
+| `ShowRendererWindow` 超时 | Pro Tools 26.11.1（PTSL 2026.11）上，外部 Dolby Atmos Renderer 未连接时，此命令不会打开 Renderer 窗口，而会打开模态“I/O 设置”窗口的 Renderer 页；主线程进入 `runModalForWindow`，PTSL 队列会一直阻塞到窗口关闭。该页可查看“渲染器主机”“连接状态”和“监听路径”；超时结果未知 | 不重发，也不要继续发送 PTSL 请求；在“I/O 设置”窗口按“取消”（不要按 Esc）。保持 Pro Tools 运行；服务会保留未决写入保护，按返回的 `task_id` 规则处理；没有 `task_id` 时重启 MCP 服务才能解除该保护。 |
 | `Pro Tools may still be exporting / bouncing` | 导出超过了 `wait_seconds` | 看 Pro Tools 的进度窗口和目标目录里的文件。导完再做别的 |
 | `… is not open after N s` | 开工程没等到加载完 | 报错说明了是 PACE 授权窗口还是 Pro Tools 对话框。请用户处理，然后 `get_session_info` 看 `pending_open` |
 | `Mutations blocked: Pro Tools may still be opening …` | 上一条的后续：所有写操作被挡住 | `get_session_info`。它看到工程打开（或确认打开已经失败）后自动解除 |
@@ -69,18 +70,31 @@
 
 | 主机报错 | 含义 | 怎么办 |
 | --- | --- | --- |
-| `Private API has not been enabled in this session` | 私有接口 | 做不到。不要尝试激活 |
-| `UnsupportedCommand` | 这个版本的主机不支持 | 做不到 |
+| `Private API has not been enabled in this session` | Avid Private API entitlement 未启用 | 停止调用；不尝试启用 entitlement 或绕过拒绝；把相关宿主错误明细告知用户 |
+| `CEType_PT_CannotBeDone: Private API has not been enabled in this session.` | Pro Tools 26.11.1（PTSL 2026.11）上的 `InstallMenuHandler` 和 `UninstallMenuHandler` 返回此拒绝 | 本次会话停止调用；不尝试启用 Avid Private API entitlement，不绕过或改走通用入口 |
+| `CEType_PT_UnsupportedCommand` | 当前主机不支持该命令；Pro Tools 26.11.1（PTSL 2026.11）上的 `GetDynamicProperties` 返回此错误 | 将命令视为该版本不可用；不要用 `execute_command` 重试，也不外推到其他版本 |
 | `CEType_PT_Forbidden: Command could not be executed because it is disabled in Pro Tools` | 这条菜单命令此刻是灰的。粘贴时出现多半是剪贴板空了（跨工程、或中间关过工程）| 重新 `copy`；跨工程改用 `import_data` |
 | `CEType_PT_Forbidden: … must be active to make an output assignment` | 未激活的轨 | `activate_temporarily:true` |
 | `CEType_PT_InvalidParameter: Missing required parameter: "…"` | 描述符没标必填、主机却要的字段 | 补上它点名的字段 |
+| `GetBatchJobStatus` 的 `CEType_PT_InvalidParameter` | 对任意 ID 的观察返回此错误；ID 格式无效或任务不存在，回包未区分 | 只查询本流程自己创建并记录的批处理 ID；不要探测猜测的 ID |
 | `CEType_PT_CannotBeDone: No audio clips were created` | `CreateAudioClips` 的声道名或文件对不上 | 看同一返回里的 `warnings`，主机会列出这个格式接受的声道名 |
 | `CEType_PT_NoOpenedSession` | 没有打开的工程 | 问用户要开哪个 |
 | `Cmn_DocumentTooNewException` | `track_data_preset_path` 不是 Pro Tools 存的预设 | 请用户在 Pro Tools 里存一个 |
 | `CEType_OS_NoLocationFound` | 路径不存在 | 查路径；预设、目标目录、源文件都要真实存在 |
 | `CEType_PT_UnknownError: 无法 另存为` | 另存失败，常见是目标已存在同名工程或目录不可写 | 换名字或位置 |
 | 报错正文里有 `URegionListSelection` | `spot_clips` 触发了主机内部断言 | 没有放上去。停，报告。换用导入到新轨，或请用户手动放 |
-| `CreateSignalPath` 返回“尚未实现”或同义提示 | Pro Tools 26.11 历史上拒绝创建 Bus | 保留宿主回包；`create_signal_path_experimental` 的接受与读回分开，不能用通用命令绕过 |
+| `CreateSignalPath` 的 `SPType_Bus` 返回 `CEType_PT_UnsupportedCommand` | Pro Tools 26.11.1（PTSL 2026.11）不接受此 Bus 创建请求 | 视为该主机不支持；不要用 `execute_command` 重试。通过 Pro Tools 的发送或输出选择器“新轨道…”创建 |
+| `BeginScrub` 的 `CEType_PT_CannotBeDone` | Pro Tools 26.11.1（PTSL 2026.11）因 Avid Private API 未启用而拒绝 | 停止调用；不要尝试启用或绕过授权。`ContinueScrub` / `EndScrub` 未能实测，不推断其行为 |
+| `ClearSpecial` 的 `CEType_PT_Forbidden` | 26.11.1 上选中完整片段、处于 Slip 模式时，该命令仍因当前状态禁用而被拒 | 对选中时间线内容使用 `Clear`；不要把结果推广到其他状态或版本 |
+| `RefreshTargetAudioFiles` 返回 `success_count: 0`、`failure_count: 1` | 对未修改文件刷新时，宿主没有提供单项错误码 | 不据此猜测具体失败原因；不要盲目重试未修改文件。只在确认文件有外部改动时刷新，并如实报告计数 |
+| `CreateSignalPath` 的 `SPType_Bus` 返回 `CEType_PT_UnsupportedCommand` | Pro Tools 26.11.1 不接受此 Bus 创建请求 | 视为该主机不支持；不要用 `execute_command` 重试。通过 Pro Tools 的发送或输出选择器“新轨道…”创建 |
+| `DeleteSignalPaths` 的 `CEType_PT_CannotBeDone`，并有 `CEType_PT_InvalidParameter` 警告 | 删除请求中的路径名不存在 | 重新读取 `get_signal_paths` 并核对当前准确名称；不要反复发送已确认不存在的名称 |
+| `ClearUndoQueue` 的 `CEType_PT_CannotBeDone: Nothing to clear` | 撤销队列为空，未清除任何内容 | 不需要重试；清空非空队列会移除整段撤销历史，执行前告知用户 |
+| `Undo` 的 `Nothing to undo` | 当前没有可撤销操作 | 不重试；先查看历史状态，勿把用户的既有操作当作可安全撤销内容 |
+| `CreateAudioClips` 后立刻 `Undo` 返回 `Nothing to undo` | 新建片段未进入撤销历史；PTSL 没有按 ID 删除片段的命令 | 创建前告知用户：片段会留在片段列表，只能在 Pro Tools 界面清理；不要用 `Undo` 假装可以回滚 |
+| `UndoAll` / `RedoAll` | 26.11.1 实测这对操作可恢复；`UndoAll` 会撤掉整个撤销队列 | 使用 `UndoAll` 前先告诉用户它会撤销整段队列；只有确认中间没有其他编辑时，才用 `RedoAll` 成对恢复 |
+| `EnableCueProVideoPlugIn`、`UpdateVideo`、`RefreshAllModifiedAudioFiles` 返回主机接受 | PTSL 无法读回这些命令的效果 | 只报告“主机接受”，不要报告效果已验证；若效果重要，改用可观察的状态检查或请用户在界面确认 |
+| 订阅轨道事件后，改名或删除轨道没有事件 | 26.11.1 上轮询与流式通道均未观察到事件投递 | 不依赖通知驱动后续操作；用 `get_track_list` 等直接查询当前状态 |
 
 ## 轨道自动化曲线工具报错
 
