@@ -15,6 +15,7 @@ export interface PtslResult {
 export interface PtslGateway {
   request(command: CommandName, body?: JsonObject): Promise<PtslResult>;
   requestKnownCommand?(command: { id: number; name: string; effect: string }, body?: JsonObject, options?: { timeoutMs?: number }): Promise<PtslResult>;
+  requestKnownCommandStream?(command: { id: number; name: string; effect: string }, body?: JsonObject, options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<PtslResult>;
   close(): void;
 }
 
@@ -171,9 +172,12 @@ function requiresRegistration(error: unknown): boolean {
   return typeof message === 'string' && /\buse\s+(?:the\s+)?RegisterConnection\s+command\s+first\b/i.test(message);
 }
 
-function decodeResponse(response: unknown, command: string, changesState: boolean): PtslResult {
+function decodeResponse(response: unknown, command: string, changesState: boolean, streamCommandId?: number): PtslResult {
   const header = isObject(response) && isObject(response.header) ? response.header : {};
-  const status = normalizeTaskStatus(header.status);
+  // Proto3 omits the zero (Queued) enum value on a valid initial stream frame.
+  const queued = streamCommandId !== undefined && header.command === streamCommandId && header.status === undefined
+    && typeof header.task_id === 'string' && header.task_id.length > 0;
+  const status = queued ? 0 : normalizeTaskStatus(header.status);
   const problems: string[] = [];
   if (!isObject(response) || !isObject(response.header)) problems.push('missing response header');
   let body: JsonObject | undefined;
@@ -205,12 +209,13 @@ function decodeResponse(response: unknown, command: string, changesState: boolea
   );
 }
 
-/** Local unary PTSL transport. A failed call is never replayed automatically. */
+/** Local PTSL transport. A failed call is never replayed automatically. */
 export class PtslClient implements PtslGateway {
   private readonly address: string;
   private readonly timeoutMs: number;
   private readonly version: NonNullable<PtslClientOptions['version']>;
   private readonly method: grpc.MethodDefinition<JsonObject, JsonObject>;
+  private readonly streamMethod?: grpc.MethodDefinition<JsonObject, JsonObject>;
   private connection: Connection | undefined;
   private closed = false;
 
@@ -235,6 +240,10 @@ export class PtslClient implements PtslGateway {
       throw new Error('PTSL proto must define unary ptsl.PTSL.SendGrpcRequest.');
     }
     this.method = method as grpc.MethodDefinition<JsonObject, JsonObject>;
+    const stream = service?.SendGrpcStreamingRequest;
+    if (stream && stream.path === '/ptsl.PTSL/SendGrpcStreamingRequest' && !stream.requestStream && stream.responseStream) {
+      this.streamMethod = stream as grpc.MethodDefinition<JsonObject, JsonObject>;
+    }
   }
 
   async request(command: CommandName, body: JsonObject = {}): Promise<PtslResult> {
@@ -257,6 +266,74 @@ export class PtslClient implements PtslGateway {
     const timeoutMs = options.timeoutMs ?? this.timeoutMs;
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) throw new Error('PTSL timeoutMs must be a positive integer no greater than 2147483647.');
     return this.invoke(connection, command.id, command.name, body, command.effect !== 'read', timeoutMs);
+  }
+
+  /** Return one terminal frame; never replay or close the shared connection on local stream cancellation. */
+  async requestKnownCommandStream(
+    command: { id: number; name: string; effect: string }, body: JsonObject = {},
+    options: { timeoutMs?: number; signal?: AbortSignal } = {},
+  ): Promise<PtslResult> {
+    if (!Number.isInteger(command.id) || command.id < 0 || command.id > 2_147_483_647 ||
+        !/^[A-Za-z][A-Za-z0-9_]*$/.test(command.name) || typeof command.effect !== 'string' || !command.effect) {
+      throw new Error('Invalid catalog command descriptor.');
+    }
+    assertCatalogCommandAllowed(command.name, command.id);
+    if (!isObject(body)) throw new Error('PTSL command body must be an object.');
+    const method = this.streamMethod;
+    if (!method) throw new Error('PTSL proto does not define server-streaming ptsl.PTSL.SendGrpcStreamingRequest.');
+    const timeoutMs = options.timeoutMs ?? this.timeoutMs;
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) throw new Error('PTSL timeoutMs must be a positive integer no greater than 2147483647.');
+    const json = JSON.stringify(body);
+    options.signal?.throwIfAborted();
+    const connection = await this.connect();
+    options.signal?.throwIfAborted();
+    return new Promise((resolve, reject) => {
+      const call = connection.client.makeServerStreamRequest(method.path, method.requestSerialize, method.responseDeserialize,
+        this.envelope(connection, command.id, json), { deadline: Date.now() + timeoutMs });
+      let settled = false;
+      let latestHeader: JsonObject = {};
+      const warnings: unknown[] = [];
+      const finish = () => {
+        if (settled) return false;
+        settled = true;
+        options.signal?.removeEventListener('abort', abort);
+        return true;
+      };
+      const abort = () => {
+        if (!finish()) return;
+        call.cancel();
+        reject(options.signal?.reason);
+      };
+      const streamError = (message: string, cause?: unknown) => new PtslCommandError(`PTSL ${command.name}: ${message}.`,
+        { command: command.name, outcome: 'unknown', header: latestHeader, warnings }, { cause });
+      call.on('error', (error: grpc.ServiceError) => {
+        if (finish()) reject(streamError(`gRPC ${error.code}: ${error.details}`, error));
+      });
+      call.on('end', () => {
+        if (finish()) reject(streamError('stream ended without a completed response'));
+      });
+      call.on('data', (response: JsonObject) => {
+        if (settled) return;
+        if (isObject(response.header)) latestHeader = response.header;
+        try {
+          const result = decodeResponse(response, command.name, command.effect !== 'read', command.id);
+          if (!finish()) return;
+          call.cancel();
+          resolve(warnings.length ? { ...result, warnings: [...warnings, ...result.warnings] } : result);
+        } catch (error) {
+          if (error instanceof PtslCommandError && error.outcome === 'pending' && !error.commandErrors.length) {
+            warnings.push(...error.warnings);
+            return;
+          }
+          if (!finish()) return;
+          call.cancel();
+          if (error instanceof PtslCommandError && error.registrationRequired) this.invalidate(connection);
+          reject(error);
+        }
+      });
+      options.signal?.addEventListener('abort', abort, { once: true });
+      if (options.signal?.aborted) abort();
+    });
   }
 
   close(): void {
@@ -300,20 +377,21 @@ export class PtslClient implements PtslGateway {
     connection.client.close();
   }
 
+  private envelope(connection: Connection, id: number, json: string): JsonObject {
+    return {
+      header: { command: id, version: this.version.year, version_minor: this.version.minor,
+        version_revision: this.version.revision, session_id: connection.sessionId },
+      // The minimal envelope and official SDK use different aliases for wire field 2.
+      json_request_body: json, request_body_json: json,
+    };
+  }
+
   private invoke(connection: Connection, id: number, name: string, body: JsonObject, changesState: boolean, timeoutMs = this.timeoutMs): Promise<PtslResult> {
     // Serialize before creating the call so invalid/circular input sends nothing.
     const jsonBody = JSON.stringify(body);
     return new Promise((resolve, reject) => {
-      connection.client.makeUnaryRequest(this.method.path, this.method.requestSerialize, this.method.responseDeserialize, {
-        header: {
-          command: id, version: this.version.year, version_minor: this.version.minor,
-          version_revision: this.version.revision, session_id: connection.sessionId,
-        },
-        // The minimal envelope and official SDK use different property names
-        // for wire field 2. Protobuf serialization ignores the absent alias.
-        json_request_body: jsonBody,
-        request_body_json: jsonBody,
-      }, { deadline: Date.now() + timeoutMs }, (error, response) => {
+      connection.client.makeUnaryRequest(this.method.path, this.method.requestSerialize, this.method.responseDeserialize,
+        this.envelope(connection, id, jsonBody), { deadline: Date.now() + timeoutMs }, (error, response) => {
         if (error) {
           this.invalidate(connection);
           const deadline = error.code === grpc.status.DEADLINE_EXCEEDED;

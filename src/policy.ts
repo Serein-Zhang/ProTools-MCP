@@ -125,7 +125,7 @@ add(['RegisterConnection', 'AuthorizeConnection', 'EnableAPI', 'ExchangePublicKe
 add(['QuitProTools'], 'blocked',
   'Quitting Pro Tools is never exposed through tools: it can discard unsaved work and disconnects every PTSL client.');
 add(['CreateBatchJob', 'CompleteBatchJob', 'CancelBatchJob'], 'blocked',
-  'Compound batch execution/control is blocked until every nested command can be validated against the same policy.');
+  'Compound batch execution/control is blocked: host requests expose job metadata or an ID, not a complete command list that can be validated against the same policy.');
 
 // Pin the native command number independently of installed descriptor data.
 export const QUIT_PRO_TOOLS_ID = 168;

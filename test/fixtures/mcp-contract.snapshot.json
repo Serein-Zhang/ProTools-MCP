@@ -14,13 +14,36 @@
   "tools": [
     {
       "name": "get_capabilities",
-      "description": "Find public read/write/delete command counterparts by functional family. Pure computations and host metadata remain read-only. Reports known host restrictions without claiming untested commands work.",
+      "description": "Find public read/write/delete command counterparts by functional family. Pure computations and host metadata remain read-only. Reports known host restrictions without claiming untested commands work. Dedicated PTSL actions: get_dynamic_properties (GetDynamicProperties). Pass native fields under params; host support and verification are reported separately.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "query": {
             "type": "string",
             "maxLength": 256
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "get_dynamic_properties"
+            ]
+          },
+          "params": {
+            "type": "object",
+            "properties": {
+              "property_type": {
+                "type": "string",
+                "enum": [
+                  "DPType_CodecInfo",
+                  "DPType_DolbyAtmosInfo"
+                ]
+              }
+            },
+            "required": [
+              "property_type"
+            ],
+            "additionalProperties": false,
+            "description": "get_dynamic_properties: GetDynamicProperties"
           }
         },
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -498,10 +521,34 @@
     },
     {
       "name": "get_signal_paths",
-      "description": "List signal-path names by kind (bus, output, physical_out, renderer; from the export source list) and the output IDs tracks use, with the tracks per ID and likely_folder_input when all of them sit in one routing folder. PTSL offers no name↔ID mapping, so names and IDs are reported side by side; the folder link is inferred. One host read per track.",
+      "description": "List signal-path names by kind (bus, output, physical_out, renderer; from the export source list) and the output IDs tracks use, with the tracks per ID and likely_folder_input when all of them sit in one routing folder. PTSL offers no name↔ID mapping, so names and IDs are reported side by side; the folder link is inferred. One host read per track. Dedicated PTSL actions: get_monitor_output (GetMonitorOutputPath); get_renderer_output (GetRendererOutSignalPath). Pass native fields under params; host support and verification are reported separately.",
       "inputSchema": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "get_monitor_output",
+              "get_renderer_output"
+            ]
+          },
+          "params": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false,
+                "description": "get_monitor_output: GetMonitorOutputPath"
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false,
+                "description": "get_renderer_output: GetRendererOutSignalPath"
+              }
+            ]
+          }
+        },
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
       },
@@ -606,7 +653,7 @@
     },
     {
       "name": "get_editor_settings",
-      "description": "Read editor mode/tool, main/sub counter units and edit-mode options, including host-reported valid values.",
+      "description": "Read editor mode/tool, main/sub counter units and edit-mode options, including host-reported valid values. Dedicated PTSL actions: get_color_palette (GetColorPalette). Pass native fields under params; host support and verification are reported separately.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -619,6 +666,32 @@
               "sub_counter",
               "edit_mode_options"
             ]
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "get_color_palette"
+            ]
+          },
+          "params": {
+            "type": "object",
+            "properties": {
+              "color_palette_target": {
+                "type": "string",
+                "enum": [
+                  "CPTarget_Tracks",
+                  "CPTarget_ClipInstances",
+                  "CPTarget_Clips",
+                  "CPTarget_Groups",
+                  "CPTarget_Markers"
+                ]
+              }
+            },
+            "required": [
+              "color_palette_target"
+            ],
+            "additionalProperties": false,
+            "description": "get_color_palette: GetColorPalette"
           }
         },
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -636,7 +709,7 @@
     },
     {
       "name": "set_editor_settings",
-      "description": "Change one editor setting and verify Get readback. Use native enum values from get_editor_settings. For edit_mode_options pass an object containing exactly one boolean option. Requires navigation permission.",
+      "description": "Change one editor setting and verify Get readback. Use native enum values from get_editor_settings. For edit_mode_options pass an object containing exactly one boolean option. Requires navigation permission. Dedicated PTSL actions: recall_zoom_preset (RecallZoomPreset); show_renderer_window (ShowRendererWindow). Pass native fields under params; host support and verification are reported separately.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -644,7 +717,8 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "pattern": "^[^\\0]+$",
+            "description": "Exact path from get_session_info. Required for writes and event operations."
           },
           "setting": {
             "type": "string",
@@ -656,12 +730,42 @@
               "edit_mode_options"
             ]
           },
-          "value": {}
+          "value": {},
+          "action": {
+            "type": "string",
+            "enum": [
+              "recall_zoom_preset",
+              "show_renderer_window"
+            ]
+          },
+          "params": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "zoom_preset": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  }
+                },
+                "required": [
+                  "zoom_preset"
+                ],
+                "additionalProperties": false,
+                "description": "recall_zoom_preset: RecallZoomPreset"
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false,
+                "description": "show_renderer_window: ShowRendererWindow"
+              }
+            ]
+          }
         },
         "required": [
-          "expected_session_path",
-          "setting",
-          "value"
+          "expected_session_path"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
@@ -849,7 +953,7 @@
     },
     {
       "name": "select_tracks",
-      "description": "Select tracks by fresh IDs using replace/add/subtract, checking unique names and reading back explicit selection IDs. May update linked edit selection. Requires navigation permission. A track inside a closed folder can be selected but not edited: the result then carries collapsed_folders and collapsed_folder_warning.",
+      "description": "Select tracks by fresh IDs using replace/add/subtract, checking unique names and reading back explicit selection IDs. May update linked edit selection. Requires navigation permission. A track inside a closed folder can be selected but not edited: the result then carries collapsed_folders and collapsed_folder_warning. Dedicated PTSL actions: select_all_clips (SelectAllClipsOnTrack); extend_selection (ExtendSelectionToTargetTracks). Pass native fields under params; host support and verification are reported separately.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -857,7 +961,8 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "pattern": "^[^\\0]+$",
+            "description": "Exact path from get_session_info. Required for writes and event operations."
           },
           "track_ids": {
             "minItems": 1,
@@ -876,12 +981,61 @@
               "add",
               "subtract"
             ]
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "select_all_clips",
+              "extend_selection"
+            ]
+          },
+          "params": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "track_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[^\\0]+$"
+                  },
+                  "track_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[^\\0]+$"
+                  }
+                },
+                "additionalProperties": false,
+                "description": "select_all_clips: SelectAllClipsOnTrack"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "tracks_to_extend_to": {
+                    "minItems": 1,
+                    "maxItems": 128,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "pattern": "^[^\\0]+$"
+                    }
+                  }
+                },
+                "required": [
+                  "tracks_to_extend_to"
+                ],
+                "additionalProperties": false,
+                "description": "extend_selection: ExtendSelectionToTargetTracks"
+              }
+            ]
           }
         },
         "required": [
-          "expected_session_path",
-          "track_ids",
-          "mode"
+          "expected_session_path"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
@@ -991,7 +1145,7 @@
     },
     {
       "name": "edit_timeline",
-      "description": "Apply one edit to the exact expected sample edit selection and edit-track IDs from get_edit_selection. Supports cut/copy/paste/clear/trim/duplicate/repeat/consolidate/group/ungroup/regroup/fades. repeat requires repeats; fades requires fade_preset_name and auto_adjust_bounds. Host completion is not audio or placement verification. The clipboard does not survive closing a session: paste after a copy made in another session fails (CEType_PT_Forbidden \"disabled\"); use media_command import_data instead. fades applies the preset at every clip boundary inside the selection: on butted loop clips each seam gets a fade-out and a fade-in (an audible dip), so for a loop bed select only a short range at its head or tail; the selection length is the fade length. Edits on tracks inside a closed folder (is_open false on any parent folder) are refused before sending, because Pro Tools accepts them, changes nothing and drops the track from the edit selection; an edit after which the edit selection has no tracks left is reported as an error. With layered editing on, paste keeps existing clips wherever the pasted material is empty (an uncovered, unfaded tail); pass clear_first:true to clear the range first (Clear, re-check the selection, then Paste; the clipboard is kept). Requires editing permission; no automatic retry/undo.",
+      "description": "Apply one edit to the exact expected sample edit selection and edit-track IDs from get_edit_selection. Supports cut/copy/paste/clear/trim/duplicate/repeat/consolidate/group/ungroup/regroup/fades. repeat requires repeats; fades requires fade_preset_name and auto_adjust_bounds. Host completion is not audio or placement verification. The clipboard does not survive closing a session: paste after a copy made in another session fails (CEType_PT_Forbidden \"disabled\"); use media_command import_data instead. fades applies the preset at every clip boundary inside the selection: on butted loop clips each seam gets a fade-out and a fade-in (an audible dip), so for a loop bed select only a short range at its head or tail; the selection length is the fade length. Edits on tracks inside a closed folder (is_open false on any parent folder) are refused before sending, because Pro Tools accepts them, changes nothing and drops the track from the edit selection; an edit after which the edit selection has no tracks left is reported as an error. With layered editing on, paste keeps existing clips wherever the pasted material is empty (an uncovered, unfaded tail); pass clear_first:true to clear the range first (Clear, re-check the selection, then Paste; the clipboard is kept). Requires editing permission; no automatic retry/undo. Dedicated PTSL actions: cut_special (CutSpecial, expected_selection required); copy_special (CopySpecial, expected_selection required); clear_special (ClearSpecial, expected_selection required); paste_special (PasteSpecial, expected_selection required); spot (Spot, expected_selection required); rename_selected_clip (RenameSelectedClip, expected_selection required); create_audio_clips (CreateAudioClips). Pass native fields under params; host support and verification are reported separately.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -999,24 +1153,41 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "pattern": "^[^\\0]+$",
+            "description": "Exact path from get_session_info. Required for writes and event operations."
           },
           "action": {
-            "type": "string",
-            "enum": [
-              "duplicate",
-              "repeat",
-              "clear",
-              "cut",
-              "copy",
-              "paste",
-              "trim",
-              "consolidate",
-              "group",
-              "ungroup",
-              "ungroup_all",
-              "regroup",
-              "fades"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "duplicate",
+                  "repeat",
+                  "clear",
+                  "cut",
+                  "copy",
+                  "paste",
+                  "trim",
+                  "consolidate",
+                  "group",
+                  "ungroup",
+                  "ungroup_all",
+                  "regroup",
+                  "fades"
+                ]
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "cut_special",
+                  "copy_special",
+                  "clear_special",
+                  "paste_special",
+                  "spot",
+                  "rename_selected_clip",
+                  "create_audio_clips"
+                ]
+              }
             ]
           },
           "expected_selection": {
@@ -1024,13 +1195,11 @@
             "properties": {
               "in_sample": {
                 "type": "string",
-                "maxLength": 19,
-                "pattern": "^(?:0|[1-9]\\d*)$"
+                "pattern": "^\\d{1,19}$"
               },
               "out_sample": {
                 "type": "string",
-                "maxLength": 19,
-                "pattern": "^(?:0|[1-9]\\d*)$"
+                "pattern": "^\\d{1,19}$"
               },
               "track_ids": {
                 "minItems": 1,
@@ -1039,7 +1208,8 @@
                 "items": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 256
+                  "maxLength": 256,
+                  "pattern": "^[^\\0]+$"
                 }
               }
             },
@@ -1066,12 +1236,754 @@
           "clear_first": {
             "description": "paste only: clear the selected range on the target tracks before pasting, so nothing old shows through gaps in the pasted material.",
             "type": "boolean"
+          },
+          "params": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "automation_data_option": {
+                    "type": "string",
+                    "enum": [
+                      "ADOptions_AllAutomation",
+                      "ADOptions_PanAutomation",
+                      "ADOptions_PlugInAutomation",
+                      "ADOptions_ClipGain",
+                      "ADOptions_ClipEffects"
+                    ],
+                    "description": "Required here to avoid relying on an unconfirmed host default; enum ptsl.AutomationDataOptions (descriptor aliases collapsed to canonical prefixed names)."
+                  }
+                },
+                "required": [
+                  "automation_data_option"
+                ],
+                "additionalProperties": false,
+                "description": "cut_special: CutSpecial"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "automation_data_option": {
+                    "type": "string",
+                    "enum": [
+                      "ADOptions_AllAutomation",
+                      "ADOptions_PanAutomation",
+                      "ADOptions_PlugInAutomation",
+                      "ADOptions_ClipGain",
+                      "ADOptions_ClipEffects"
+                    ],
+                    "description": "Required here to avoid relying on an unconfirmed host default; enum ptsl.AutomationDataOptions (descriptor aliases collapsed to canonical prefixed names)."
+                  }
+                },
+                "required": [
+                  "automation_data_option"
+                ],
+                "additionalProperties": false,
+                "description": "copy_special: CopySpecial"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "automation_data_option": {
+                    "type": "string",
+                    "enum": [
+                      "ADOptions_AllAutomation",
+                      "ADOptions_PanAutomation",
+                      "ADOptions_PlugInAutomation",
+                      "ADOptions_ClipGain",
+                      "ADOptions_ClipEffects"
+                    ],
+                    "description": "Required here to avoid relying on an unconfirmed host default; enum ptsl.AutomationDataOptions (descriptor aliases collapsed to canonical prefixed names)."
+                  }
+                },
+                "required": [
+                  "automation_data_option"
+                ],
+                "additionalProperties": false,
+                "description": "clear_special: ClearSpecial"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "paste_special_option": {
+                    "type": "string",
+                    "enum": [
+                      "PSOptions_MergeMidi",
+                      "PSOptions_RepeatToFillSelection",
+                      "PSOptions_ToCurrentAutomationType",
+                      "PSOptions_MergeMarkers"
+                    ],
+                    "description": "Required here to avoid relying on an unconfirmed host default; enum ptsl.PasteSpecialOptions (descriptor aliases collapsed to canonical prefixed names)."
+                  }
+                },
+                "required": [
+                  "paste_special_option"
+                ],
+                "additionalProperties": false,
+                "description": "paste_special: PasteSpecial"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "track_offset_options": {
+                    "type": "string",
+                    "enum": [
+                      "TOOptions_BarsBeats",
+                      "TOOptions_MinSecs",
+                      "TOOptions_TimeCode",
+                      "TOOptions_FeetFrames",
+                      "TOOptions_Samples"
+                    ],
+                    "description": "Enum ptsl.TrackOffsetOptions. Required by this wrapper so the time-unit behavior is explicit; its interaction with location_data.location_options is not documented."
+                  },
+                  "location_data": {
+                    "type": "object",
+                    "properties": {
+                      "location_type": {
+                        "type": "string",
+                        "enum": [
+                          "SLType_Start",
+                          "SLType_SyncPoint",
+                          "SLType_End"
+                        ],
+                        "description": "Enum ptsl.SpotLocationType; selects Start, SyncPoint, or End as the source anchor."
+                      },
+                      "location_value": {
+                        "description": "Descriptor type string; its meaning/format is not established by local examples. Prefer the typed location field when specifying a timeline position.",
+                        "type": "string"
+                      },
+                      "location_options": {
+                        "description": "Enum ptsl.TrackOffsetOptions; descriptor confirms the field, but its relationship to top-level track_offset_options is unverified.",
+                        "type": "string",
+                        "enum": [
+                          "TOOptions_BarsBeats",
+                          "TOOptions_MinSecs",
+                          "TOOptions_TimeCode",
+                          "TOOptions_FeetFrames",
+                          "TOOptions_Samples"
+                        ]
+                      },
+                      "location": {
+                        "type": "object",
+                        "properties": {
+                          "location": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "PTSL TimelineLocation.location; descriptor type string."
+                          },
+                          "time_type": {
+                            "type": "string",
+                            "enum": [
+                              "TLType_Samples",
+                              "TLType_Ticks",
+                              "TLType_Frames",
+                              "TLType_MinSecs",
+                              "TLType_TimeCode",
+                              "TLType_BarsBeats",
+                              "TLType_FeetFrames",
+                              "TLType_Seconds"
+                            ],
+                            "description": "PTSL TimelineLocation.time_type; descriptor enum ptsl.TimelineLocationType."
+                          }
+                        },
+                        "required": [
+                          "location",
+                          "time_type"
+                        ],
+                        "additionalProperties": false,
+                        "description": "Explicit destination timeline location; .local examples use TimelineLocation with samples."
+                      }
+                    },
+                    "required": [
+                      "location_type",
+                      "location"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "track_offset_options",
+                  "location_data"
+                ],
+                "additionalProperties": false,
+                "description": "spot: Spot"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "clip_location": {
+                    "type": "string",
+                    "const": "CLocation_Timeline",
+                    "description": "Restricted to the timeline: the current expected edit-selection guard cannot identify a Clip List item. PTSL enum ptsl.ClipLocation."
+                  },
+                  "new_name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "rename_file": {
+                    "type": "boolean",
+                    "const": false,
+                    "description": "File renaming is intentionally disabled; descriptor permits true but that would modify source-file naming beyond this clip rename."
+                  }
+                },
+                "required": [
+                  "clip_location",
+                  "new_name",
+                  "rename_file"
+                ],
+                "additionalProperties": false,
+                "description": "rename_selected_clip: RenameSelectedClip"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "clip_list": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "channel_format": {
+                          "type": "string",
+                          "enum": [
+                            "SFormat_Mono",
+                            "SFormat_Stereo",
+                            "SFormat_LCR",
+                            "SFormat_LCRS",
+                            "SFormat_Quad",
+                            "SFormat_5_0",
+                            "SFormat_5_1",
+                            "SFormat_5_0_2",
+                            "SFormat_5_1_2",
+                            "SFormat_5_0_4",
+                            "SFormat_5_1_4",
+                            "SFormat_6_0",
+                            "SFormat_6_1",
+                            "SFormat_7_0",
+                            "SFormat_7_1",
+                            "SFormat_7_0_SDDS",
+                            "SFormat_7_1_SDDS",
+                            "SFormat_7_0_2",
+                            "SFormat_7_1_2",
+                            "SFormat_7_0_4",
+                            "SFormat_7_1_4",
+                            "SFormat_7_0_6",
+                            "SFormat_7_1_6",
+                            "SFormat_9_0_4",
+                            "SFormat_9_1_4",
+                            "SFormat_9_0_6",
+                            "SFormat_9_1_6",
+                            "SFormat_1stOrderAmbisonics",
+                            "SFormat_2ndOrderAmbisonics",
+                            "SFormat_3rdOrderAmbisonics",
+                            "SFormat_4thOrderAmbisonics",
+                            "SFormat_5thOrderAmbisonics",
+                            "SFormat_6thOrderAmbisonics",
+                            "SFormat_7thOrderAmbisonics",
+                            "SFormat_None",
+                            "SFormat_2_1",
+                            "SFormat_Overhead"
+                          ],
+                          "description": "Enum ptsl.StemFormat from the descriptor; support of every listed format is not established."
+                        },
+                        "original_timestamp": {
+                          "type": "object",
+                          "properties": {
+                            "location": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "PTSL TimelineLocation.location; descriptor type string."
+                            },
+                            "time_type": {
+                              "type": "string",
+                              "enum": [
+                                "TLType_Samples",
+                                "TLType_Ticks",
+                                "TLType_Frames",
+                                "TLType_MinSecs",
+                                "TLType_TimeCode",
+                                "TLType_BarsBeats",
+                                "TLType_FeetFrames",
+                                "TLType_Seconds"
+                              ],
+                              "description": "PTSL TimelineLocation.time_type; descriptor enum ptsl.TimelineLocationType."
+                            }
+                          },
+                          "required": [
+                            "location",
+                            "time_type"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "user_timestamp": {
+                          "type": "object",
+                          "properties": {
+                            "location": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "PTSL TimelineLocation.location; descriptor type string."
+                            },
+                            "time_type": {
+                              "type": "string",
+                              "enum": [
+                                "TLType_Samples",
+                                "TLType_Ticks",
+                                "TLType_Frames",
+                                "TLType_MinSecs",
+                                "TLType_TimeCode",
+                                "TLType_BarsBeats",
+                                "TLType_FeetFrames",
+                                "TLType_Seconds"
+                              ],
+                              "description": "PTSL TimelineLocation.time_type; descriptor enum ptsl.TimelineLocationType."
+                            }
+                          },
+                          "required": [
+                            "location",
+                            "time_type"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "clip_info": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "file_id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "Source file ID from the Clip List; required by the demonstrated CreateAudioClips recipe."
+                              },
+                              "src_start_point": {
+                                "type": "object",
+                                "properties": {
+                                  "position": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "string",
+                                        "maxLength": 20,
+                                        "pattern": "^-?(?:0|[1-9]\\d*)$"
+                                      }
+                                    ],
+                                    "description": "PTSL MediaTimePosition.position is int64; accepts a safe JSON integer or decimal string to avoid precision loss."
+                                  },
+                                  "time_type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "BTType_Samples",
+                                      "BTType_Ticks",
+                                      "BTType_Frames"
+                                    ],
+                                    "description": "PTSL MediaTimePosition.time_type; descriptor enum ptsl.BasicTimeType."
+                                  }
+                                },
+                                "required": [
+                                  "position",
+                                  "time_type"
+                                ],
+                                "additionalProperties": false,
+                                "description": "Source range start; required by the demonstrated CreateAudioClips recipe."
+                              },
+                              "src_end_point": {
+                                "type": "object",
+                                "properties": {
+                                  "position": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "string",
+                                        "maxLength": 20,
+                                        "pattern": "^-?(?:0|[1-9]\\d*)$"
+                                      }
+                                    ],
+                                    "description": "PTSL MediaTimePosition.position is int64; accepts a safe JSON integer or decimal string to avoid precision loss."
+                                  },
+                                  "time_type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "BTType_Samples",
+                                      "BTType_Ticks",
+                                      "BTType_Frames"
+                                    ],
+                                    "description": "PTSL MediaTimePosition.time_type; descriptor enum ptsl.BasicTimeType."
+                                  }
+                                },
+                                "required": [
+                                  "position",
+                                  "time_type"
+                                ],
+                                "additionalProperties": false,
+                                "description": "Source range end; required by the demonstrated CreateAudioClips recipe."
+                              },
+                              "src_sync_point": {
+                                "type": "object",
+                                "properties": {
+                                  "position": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "string",
+                                        "maxLength": 20,
+                                        "pattern": "^-?(?:0|[1-9]\\d*)$"
+                                      }
+                                    ],
+                                    "description": "PTSL MediaTimePosition.position is int64; accepts a safe JSON integer or decimal string to avoid precision loss."
+                                  },
+                                  "time_type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "BTType_Samples",
+                                      "BTType_Ticks",
+                                      "BTType_Frames"
+                                    ],
+                                    "description": "PTSL MediaTimePosition.time_type; descriptor enum ptsl.BasicTimeType."
+                                  }
+                                },
+                                "required": [
+                                  "position",
+                                  "time_type"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "src_channel": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "description": "PTSL StemChannelId.name; descriptor enum ptsl.StemChannel.",
+                                    "type": "string",
+                                    "enum": [
+                                      "SChannel_Mono",
+                                      "SChannel_Left",
+                                      "SChannel_Right",
+                                      "SChannel_Center",
+                                      "SChannel_LeftSurround",
+                                      "SChannel_CenterSurround",
+                                      "SChannel_RightSurround",
+                                      "SChannel_Surround",
+                                      "SChannel_LeftCenter",
+                                      "SChannel_RightCenter",
+                                      "SChannel_LeftSide",
+                                      "SChannel_RightSide",
+                                      "SChannel_LeftFrontHeight",
+                                      "SChannel_RightFrontHeight",
+                                      "SChannel_LeftTopMiddle",
+                                      "SChannel_RightTopMiddle",
+                                      "SChannel_LeftTopFront",
+                                      "SChannel_RightTopFront",
+                                      "SChannel_LeftTopRear",
+                                      "SChannel_RightTopRear",
+                                      "SChannel_LeftWide",
+                                      "SChannel_RightWide",
+                                      "SChannel_LFE",
+                                      "SChannel_0",
+                                      "SChannel_1",
+                                      "SChannel_2",
+                                      "SChannel_3",
+                                      "SChannel_4",
+                                      "SChannel_5",
+                                      "SChannel_6",
+                                      "SChannel_7",
+                                      "SChannel_8",
+                                      "SChannel_9",
+                                      "SChannel_10",
+                                      "SChannel_11",
+                                      "SChannel_12",
+                                      "SChannel_13",
+                                      "SChannel_14",
+                                      "SChannel_15",
+                                      "SChannel_16",
+                                      "SChannel_17",
+                                      "SChannel_18",
+                                      "SChannel_19",
+                                      "SChannel_20",
+                                      "SChannel_21",
+                                      "SChannel_22",
+                                      "SChannel_23",
+                                      "SChannel_24",
+                                      "SChannel_25",
+                                      "SChannel_26",
+                                      "SChannel_27",
+                                      "SChannel_28",
+                                      "SChannel_29",
+                                      "SChannel_30",
+                                      "SChannel_31",
+                                      "SChannel_32",
+                                      "SChannel_33",
+                                      "SChannel_34",
+                                      "SChannel_35",
+                                      "SChannel_36",
+                                      "SChannel_37",
+                                      "SChannel_38",
+                                      "SChannel_39",
+                                      "SChannel_40",
+                                      "SChannel_41",
+                                      "SChannel_42",
+                                      "SChannel_43",
+                                      "SChannel_44",
+                                      "SChannel_45",
+                                      "SChannel_46",
+                                      "SChannel_47",
+                                      "SChannel_48",
+                                      "SChannel_49",
+                                      "SChannel_50",
+                                      "SChannel_51",
+                                      "SChannel_52",
+                                      "SChannel_53",
+                                      "SChannel_54",
+                                      "SChannel_55",
+                                      "SChannel_56",
+                                      "SChannel_57",
+                                      "SChannel_58",
+                                      "SChannel_59",
+                                      "SChannel_60",
+                                      "SChannel_61",
+                                      "SChannel_62",
+                                      "SChannel_63"
+                                    ]
+                                  },
+                                  "index": {
+                                    "description": "PTSL StemChannelId.index is int32. Its relationship to name is not documented in the available descriptor/example; prefer name.",
+                                    "type": "integer",
+                                    "minimum": -2147483648,
+                                    "maximum": 2147483647
+                                  }
+                                },
+                                "additionalProperties": false
+                              },
+                              "dst_channel": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "description": "PTSL StemChannelId.name; descriptor enum ptsl.StemChannel.",
+                                    "type": "string",
+                                    "enum": [
+                                      "SChannel_Mono",
+                                      "SChannel_Left",
+                                      "SChannel_Right",
+                                      "SChannel_Center",
+                                      "SChannel_LeftSurround",
+                                      "SChannel_CenterSurround",
+                                      "SChannel_RightSurround",
+                                      "SChannel_Surround",
+                                      "SChannel_LeftCenter",
+                                      "SChannel_RightCenter",
+                                      "SChannel_LeftSide",
+                                      "SChannel_RightSide",
+                                      "SChannel_LeftFrontHeight",
+                                      "SChannel_RightFrontHeight",
+                                      "SChannel_LeftTopMiddle",
+                                      "SChannel_RightTopMiddle",
+                                      "SChannel_LeftTopFront",
+                                      "SChannel_RightTopFront",
+                                      "SChannel_LeftTopRear",
+                                      "SChannel_RightTopRear",
+                                      "SChannel_LeftWide",
+                                      "SChannel_RightWide",
+                                      "SChannel_LFE",
+                                      "SChannel_0",
+                                      "SChannel_1",
+                                      "SChannel_2",
+                                      "SChannel_3",
+                                      "SChannel_4",
+                                      "SChannel_5",
+                                      "SChannel_6",
+                                      "SChannel_7",
+                                      "SChannel_8",
+                                      "SChannel_9",
+                                      "SChannel_10",
+                                      "SChannel_11",
+                                      "SChannel_12",
+                                      "SChannel_13",
+                                      "SChannel_14",
+                                      "SChannel_15",
+                                      "SChannel_16",
+                                      "SChannel_17",
+                                      "SChannel_18",
+                                      "SChannel_19",
+                                      "SChannel_20",
+                                      "SChannel_21",
+                                      "SChannel_22",
+                                      "SChannel_23",
+                                      "SChannel_24",
+                                      "SChannel_25",
+                                      "SChannel_26",
+                                      "SChannel_27",
+                                      "SChannel_28",
+                                      "SChannel_29",
+                                      "SChannel_30",
+                                      "SChannel_31",
+                                      "SChannel_32",
+                                      "SChannel_33",
+                                      "SChannel_34",
+                                      "SChannel_35",
+                                      "SChannel_36",
+                                      "SChannel_37",
+                                      "SChannel_38",
+                                      "SChannel_39",
+                                      "SChannel_40",
+                                      "SChannel_41",
+                                      "SChannel_42",
+                                      "SChannel_43",
+                                      "SChannel_44",
+                                      "SChannel_45",
+                                      "SChannel_46",
+                                      "SChannel_47",
+                                      "SChannel_48",
+                                      "SChannel_49",
+                                      "SChannel_50",
+                                      "SChannel_51",
+                                      "SChannel_52",
+                                      "SChannel_53",
+                                      "SChannel_54",
+                                      "SChannel_55",
+                                      "SChannel_56",
+                                      "SChannel_57",
+                                      "SChannel_58",
+                                      "SChannel_59",
+                                      "SChannel_60",
+                                      "SChannel_61",
+                                      "SChannel_62",
+                                      "SChannel_63"
+                                    ]
+                                  },
+                                  "index": {
+                                    "description": "PTSL StemChannelId.index is int32. Its relationship to name is not documented in the available descriptor/example; prefer name.",
+                                    "type": "integer",
+                                    "minimum": -2147483648,
+                                    "maximum": 2147483647
+                                  }
+                                },
+                                "additionalProperties": false,
+                                "description": "Destination channel mapping; required by the demonstrated CreateAudioClips recipe."
+                              },
+                              "start_point": {
+                                "type": "object",
+                                "properties": {
+                                  "position": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "string",
+                                        "maxLength": 20,
+                                        "pattern": "^-?(?:0|[1-9]\\d*)$"
+                                      }
+                                    ],
+                                    "description": "PTSL MediaTimePosition.position is int64; accepts a safe JSON integer or decimal string to avoid precision loss."
+                                  },
+                                  "time_type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "BTType_Samples",
+                                      "BTType_Ticks",
+                                      "BTType_Frames"
+                                    ],
+                                    "description": "PTSL MediaTimePosition.time_type; descriptor enum ptsl.BasicTimeType."
+                                  }
+                                },
+                                "required": [
+                                  "position",
+                                  "time_type"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "end_point": {
+                                "type": "object",
+                                "properties": {
+                                  "position": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "string",
+                                        "maxLength": 20,
+                                        "pattern": "^-?(?:0|[1-9]\\d*)$"
+                                      }
+                                    ],
+                                    "description": "PTSL MediaTimePosition.position is int64; accepts a safe JSON integer or decimal string to avoid precision loss."
+                                  },
+                                  "time_type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "BTType_Samples",
+                                      "BTType_Ticks",
+                                      "BTType_Frames"
+                                    ],
+                                    "description": "PTSL MediaTimePosition.time_type; descriptor enum ptsl.BasicTimeType."
+                                  }
+                                },
+                                "required": [
+                                  "position",
+                                  "time_type"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "transpose_semitones": {
+                                "type": "integer",
+                                "minimum": -2147483648,
+                                "maximum": 2147483647
+                              },
+                              "transpose_cents": {
+                                "type": "integer",
+                                "minimum": -2147483648,
+                                "maximum": 2147483647
+                              }
+                            },
+                            "required": [
+                              "file_id",
+                              "src_start_point",
+                              "src_end_point",
+                              "dst_channel"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "channel_format",
+                        "clip_info"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "clip_list"
+                ],
+                "additionalProperties": false,
+                "description": "create_audio_clips: CreateAudioClips"
+              }
+            ]
           }
         },
         "required": [
           "expected_session_path",
-          "action",
-          "expected_selection"
+          "action"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
@@ -1204,7 +2116,7 @@
     },
     {
       "name": "media_command",
-      "description": "Import audio/video/session data, export mix/clips/AAF/session text/transcription, or bounce a track using validated native params. See get_capabilities and describe_command. Requires export permission and stopped/unarmed transport; may write files or import results. export_mix and bounce_track wait up to wait_seconds (default 3600) and return output_check with on-disk evidence and WAV metadata. Export checks for new or changed files matching file_name. Bounce checks the returned file_paths or changes matching file_name_prefix. If the wait runs out, Pro Tools may still be writing: do not resubmit. import_data with import_type IType_Session needs session_path plus every session_data option (audio_options, audio_handle_size, video_options, match_options, playlist_options, timecode_mapping_units, adjust_session_start_time_to_match_source) and track_data_to_import with clips_and_media, clip_gain, volume_automation and track_data_preset_path: a .ptpreset that Pro Tools saved from the Import Session Data dialog: tick Track Data to Import (e.g. Clips and Media, Clip Gain, Clip Effects), then Librarian menu > Save Settings As…, by default into ~/Documents/Pro Tools/Pro Tools Presets/Track Data to Import/; a hand-written file is refused. Missing fields are listed all at once before anything is sent. import_data with IType_Audio and audio_destination MDestination_NewTrack also needs audio_data.location_data, e.g. {location_type:\"SLType_Start\", location:{location:\"0\", time_type:\"TLType_Samples\"}}; it is checked before sending. A multichannel WAV without a channel layout comes in as one mono track per channel (FILE.A1, FILE.A2…; reported in import_notes): keep them as separate tracks unless the user asked for a multichannel track.",
+      "description": "Import audio/video/session data, export mix/clips/AAF/session text/transcription, or bounce a track using validated native params. See get_capabilities and describe_command. Requires export permission and stopped/unarmed transport; may write files or import results. export_mix and bounce_track wait up to wait_seconds (default 3600) and return output_check with on-disk evidence and WAV metadata. Export checks for new or changed files matching file_name. Bounce checks the returned file_paths or changes matching file_name_prefix. If the wait runs out, Pro Tools may still be writing: do not resubmit. import_data with import_type IType_Session needs session_path plus every session_data option (audio_options, audio_handle_size, video_options, match_options, playlist_options, timecode_mapping_units, adjust_session_start_time_to_match_source) and track_data_to_import with clips_and_media, clip_gain, volume_automation and track_data_preset_path: a .ptpreset that Pro Tools saved from the Import Session Data dialog: tick Track Data to Import (e.g. Clips and Media, Clip Gain, Clip Effects), then Librarian menu > Save Settings As…, by default into ~/Documents/Pro Tools/Pro Tools Presets/Track Data to Import/; a hand-written file is refused. Missing fields are listed all at once before anything is sent. import_data with IType_Audio and audio_destination MDestination_NewTrack also needs audio_data.location_data, e.g. {location_type:\"SLType_Start\", location:{location:\"0\", time_type:\"TLType_Samples\"}}; it is checked before sending. A multichannel WAV without a channel layout comes in as one mono track per channel (FILE.A1, FILE.A2…; reported in import_notes): keep them as separate tracks unless the user asked for a multichannel track. Dedicated PTSL actions: refresh_target_audio_files (RefreshTargetAudioFiles); refresh_all_modified_audio_files (RefreshAllModifiedAudioFiles); enable_cue_pro_video_plugin (EnableCueProVideoPlugIn); update_video (UpdateVideo). Pass native fields under params; host support and verification are reported separately.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1212,28 +2124,114 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "pattern": "^[^\\0]+$",
+            "description": "Exact path from get_session_info. Required for writes and event operations."
           },
           "action": {
-            "type": "string",
-            "enum": [
-              "import_audio",
-              "import_data",
-              "import_video",
-              "export_mix",
-              "export_clips",
-              "export_aaf_omf",
-              "bounce_track",
-              "export_session_text",
-              "export_transcription"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "import_audio",
+                  "import_data",
+                  "import_video",
+                  "export_mix",
+                  "export_clips",
+                  "export_aaf_omf",
+                  "bounce_track",
+                  "export_session_text",
+                  "export_transcription"
+                ]
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "refresh_target_audio_files",
+                  "refresh_all_modified_audio_files",
+                  "enable_cue_pro_video_plugin",
+                  "update_video"
+                ]
+              }
             ]
           },
           "params": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string"
-            },
-            "additionalProperties": {}
+            "anyOf": [
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "file_list": {
+                        "minItems": 1,
+                        "maxItems": 128,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4096,
+                          "pattern": "^[^\\0]+$"
+                        }
+                      }
+                    },
+                    "required": [
+                      "file_list"
+                    ],
+                    "additionalProperties": false,
+                    "description": "refresh_target_audio_files: RefreshTargetAudioFiles"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": false,
+                    "description": "refresh_all_modified_audio_files: RefreshAllModifiedAudioFiles"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "enable": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "enable"
+                    ],
+                    "additionalProperties": false,
+                    "description": "enable_cue_pro_video_plugin: EnableCueProVideoPlugIn"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "frame_position": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 20,
+                            "pattern": "^-?(?:0|[1-9]\\d*)$"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "frame_position"
+                    ],
+                    "additionalProperties": false,
+                    "description": "update_video: UpdateVideo"
+                  }
+                ]
+              }
+            ]
           },
           "wait_seconds": {
             "description": "How long to wait for Pro Tools to answer. export_mix and bounce_track default to 3600 (offline exports answer only when done); other actions use the normal 10 s.",
@@ -1261,7 +2259,7 @@
     },
     {
       "name": "history_command",
-      "description": "Undo or redo a bounded number of session history operations. This may affect edits made outside MCP; inspect returned operations and resulting state. Requires editing permission and exact session path. No automatic retry.",
+      "description": "Undo or redo a bounded number of session history operations. This may affect edits made outside MCP; inspect returned operations and resulting state. Requires editing permission and exact session path. No automatic retry. Dedicated PTSL actions: undo_all (UndoAll, confirm: true); redo_all (RedoAll, confirm: true); clear_undo_queue (ClearUndoQueue, confirm: true). Pass native fields under params; host support and verification are reported separately.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1269,19 +2267,59 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "pattern": "^[^\\0]+$",
+            "description": "Exact path from get_session_info. Required for writes and event operations."
           },
           "action": {
-            "type": "string",
-            "enum": [
-              "undo",
-              "redo"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "undo",
+                  "redo"
+                ]
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "undo_all",
+                  "redo_all",
+                  "clear_undo_queue"
+                ]
+              }
             ]
           },
           "levels": {
             "type": "integer",
             "minimum": 1,
             "maximum": 100
+          },
+          "params": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false,
+                "description": "undo_all: UndoAll"
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false,
+                "description": "redo_all: RedoAll"
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false,
+                "description": "clear_undo_queue: ClearUndoQueue"
+              }
+            ]
+          },
+          "confirm": {
+            "type": "boolean",
+            "const": true,
+            "description": "Confirm the named destructive or recording action."
           }
         },
         "required": [
@@ -1377,7 +2415,7 @@
     },
     {
       "name": "convert_time",
-      "description": "Ask Pro Tools to convert one timeline location using current session timing. Supports samples, timecode, seconds, ticks, frames, bars/beats, minutes/seconds and feet/frames; timecode uses the validated non-drop-frame rates. Preserves raw host formatting alongside normalized output. Does not move the selection.",
+      "description": "Ask Pro Tools to convert one timeline location using current session timing. Supports samples, timecode, seconds, ticks, frames, bars/beats, minutes/seconds and feet/frames; timecode uses the validated non-drop-frame rates. Preserves raw host formatting alongside normalized output. Does not move the selection. Dedicated PTSL actions: subtract_locations (SubtractLocations); add_length_to_location (AddLengthToLocation); subtract_positions (SubtractPositions); add_length_to_position (AddLengthToPosition). Pass native fields under params; host support and verification are reported separately.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1411,13 +2449,419 @@
               "min_secs",
               "feet_frames"
             ]
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "subtract_locations",
+              "add_length_to_location",
+              "subtract_positions",
+              "add_length_to_position"
+            ]
+          },
+          "params": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "first_location": {
+                    "type": "object",
+                    "properties": {
+                      "location": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "description": "Native TimelineLocation.location text; retained as supplied."
+                      },
+                      "time_type": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "TLType_Unknown",
+                              "TLType_Samples",
+                              "TLType_Ticks",
+                              "TLType_Frames",
+                              "TLType_MinSecs",
+                              "TLType_TimeCode",
+                              "TLType_BarsBeats",
+                              "TLType_FeetFrames",
+                              "TLType_Seconds"
+                            ]
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 8
+                          }
+                        ],
+                        "description": "Native TimelineLocationType; no unit conversion is applied."
+                      }
+                    },
+                    "required": [
+                      "location",
+                      "time_type"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "second_location": {
+                    "type": "object",
+                    "properties": {
+                      "location": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "description": "Native TimelineLocation.location text; retained as supplied."
+                      },
+                      "time_type": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "TLType_Unknown",
+                              "TLType_Samples",
+                              "TLType_Ticks",
+                              "TLType_Frames",
+                              "TLType_MinSecs",
+                              "TLType_TimeCode",
+                              "TLType_BarsBeats",
+                              "TLType_FeetFrames",
+                              "TLType_Seconds"
+                            ]
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 8
+                          }
+                        ],
+                        "description": "Native TimelineLocationType; no unit conversion is applied."
+                      }
+                    },
+                    "required": [
+                      "location",
+                      "time_type"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "desired_length_type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "BTType_Unknown",
+                          "BTType_Samples",
+                          "BTType_Ticks",
+                          "BTType_Frames"
+                        ]
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 3
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "first_location",
+                  "second_location",
+                  "desired_length_type"
+                ],
+                "additionalProperties": false,
+                "description": "subtract_locations: SubtractLocations"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "location": {
+                    "type": "object",
+                    "properties": {
+                      "location": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "description": "Native TimelineLocation.location text; retained as supplied."
+                      },
+                      "time_type": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "TLType_Unknown",
+                              "TLType_Samples",
+                              "TLType_Ticks",
+                              "TLType_Frames",
+                              "TLType_MinSecs",
+                              "TLType_TimeCode",
+                              "TLType_BarsBeats",
+                              "TLType_FeetFrames",
+                              "TLType_Seconds"
+                            ]
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 8
+                          }
+                        ],
+                        "description": "Native TimelineLocationType; no unit conversion is applied."
+                      }
+                    },
+                    "required": [
+                      "location",
+                      "time_type"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "length": {
+                    "type": "object",
+                    "properties": {
+                      "length": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^-?(0|[1-9]\\d*)$"
+                          }
+                        ],
+                        "description": "Native signed int64 length; use a decimal string beyond JavaScript safe-integer range."
+                      },
+                      "time_type": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "BTType_Unknown",
+                              "BTType_Samples",
+                              "BTType_Ticks",
+                              "BTType_Frames"
+                            ]
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 3
+                          }
+                        ],
+                        "description": "Native BasicTimeType; no unit conversion is applied."
+                      }
+                    },
+                    "required": [
+                      "length",
+                      "time_type"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "location",
+                  "length"
+                ],
+                "additionalProperties": false,
+                "description": "add_length_to_location: AddLengthToLocation"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "first_position": {
+                    "type": "object",
+                    "properties": {
+                      "position": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^-?(0|[1-9]\\d*)$"
+                          }
+                        ],
+                        "description": "Native signed int64 position; use a decimal string beyond JavaScript safe-integer range."
+                      },
+                      "time_type": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "BTType_Unknown",
+                              "BTType_Samples",
+                              "BTType_Ticks",
+                              "BTType_Frames"
+                            ]
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 3
+                          }
+                        ],
+                        "description": "Native BasicTimeType; no unit conversion is applied."
+                      }
+                    },
+                    "required": [
+                      "position",
+                      "time_type"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "second_position": {
+                    "type": "object",
+                    "properties": {
+                      "position": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^-?(0|[1-9]\\d*)$"
+                          }
+                        ],
+                        "description": "Native signed int64 position; use a decimal string beyond JavaScript safe-integer range."
+                      },
+                      "time_type": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "BTType_Unknown",
+                              "BTType_Samples",
+                              "BTType_Ticks",
+                              "BTType_Frames"
+                            ]
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 3
+                          }
+                        ],
+                        "description": "Native BasicTimeType; no unit conversion is applied."
+                      }
+                    },
+                    "required": [
+                      "position",
+                      "time_type"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "first_position",
+                  "second_position"
+                ],
+                "additionalProperties": false,
+                "description": "subtract_positions: SubtractPositions"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "position": {
+                    "type": "object",
+                    "properties": {
+                      "position": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^-?(0|[1-9]\\d*)$"
+                          }
+                        ],
+                        "description": "Native signed int64 position; use a decimal string beyond JavaScript safe-integer range."
+                      },
+                      "time_type": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "BTType_Unknown",
+                              "BTType_Samples",
+                              "BTType_Ticks",
+                              "BTType_Frames"
+                            ]
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 3
+                          }
+                        ],
+                        "description": "Native BasicTimeType; no unit conversion is applied."
+                      }
+                    },
+                    "required": [
+                      "position",
+                      "time_type"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "length": {
+                    "type": "object",
+                    "properties": {
+                      "length": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^-?(0|[1-9]\\d*)$"
+                          }
+                        ],
+                        "description": "Native signed int64 length; use a decimal string beyond JavaScript safe-integer range."
+                      },
+                      "time_type": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "BTType_Unknown",
+                              "BTType_Samples",
+                              "BTType_Ticks",
+                              "BTType_Frames"
+                            ]
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 3
+                          }
+                        ],
+                        "description": "Native BasicTimeType; no unit conversion is applied."
+                      }
+                    },
+                    "required": [
+                      "length",
+                      "time_type"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "position",
+                  "length"
+                ],
+                "additionalProperties": false,
+                "description": "add_length_to_position: AddLengthToPosition"
+              }
+            ]
           }
         },
-        "required": [
-          "location",
-          "from_type",
-          "to_type"
-        ],
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
       },
@@ -1660,12 +3104,35 @@
     },
     {
       "name": "get_session_info",
-      "description": "Read the open session and, in the same call, what is needed before acting: path and name, sample rate, frame rate, start and length, PTSL version, permissions, and context — transport state, timeline selection in samples and timecode, selected tracks, track count and marker count. Call this first; pass context:false for identity only. With no session open it returns session:null. After an open that was still loading, pending_open reports whether it finished.",
+      "description": "Read the open session and, in the same call, what is needed before acting: path and name, sample rate, frame rate, start and length, PTSL version, permissions, and context — transport state, timeline selection in samples and timecode, selected tracks, track count and marker count. Call this first; pass context:false for identity only. With no session open it returns session:null. After an open that was still loading, pending_open reports whether it finished. Dedicated PTSL actions: get_ids (GetSessionIDs); get_delay_info (GetSessionSystemDelayInfo). Pass native fields under params; host support and verification are reported separately.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "context": {
             "type": "boolean"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "get_ids",
+              "get_delay_info"
+            ]
+          },
+          "params": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false,
+                "description": "get_ids: GetSessionIDs"
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false,
+                "description": "get_delay_info: GetSessionSystemDelayInfo"
+              }
+            ]
           }
         },
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -2256,7 +3723,7 @@
     },
     {
       "name": "get_markers",
-      "description": "Read session memory locations with pagination and optional name filter. Positions are samples plus start_timecode/end_timecode. Rows are large; pass fields such as [\"number\",\"name\",\"start_time\",\"start_timecode\"].",
+      "description": "Read session memory locations with pagination and optional name filter. Positions are samples plus start_timecode/end_timecode. Rows are large; pass fields such as [\"number\",\"name\",\"start_time\",\"start_timecode\"]. Dedicated PTSL actions: get_manage_mode (GetMemoryLocationsManageMode). Pass native fields under params; host support and verification are reported separately.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2285,6 +3752,18 @@
           "query": {
             "type": "string",
             "maxLength": 256
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "get_manage_mode"
+            ]
+          },
+          "params": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false,
+            "description": "get_manage_mode: GetMemoryLocationsManageMode"
           }
         },
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -2421,7 +3900,7 @@
     },
     {
       "name": "edit_marker",
-      "description": "Edit a main-ruler point marker, preserving unspecified fields, then verify it. Requires markers permission and exact session path.",
+      "description": "Edit a main-ruler point marker, preserving unspecified fields, then verify it. Requires markers permission and exact session path. Dedicated PTSL actions: recall (SelectMemoryLocation); set_manage_mode (SetMemoryLocationsManageMode). Pass native fields under params; host support and verification are reported separately.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2429,7 +3908,8 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "pattern": "^[^\\0]+$",
+            "description": "Exact path from get_session_info. Required for writes and event operations."
           },
           "number": {
             "type": "integer",
@@ -2449,11 +3929,49 @@
           "comments": {
             "type": "string",
             "maxLength": 999
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "recall",
+              "set_manage_mode"
+            ]
+          },
+          "params": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "number": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  }
+                },
+                "required": [
+                  "number"
+                ],
+                "additionalProperties": false,
+                "description": "recall: SelectMemoryLocation"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "enabled"
+                ],
+                "additionalProperties": false,
+                "description": "set_manage_mode: SetMemoryLocationsManageMode"
+              }
+            ]
           }
         },
         "required": [
-          "expected_session_path",
-          "number"
+          "expected_session_path"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
@@ -2470,7 +3988,7 @@
     },
     {
       "name": "delete_marker",
-      "description": "Delete exactly one numbered marker and verify its absence. Requires markers permission and exact session path.",
+      "description": "Delete exactly one numbered marker and verify its absence. Requires markers permission and exact session path. Dedicated PTSL actions: clear_all (ClearAllMemoryLocations, confirm: true). Pass native fields under params; host support and verification are reported separately.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2478,17 +3996,34 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "pattern": "^[^\\0]+$",
+            "description": "Exact path from get_session_info. Required for writes and event operations."
           },
           "number": {
             "type": "integer",
             "minimum": 1,
             "maximum": 99999
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "clear_all"
+            ]
+          },
+          "params": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false,
+            "description": "clear_all: ClearAllMemoryLocations"
+          },
+          "confirm": {
+            "type": "boolean",
+            "const": true,
+            "description": "Confirm the named destructive or recording action."
           }
         },
         "required": [
-          "expected_session_path",
-          "number"
+          "expected_session_path"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
@@ -2553,6 +4088,538 @@
       },
       "annotations": {
         "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "get_media_info",
+      "description": "Read file locations or native source-file metadata in the open session. Dedicated PTSL actions: get_file_location (GetFileLocation); get_media_file_info (GetMediaFileInfo). Pass native fields under params; host support and verification are reported separately.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "get_file_location",
+              "get_media_file_info"
+            ]
+          },
+          "params": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "page_limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 500
+                  },
+                  "file_filters": {
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "FLTFilter_AllFiles",
+                        "FLTFilter_OnTimelineFiles",
+                        "FLTFilter_NotOnTimelineFiles",
+                        "FLTFilter_OnlineFiles",
+                        "FLTFilter_OfflineFiles",
+                        "FLTFilter_AudioFiles",
+                        "FLTFilter_VideoFiles",
+                        "FLTFilter_RenderedFiles",
+                        "FLTFilter_SelectedClipsTimeline",
+                        "FLTFilter_SelectedClipsClipsList"
+                      ]
+                    }
+                  },
+                  "pagination_request": {
+                    "type": "object",
+                    "properties": {
+                      "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 500
+                      },
+                      "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false,
+                "description": "get_file_location: GetFileLocation"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "file_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[^\\0]+$"
+                  }
+                },
+                "required": [
+                  "file_id"
+                ],
+                "additionalProperties": false,
+                "description": "get_media_file_info: GetMediaFileInfo"
+              }
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "delete_signal_paths",
+      "description": "Remove explicit signal-path IDs, not just their track assignments. Requires routing permission and a stopped, unarmed transport. Assignment readback is not proof a path was deleted. Dedicated PTSL actions: delete (DeleteSignalPaths, confirm: true). Pass native fields under params; host support and verification are reported separately.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "delete"
+            ]
+          },
+          "params": {
+            "type": "object",
+            "properties": {
+              "signalpath_ids": {
+                "minItems": 1,
+                "maxItems": 128,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "pattern": "^[^\\0]+$"
+                }
+              }
+            },
+            "required": [
+              "signalpath_ids"
+            ],
+            "additionalProperties": false,
+            "description": "delete: DeleteSignalPaths"
+          },
+          "expected_session_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^[^\\0]+$",
+            "description": "Exact path from get_session_info. Required for writes and event operations."
+          },
+          "confirm": {
+            "type": "boolean",
+            "const": true,
+            "description": "Confirm the named destructive or recording action."
+          }
+        },
+        "required": [
+          "action",
+          "expected_session_path"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "transport_command",
+      "description": "Operate half-speed playback or recording, toggle recording arm, or control scrubbing. Playback and scrub require transport permission; recording requires recording permission and confirm: true. Dedicated PTSL actions: play_half_speed (PlayHalfSpeed); toggle_record_enable (ToggleRecordEnable, confirm: true); record_half_speed (RecordHalfSpeed, confirm: true); begin_scrub (BeginScrub); continue_scrub (ContinueScrub); end_scrub (EndScrub). Pass native fields under params; host support and verification are reported separately.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "play_half_speed",
+              "toggle_record_enable",
+              "record_half_speed",
+              "begin_scrub",
+              "continue_scrub",
+              "end_scrub"
+            ]
+          },
+          "params": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false,
+                "description": "play_half_speed: PlayHalfSpeed"
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false,
+                "description": "toggle_record_enable: ToggleRecordEnable"
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false,
+                "description": "record_half_speed: RecordHalfSpeed"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "start_position": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 20,
+                        "pattern": "^-?(?:0|[1-9]\\d*)$"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "start_position"
+                ],
+                "additionalProperties": false,
+                "description": "begin_scrub: BeginScrub"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "velocity": {
+                    "type": "integer",
+                    "minimum": -2147483648,
+                    "maximum": 2147483647
+                  }
+                },
+                "required": [
+                  "velocity"
+                ],
+                "additionalProperties": false,
+                "description": "continue_scrub: ContinueScrub"
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false,
+                "description": "end_scrub: EndScrub"
+              }
+            ]
+          },
+          "expected_session_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^[^\\0]+$",
+            "description": "Exact path from get_session_info. Required for writes and event operations."
+          },
+          "confirm": {
+            "type": "boolean",
+            "const": true,
+            "description": "Confirm the named destructive or recording action."
+          }
+        },
+        "required": [
+          "action",
+          "expected_session_path"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "event_command",
+      "description": "Subscribe, receive one event, unsubscribe or manage an application menu handler on this PTSL connection. Use the same MCP process for every action. Poll waits on the bounded server stream. Requires advanced permission. Dedicated PTSL actions: subscribe (SubscribeToEvents); poll (PollEvents); unsubscribe (UnsubscribeFromEvents); install_menu_handler (InstallMenuHandler); uninstall_menu_handler (UninstallMenuHandler). Pass native fields under params; host support and verification are reported separately.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "subscribe",
+              "poll",
+              "unsubscribe",
+              "install_menu_handler",
+              "uninstall_menu_handler"
+            ]
+          },
+          "params": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "events": {
+                    "minItems": 1,
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "event_id": {
+                          "type": "string",
+                          "enum": [
+                            "EId_SessionOpened",
+                            "EId_SessionCreated",
+                            "EId_SessionClosed",
+                            "EId_MenuItemSelected",
+                            "EId_BatchJobStatusChanged",
+                            "EId_TrackRecordEnabledStateChanged",
+                            "EId_TrackInputMonitorStateChanged",
+                            "EId_TrackSoloStateChanged",
+                            "EId_TrackMuteStateChanged",
+                            "EId_TrackNameChanged",
+                            "EId_TrackMainOutChanged",
+                            "EId_TrackDeleted"
+                          ]
+                        },
+                        "event_data_json": {
+                          "description": "Native event filter as an encoded JSON object; use {\"track_id\":\"…\"} for track events that require a track filter.",
+                          "type": "string",
+                          "maxLength": 8192
+                        }
+                      },
+                      "required": [
+                        "event_id"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "events"
+                ],
+                "additionalProperties": false,
+                "description": "subscribe: SubscribeToEvents"
+              },
+              {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false,
+                "description": "poll: PollEvents"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "events": {
+                    "minItems": 1,
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "event_id": {
+                          "type": "string",
+                          "enum": [
+                            "EId_SessionOpened",
+                            "EId_SessionCreated",
+                            "EId_SessionClosed",
+                            "EId_MenuItemSelected",
+                            "EId_BatchJobStatusChanged",
+                            "EId_TrackRecordEnabledStateChanged",
+                            "EId_TrackInputMonitorStateChanged",
+                            "EId_TrackSoloStateChanged",
+                            "EId_TrackMuteStateChanged",
+                            "EId_TrackNameChanged",
+                            "EId_TrackMainOutChanged",
+                            "EId_TrackDeleted"
+                          ]
+                        },
+                        "event_data_json": {
+                          "description": "Native event filter as an encoded JSON object; use {\"track_id\":\"…\"} for track events that require a track filter.",
+                          "type": "string",
+                          "maxLength": 8192
+                        }
+                      },
+                      "required": [
+                        "event_id"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "events"
+                ],
+                "additionalProperties": false,
+                "description": "unsubscribe: UnsubscribeFromEvents"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "menu_info": {
+                    "type": "object",
+                    "properties": {
+                      "menu_area": {
+                        "type": "string",
+                        "enum": [
+                          "MArea_Import",
+                          "MArea_Export"
+                        ]
+                      },
+                      "menu_label": {
+                        "minItems": 1,
+                        "maxItems": 32,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "locale": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256,
+                              "pattern": "^[^\\0]+$"
+                            },
+                            "ui_string": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256,
+                              "pattern": "^[^\\0]+$"
+                            }
+                          },
+                          "required": [
+                            "locale",
+                            "ui_string"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "menu_area",
+                      "menu_label"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "menu_info"
+                ],
+                "additionalProperties": false,
+                "description": "install_menu_handler: InstallMenuHandler"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "menu_item_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[^\\0]+$"
+                  }
+                },
+                "required": [
+                  "menu_item_id"
+                ],
+                "additionalProperties": false,
+                "description": "uninstall_menu_handler: UninstallMenuHandler"
+              }
+            ]
+          },
+          "expected_session_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^[^\\0]+$",
+            "description": "Exact path from get_session_info. Required for writes and event operations."
+          }
+        },
+        "required": [
+          "action",
+          "expected_session_path"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "get_batch_job_status",
+      "description": "Look up an existing native batch ID. This never starts, completes or cancels a batch. Dedicated PTSL actions: get_status (GetBatchJobStatus). Pass native fields under params; host support and verification are reported separately.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "get_status"
+            ]
+          },
+          "params": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "pattern": "^[^\\0]+$"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false,
+            "description": "get_status: GetBatchJobStatus"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false

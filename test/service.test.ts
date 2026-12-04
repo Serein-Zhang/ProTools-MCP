@@ -289,7 +289,7 @@ test('selection is restored after failed marker readback only when command had a
 
 function catalogFixture(idOverrides: Record<string, number> = {}): CatalogAccess {
   const names = ['GetTrackList', 'SetTrackMuteState', 'UpdateVideo', 'OpaqueFutureCommand', 'EnableAPI', 'CreateBatchJob', 'CreateSession', 'CloseSession', 'TogglePlayState', 'OpenSession', 'HostReadyCheck', 'GetPTSLVersion', 'QuitProTools', 'CompleteBatchJob', 'CancelBatchJob', 'GetTrackControlInfo'];
-  const commands = names.map((name, id) => ({ id: idOverrides[name] ?? id + 1, name, aliases: [`CId_${name}`], requestType: `${name}RequestBody`, evidence: 'descriptor-only' as const }));
+  const commands = names.map((name, index) => ({ id: idOverrides[name] ?? 1000 + index, name, aliases: [`CId_${name}`], requestType: `${name}RequestBody`, evidence: 'descriptor-only' as const }));
   function getCommand(name: string) {
     const command = commands.find(c => c.name === name || c.aliases.includes(name));
     if (!command) throw new Error('Unknown catalog command');
@@ -366,9 +366,9 @@ test('generic reads report actual responses with unverified semantics and preser
 
 test('generic advanced writes require permission and path, and never bypass hard blocks', async () => {
   const f = new Fixture(); const catalog = catalogFixture();
-  await assert.rejects(new ProToolsService(f, { catalog }).execute('execute_command', { command: 'UpdateVideo' }), /Permission denied: advanced/);
+  await assert.rejects(new ProToolsService(f, { catalog }).execute('execute_command', { command: 'OpaqueFutureCommand' }), /Permission denied: advanced/);
   const service = new ProToolsService(f, { catalog, permissions: ['advanced'], expectedSessionPath: sessionPath });
-  await assert.rejects(service.execute('execute_command', { command: 'UpdateVideo' }), /expected_session_path/);
+  await assert.rejects(service.execute('execute_command', { command: 'OpaqueFutureCommand' }), /expected_session_path/);
   const unknown = { command: 'OpaqueFutureCommand', expected_session_path: sessionPath };
   await assert.rejects(new ProToolsService(f, { catalog }).execute('execute_command', unknown), /Permission denied: advanced; Unclassified/);
   f.armed = true;
@@ -383,6 +383,15 @@ test('generic advanced writes require permission and path, and never bypass hard
   assert.equal((result.policy as Row).unclassified, true);
   assert.equal((result.policy as Row).permission, 'advanced');
   assert.deepEqual(f.genericCalls.map(({ command }) => [command.name, command.effect]), [['OpaqueFutureCommand', 'advanced']]);
+});
+
+test('raw command names or configured aliases cannot bypass newly dedicated mutation guards', async () => {
+  const f = new Fixture();
+  const service = new ProToolsService(f, { catalog: catalogFixture({ OpaqueFutureCommand: 143 }), permissions: ['advanced'] });
+  for (const command of ['UpdateVideo', 'CId_UpdateVideo', 'OpaqueFutureCommand']) {
+    await assert.rejects(service.execute('execute_command', { command, expected_session_path: sessionPath }), /media_command action update_video/);
+  }
+  assert.equal(f.genericCalls.length, 0);
 });
 
 test('generic private reads are sent once and surface the host entitlement decision', async () => {
@@ -404,8 +413,8 @@ test('generic session changes return new identity without granting future writes
   f.genericHook = command => { if (command.name === 'CreateSession') { f.path = '/Sessions/New.ptx'; f.name = 'New'; } };
   const result = await service.execute('execute_command', { command: 'CreateSession', expected_session_path: sessionPath });
   assert.deepEqual(result.session_after, { path: '/Sessions/New.ptx', name: 'New' });
-  await assert.rejects(service.execute('execute_command', { command: 'UpdateVideo', expected_session_path: '/Sessions/New.ptx' }), /server session restriction/);
-  await assert.rejects(service.execute('execute_command', { command: 'UpdateVideo', expected_session_path: sessionPath }), /currently open session/);
+  await assert.rejects(service.execute('execute_command', { command: 'OpaqueFutureCommand', expected_session_path: '/Sessions/New.ptx' }), /server session restriction/);
+  await assert.rejects(service.execute('execute_command', { command: 'OpaqueFutureCommand', expected_session_path: sessionPath }), /currently open session/);
 });
 
 test('generic unexpected session switch invalidates result; Close needs confirmed ready host', async () => {
@@ -424,7 +433,7 @@ test('generic unexpected session switch invalidates result; Close needs confirme
 test('generic writes never retry and transport permission cannot trigger armed recording', async () => {
   const f = new Fixture(); const service = new ProToolsService(f, { catalog: catalogFixture(), permissions: ['advanced', 'transport'] });
   f.genericHook = () => { throw new Error('Timeout: write outcome unknown'); };
-  await assert.rejects(service.execute('execute_command', { command: 'UpdateVideo', expected_session_path: sessionPath }), /outcome unknown/);
+  await assert.rejects(service.execute('execute_command', { command: 'OpaqueFutureCommand', expected_session_path: sessionPath }), /outcome unknown/);
   assert.equal(f.genericCalls.length, 1);
   f.armed = true;
   await assert.rejects(service.execute('execute_command', { command: 'TogglePlayState', expected_session_path: sessionPath }), /record-armed/);
@@ -434,13 +443,13 @@ test('generic unknown write timeout blocks retries but allows reads and exact ta
   const f = new Fixture();
   const service = new ProToolsService(f, { catalog: catalogFixture(), permissions: ['advanced'] });
   f.genericHook = command => {
-    if (command.name === 'UpdateVideo') throw unknownOutcomeError(command.name, 'write-task');
+    if (command.name === 'OpaqueFutureCommand') throw unknownOutcomeError(command.name, 'write-task');
   };
-  const args = { command: 'UpdateVideo', expected_session_path: sessionPath };
+  const args = { command: 'OpaqueFutureCommand', expected_session_path: sessionPath };
   await assert.rejects(service.execute('execute_command', args), /Timed out/);
-  assert.equal(f.genericCalls.filter(c => c.command.name === 'UpdateVideo').length, 1);
+  assert.equal(f.genericCalls.filter(c => c.command.name === 'OpaqueFutureCommand').length, 1);
   await assert.rejects(service.execute('execute_command', args), /Mutations blocked/);
-  assert.equal(f.genericCalls.filter(c => c.command.name === 'UpdateVideo').length, 1);
+  assert.equal(f.genericCalls.filter(c => c.command.name === 'OpaqueFutureCommand').length, 1);
 
   const read = await service.execute('execute_command', { command: 'GetTrackList' });
   assert.equal(read.capability_status, 'executed');
@@ -458,25 +467,25 @@ test('generic unknown write timeout blocks retries but allows reads and exact ta
 
   f.genericHook = undefined;
   assert.equal((await service.execute('execute_command', args)).capability_status, 'executed');
-  assert.equal(f.genericCalls.filter(c => c.command.name === 'UpdateVideo').length, 2);
+  assert.equal(f.genericCalls.filter(c => c.command.name === 'OpaqueFutureCommand').length, 2);
 });
 
 test('generic unknown write timeout without task ID stays blocked after an unrelated completed task', async () => {
   const f = new Fixture();
   const service = new ProToolsService(f, { catalog: catalogFixture(), permissions: ['advanced'] });
   f.genericHook = command => {
-    if (command.name === 'UpdateVideo') throw unknownOutcomeError(command.name);
+    if (command.name === 'OpaqueFutureCommand') throw unknownOutcomeError(command.name);
   };
-  const args = { command: 'UpdateVideo', expected_session_path: sessionPath };
+  const args = { command: 'OpaqueFutureCommand', expected_session_path: sessionPath };
   await assert.rejects(service.execute('execute_command', args), /Timed out/);
-  assert.equal(f.genericCalls.filter(c => c.command.name === 'UpdateVideo').length, 1);
+  assert.equal(f.genericCalls.filter(c => c.command.name === 'OpaqueFutureCommand').length, 1);
 
   f.taskStatus = { task_id: 'unrelated-task', status: 'TStatus_Completed', progress: 100 };
   const status = await service.execute('get_task_status', { task_id: 'unrelated-task' });
   assert.equal(status.pending_write_released, false);
   assert.equal(status.mutation_blocked, true);
   await assert.rejects(service.execute('execute_command', args), /Mutations blocked/);
-  assert.equal(f.genericCalls.filter(c => c.command.name === 'UpdateVideo').length, 1);
+  assert.equal(f.genericCalls.filter(c => c.command.name === 'OpaqueFutureCommand').length, 1);
 });
 
 test('Close then explicit-null Open serialize and bind the new session without a wildcard', async () => {
@@ -501,7 +510,7 @@ test('no-session writes require explicit null and are disabled by a fixed sessio
   const f = new Fixture(); f.name = ''; f.path = '';
   const service = new ProToolsService(f, { catalog: catalogFixture(), permissions: ['session', 'advanced'] });
   await assert.rejects(service.execute('execute_command', { command: 'OpenSession' }), /expected_session_path/);
-  await assert.rejects(service.execute('execute_command', { command: 'UpdateVideo', expected_session_path: null }), /null expected_session_path/);
+  await assert.rejects(service.execute('execute_command', { command: 'OpaqueFutureCommand', expected_session_path: null }), /null expected_session_path/);
   await assert.rejects(service.execute('execute_command', { command: 'GetTrackList', expected_session_path: null }), /null expected_session_path/);
   await assert.rejects(new ProToolsService(f, { catalog: catalogFixture(), permissions: ['session'], expectedSessionPath: sessionPath })
     .execute('execute_command', { command: 'OpenSession', expected_session_path: null }), /fixed session restriction/);

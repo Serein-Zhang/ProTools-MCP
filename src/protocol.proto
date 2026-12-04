@@ -7,6 +7,7 @@ package ptsl;
 // A separately obtained official PTSL.proto may be supplied through protoPath.
 service PTSL {
   rpc SendGrpcRequest (Request) returns (Response);
+  rpc SendGrpcStreamingRequest (Request) returns (stream Response);
 }
 
 message RequestHeader {

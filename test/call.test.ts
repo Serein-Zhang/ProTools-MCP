@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -39,6 +39,11 @@ server.registerTool('get_server_status', { inputSchema: {} }, async () => {
 for (const name of ['session_command', 'media_command', 'hui_write_fader_ramp', 'qc_audio_files']) {
   server.registerTool(name, {}, async () => ({ content: [{ type: 'text', text: 'ok' }], structuredContent: { ok: true } }));
 }
+let steps = 0;
+server.registerTool('fixture_step', {}, async () => {
+  const count = ++steps;
+  return { content: [{ type: 'text', text: String(count) }], structuredContent: { count } };
+});
 server.registerTool('ui_refused', {}, async () => ({ content: [{ type: 'text', text: 'Unknown delivery' }], structuredContent: { ok: false, delivered: null } }));
 server.registerTool('protocol_error', {}, async () => ({ isError: true, content: [{ type: 'text', text: 'MCP refusal' }] }));
 await server.connect(new StdioServerTransport());
@@ -139,5 +144,21 @@ test('launcher explains the build step when the compiled server is absent', asyn
       assert.doesNotMatch(failure.stderr, /ERR_MODULE_NOT_FOUND/);
       return true;
     });
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('session mode keeps one connection and reports a refusal without dropping later calls', async () => {
+  const directory = await fixture();
+  try {
+    const calls = ['fixture_step', 'protocol_error', 'fixture_step'].map(name => JSON.stringify({ name }));
+    const run = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/call.ts', '--session'], {
+      cwd: directory, env: environment(), timeout: 15000, encoding: 'utf8', input: calls.join('\n') + '\n',
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(run.stdout.trim().split('\n').map(line => JSON.parse(line)), [
+      { name: 'fixture_step', isError: false, payload: { count: 1 } },
+      { name: 'protocol_error', isError: true, payload: [{ type: 'text', text: 'MCP refusal' }] },
+      { name: 'fixture_step', isError: false, payload: { count: 2 } },
+    ]);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

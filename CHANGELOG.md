@@ -2,6 +2,11 @@
 
 ## 未发布
 
+### 2026-12-03 · PTSL 26.11.1 专用命令覆盖
+
+- 增加时间运算、原生选区、标记、剪辑、编辑历史、媒体、编辑器和输出查询动作；工具数 70→75。新增 `get_media_info`、`delete_signal_paths`、`transport_command`、`event_command`、`get_batch_job_status`。`npm run ptsl:coverage` 从本机描述符生成覆盖报告；离线清单固定 168 条命令（161 个专用入口、7 个硬拦截）。
+- 实机收到 `SubscribeToEvents` 和 `UnsubscribeFromEvents` 的成功空响应；`PollEvents` 的空请求能打开流，无匹配事件时验证到等待并超时，未验证事件投递或菜单回调。原生拒绝保留。批创建、完成及取消保持硬拦截：请求只有元数据或任务 ID，不能核验完整的子命令绑定。
+
 ### 2026-12-03 · 离线自动化曲线检查与权限/策略边界
 
 - 新增只读离线 `inspect_automation_curve_file`（69→70），唯一必填参数 `file_path` 是绝对本地 `.json` 路径。不读取 Pro Tools 工程；成功返回有效校验、曲线来源/精确性、会话/轨道/控件、时基/单位、点数/范围/分段及警告/限制，非法文件返回 `ok:false` 与无效校验。

@@ -124,7 +124,8 @@ oi！帮我装一下 https://github.com/Serein-Zhang/ProTools-MCP ，然后以�
 | 推子控制 | 通过虚拟 HUI 控制推子、选择、静音、独奏，播放时实时写入音量自动化（尚未实机验证） |
 | 自动化曲线 | `get_track_automation_curve` 读取、`export_track_automation_curve` 导出；`inspect_automation_curve_file` 离线统计本地 JSON 曲线；`set_track_automation_curve_experimental` 尝试原生写入。在线读写受宿主授权和未明语义限制，值的单位未声明 |
 
-- 当前注册 70 个工具，其中七个是实验工具；它们尚未在 Pro Tools 实机验证，可能因宿主授权或界面结构而拒绝。
+- 当前注册 75 个工具，其中七个是实验工具；它们尚未在 Pro Tools 实机验证，可能因宿主授权或界面结构而拒绝。
+- 对照 Pro Tools 26.11.1 的 168 条 PTSL 命令，161 条有专用工具或动作，7 条继续硬拦截。运行 `npm run ptsl:coverage`，用本机描述符查看每条命令的入口与版本差异。覆盖不代表宿主授权或实机验证。
 </details>
 
 <details>
@@ -132,6 +133,7 @@ oi！帮我装一下 https://github.com/Serein-Zhang/ProTools-MCP ，然后以�
 
 - 写入前核对工程：每个写操作必须带上 `get_session_info` 返回的工程路径，当前打开的不是这个工程就拒绝。
 - 写入后读回比对：与预期不一致时报错，失败不自动重试。
+- `event_command` 的订阅、轮询、退订要使用同一个 MCP 进程。轮询使用限时服务端流，每次最多取一个事件；超时不等于收到事件，原生错误会保留。
 - 权限分级：11 类写权限默认全部开启，可单独配置。未分类的原生命令走 `advanced` 权限，并在 policy 中标为未分类；执行前要求走带停止且未录音待命。`QuitProTools`、注册/授权/激活命令以及批执行和批控制命令始终硬阻止；`GetBatchJobStatus` 只读。已知私有查询发送给主机，主机拒绝时不绕过；命令 `146`/`150` 的写入仍只能通过专用实验写工具。
 - PTSL 之外：菜单命令走辅助功能界面桥，推子和播放时的实时音量自动化走虚拟 HUI，交付检查是不依赖 Pro Tools 的离线工具。
 - 中文界面：在中文版 Pro Tools 上实测，修过片段列表只认英文表头、标记标尺名称不同等本地化问题。
@@ -195,7 +197,7 @@ npm run pack-mcpb
 npm run install-skill -- --client codex      # 或 claude、antigravity、omp、agents，多个用逗号隔开
 ```
 
-装完重启客户端。里面有 Pro Tools 的操作逻辑、70 个工具的说明、参数、界面限制和报错对照表。更新仓库或新增工具后，在客户端重装/更新 Skill：重跑 `npm run install-skill -- --client <客户端>`，再重启客户端；加 `--check` 可以看已安装的副本是不是最新的。
+装完重启客户端。里面有 Pro Tools 的操作逻辑、75 个工具的说明、参数、界面限制和报错对照表。更新仓库或新增工具后，在客户端重装/更新 Skill：重跑 `npm run install-skill -- --client <客户端>`，再重启客户端；加 `--check` 可以看已安装的副本是不是最新的。
 
 ### 第一次查询
 

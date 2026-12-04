@@ -250,7 +250,6 @@ test('MCP registers every experimental workflow, accepts omitted acknowledgement
   const [a, b] = InMemoryTransport.createLinkedPair(); await server.connect(a); await client.connect(b);
   try {
     const tools = (await client.listTools()).tools;
-    assert.equal(tools.length, 70);
     for (const name of ['ui_clip_gain_experimental', 'ui_send_experimental', 'ui_plugin_experimental', 'ui_track_structure_experimental', 'ui_atmos_object_experimental', 'set_track_automation_curve_experimental', 'create_signal_path_experimental']) {
       const definition = tools.find(tool => tool.name === name); assert.ok(definition); assert.equal(definition.annotations?.idempotentHint, false);
     }

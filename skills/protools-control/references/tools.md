@@ -1,6 +1,6 @@
 # 工具说明
 
-70 个工具，按用途分组。客户端里的全名带服务前缀，例如 `mcp__protools_mcp_control__get_session_info`；这里只写短名。
+75 个工具，按用途分组。客户端里的全名带服务前缀，例如 `mcp__protools_mcp_control__get_session_info`；这里只写短名。
 
 同一个客户端里如果出现两套前缀（`protools_mcp_control` 和 `protools-mcp-control` 各一套），说明这个服务被登记了两次，起了两个互不相通的进程：整个任务只用其中一套，并把这件事告诉用户。
 
@@ -31,6 +31,8 @@
 ## 实验写入与界面工作流
 
 七个工具始终注册，但尚未在 Pro Tools 实机验证；调用前按 `get_session_info` 原样传入 `expected_session_path`，确保 stopped 且未 armed。写入范围以用户交代的为准，直接执行并在汇报里列出写了什么；界面工具会切到前台，要在汇报里说明。`delivered`、`host_accepted` 与 `verified` 是不同证据；`outcome_unknown` 或部分送达时先观察，绝不重放。
+
+主机报错原样透出，不改写。
 
 ### `set_track_automation_curve_experimental`
 
@@ -112,6 +114,7 @@
 - `context` 里：`transport{state,record_armed}`、`timeline_selection{in_sample,out_sample,in_timecode,out_timecode,play_start_sample}`、`selected_tracks`（最多 25 条，另有 `selected_track_count`）、`track_count`、`marker_count`。
 - 没有工程时返回 `session: null`，不是报错。
 - 上一次 `session_command open` 没等到加载完时，这里的 `pending_open` 报告结果（`opened` / `not_open` / `blocked` / `other_session_open`），并解除对写操作的阻挡。
+- 新增动作：`get_ids`、`get_delay_info`。
 
 ### `get_server_status`
 
@@ -120,6 +123,8 @@
 ### `get_capabilities`
 
 只读，可离线。按 27 个功能组说明哪些原生命令能读、哪些能写、哪些被主机拒绝。`query` 过滤，如 `"clip"`、`"import"`。想知道“这件事有没有原生命令”时用它，再用 `describe_command` 看参数。
+
+新增动作：`get_dynamic_properties`。
 
 ### `get_task_status`
 
@@ -260,9 +265,13 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 
 行字段：`number`、`name`、`start_time`、`end_time`（samples）、`start_timecode`、`end_timecode`、`comments`、`location`、`track_name`、`time_properties`、`reference`、`color_index`。常用 `{"fields":["number","name","start_timecode","comments"]}`。
 
+新增动作：`get_manage_mode`。
+
 ### `convert_time`
 
 参数 `location`、`from_type`、`to_type`，类型取 `samples`、`timecode`、`seconds`、`min_secs`、`frames`、`feet_frames`、`bars_beats`、`ticks`。让 Pro Tools 按当前工程的帧率和起始时间换算，不移动任何东西。结果在 `converted_location.location`。
+
+新增动作：`subtract_locations`、`add_length_to_location`、`subtract_positions`、`add_length_to_position`。
 
 ## 轨道：建、删、改名、属性、状态
 
@@ -334,6 +343,8 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 
 名字和 ID 之间没有对应表。要知道“DX 总线的 ID 是多少”，找一条你确定输出到 DX 的轨，看它用的 ID。每条轨读一次主机，大工程会慢几秒。
 
+新增动作：`get_monitor_output`、`get_renderer_output`。
+
 ### `set_track_outputs` / `clear_track_outputs`
 
 权限 `routing`。`set` 的参数：`track_id`、`signalpath_ids`（1–32 个已存在的 ID）。`clear` 只要 `track_id`。
@@ -348,6 +359,8 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 ### `select_tracks`
 
 权限 `navigation`。参数 `track_ids`（1–128）、`mode`（`replace` / `add` / `subtract`）。
+
+新增动作：`select_all_clips`、`extend_selection`。
 
 - 底层按名字选，所以目标轨的名字必须唯一。
 - 读回的是“被选中的轨”。选中的轨在收起的文件夹里时返回 `collapsed_folder_warning`：能选中，但对它的编辑不会生效。
@@ -381,6 +394,7 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 ```
 
 - `action`：`cut`、`copy`、`paste`、`clear`、`trim`、`duplicate`、`repeat`、`consolidate`、`group`、`ungroup`、`ungroup_all`、`regroup`、`fades`。
+- 另有新增动作：`cut_special`、`copy_special`、`clear_special`、`paste_special`、`spot`、`rename_selected_clip`、`create_audio_clips`。
 - `expected_selection` 要和此刻的编辑选区**完全相同**（起止 sample 和轨道 ID 集合）。不同就拒绝，什么都不发。所以调用顺序固定为：`select_tracks` → `set_timeline_selection` → `get_edit_selection` → 把读到的三个值原样填进来。
 - `repeat` 另需 `repeats`（1–1000）。
 - `fades` 另需 `fade_preset_name` 和 `auto_adjust_bounds`（布尔）。预设名是 `~/Documents/Pro Tools/Fade Presets/Batch Fade/` 里的文件名去掉 `.fdpreset`，出厂自带 `Only New Fades`、`Only Fade Ins`、`Only Fade Outs`、`Only Crossfades`。它在选区内**每个**片段边界上建淡变，淡变长度等于选区长度，所以头尾各选一小段分别做。
@@ -407,7 +421,9 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 
 - `create_marker`：`number`（1–99999，必须没被占用）、`name`、`start_time`（时间码字符串）、`comments`（可选）。想用下一个空号：先 `get_markers` 取最大的 `number` 加一。
 - `edit_marker`：`number` 加上要改的 `name` / `start_time` / `comments`，其余保持不变。
+- `edit_marker` 新增动作：`recall`、`set_manage_mode`。
 - `delete_marker`：`number`。
+- `delete_marker` 新增动作：`clear_all`，删除全部标记，不可逆，先问用户。
 - 三个工具都会把时间线选区恢复成调用前的样子。
 - 位置是时间码，所以丢帧工程和开了音频 pull 的工程里建不了、挪不了标记。
 
@@ -428,6 +444,8 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 | `get_editor_settings` / `set_editor_settings` | `navigation` | `edit_mode`、`edit_tool`、`main_counter`、`sub_counter`、`edit_mode_options` |
 | `get_session_settings` / `set_session_settings` | `session` | `audio_format`、`bit_depth`、`interleaved`、`timecode_rate`、`feetframes_rate`、`audio_pull`、`video_pull`、`start_time`、`length`、`tempo_mode` |
 | `get_transport_modes` / `set_transport_modes` | `transport` / `recording` | `playback_mode`、`record_mode` |
+
+新增动作：`set_editor_settings` 的 `recall_zoom_preset`、`show_renderer_window`；`get_editor_settings` 的 `get_color_palette`。
 
 - `edit_mode_options` 的 `value` 是只含一个布尔项的对象：`{"layered_editing": false}`。八个选项：`tab_to_transients`、`link_timeline_and_edit_selection`、`link_track_and_edit_selection`、`insertion_follows_playback`、`automation_follows_edit`、`markers_follow_edit`、`mirrored_midi_editing`、`layered_editing`。
 - `start_time` 的 `value`：`{"timecode":"01:00:00:00","maintain_relative_position":true}`。它会改变工程里所有内容对应的时间码，只在任务明确要求改起始时间码时使用。
@@ -469,10 +487,13 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 - `export_mix` / `bounce_track` 返回 `output_check`：目标目录里新写出或变化的文件，WAV 附声道数、采样率、位深、时长。以它为准，不以“主机说完成”为准。
 - 等待超时不代表失败，Pro Tools 可能还在导。**不要重发。**
 - 导入多声道 WAV 时留意返回里的 `import_notes`。
+- 新增动作：`refresh_target_audio_files`、`refresh_all_modified_audio_files`、`enable_cue_pro_video_plugin`、`update_video`。
 
 ### `history_command`
 
 权限 `editing`。`action`：`undo` / `redo`，`levels` 1–100（默认 1）。返回被撤销的操作名。
+
+新增动作：`undo_all`、`redo_all`、`clear_undo_queue`。`clear_undo_queue` 清空整个撤销队列，不可逆，执行前先问用户。
 
 撤销历史是你和用户共用的，撤的可能是用户手动做的那一步。只在两种情况下用：用户明确让你撤销；你刚做的一步错了、而且确认中间没有别的操作。先看返回的 `operations` 是不是你以为的那一步。
 
@@ -565,12 +586,15 @@ npm run call -- inspect_automation_curve_file '{"file_path":"/absolute/path/to/c
 
 成功返回 `ok:true` 与 `validation:{valid:true,...}`，并给出 `source`、`exact`、`session`、`track`、`control`、`timebase`、`value_unit`、`point_count`、`sample_range`、`value_range`、`segment_count`、`warnings`、`limitations`。这些字段都来自文件内容，不读工程，也不证明文件与当前工程仍然一致。`value_unit` 通常为 `host_unspecified`，不能按 dB 解释；`exact:true` 的含义同导出工具。非法文件返回 `ok:false` 与 `validation:{valid:false,...}`，原因写在 `validation` 里，照实报告给用户，不要替它修正文件。
 
-## 新增的五个工具（待注册）
+## 新增的五个工具
 
-这一组尚未出现在服务器的工具注册里，接入前不要调用；参数以 MCP schema 为准，这里只写用途、分组和注意事项。
+这五个工具已注册，调用前看下面的用途和注意事项；参数以 MCP schema 为准，这里不重复。连接内部命令与 `QuitProTools` 不对外暴露。
 
 - 媒体：`get_media_info`（action `get_file_location`、`get_media_file_info`），只读。
 - 信号路径：`delete_signal_paths`（action `delete`），破坏性，批量删除需 `confirm:true`，带 `expected_session_path`。
 - 走带：`transport_command`（`play_half_speed`、`toggle_record_enable`、`record_half_speed`、`begin_scrub`、`continue_scrub`、`end_scrub`）。录音相关动作需 `confirm:true`；scrub 按 begin → continue → end 收尾。
-- 事件：`event_command`（`subscribe`、`poll`、`unsubscribe`、`install_menu_handler`、`uninstall_menu_handler`）。订阅或安装成功不代表已收到事件，只有 `poll` 实际返回了事件才能说收到；连接内部事件不对外暴露。
+- 事件：`event_command`（`subscribe`、`poll`、`unsubscribe`、`install_menu_handler`、`uninstall_menu_handler`）。事件 ID 限于 `EId_SessionOpened`、`EId_SessionCreated`、`EId_SessionClosed`、`EId_MenuItemSelected`、`EId_BatchJobStatusChanged` 和七个轨道事件（`EId_TrackRecordEnabledStateChanged`、`EId_TrackInputMonitorStateChanged`、`EId_TrackSoloStateChanged`、`EId_TrackMuteStateChanged`、`EId_TrackNameChanged`、`EId_TrackMainOutChanged`、`EId_TrackDeleted`）。轨道事件的 `event_data_json` 必须是带 `track_id` 的编码对象，例如 `{"track_id":"…"}`。
+- 实测（`EId_TrackNameChanged` 加有效 `track_id` 过滤）：`subscribe` 与 `unsubscribe` 成功；在测试轨改名后核对并已恢复原名；但 `poll` 在 4.5 秒后 gRPC 超时，没有投递任何事件。
+- 因此不能据此断定"无事件"就是轨道没有变化、或事件不受支持：超时与空结果无法区分。订阅成功不代表收到事件，只有 `poll` 实际返回了事件才能说收到。
+- `install_menu_handler` 与 `uninstall_menu_handler` 的返回表明 Avid 私有 API 未获授权，不能当作可用的菜单集成。
 - 批处理：`get_batch_job_status`（action `get_status`），只读。批处理的 create / complete / cancel 仍然硬拦截。

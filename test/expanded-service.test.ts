@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { PtslCatalog, type CatalogData, type CatalogField } from '../src/catalog.js';
 import { ProToolsService, type Permission } from '../src/service.js';
 import { PtslCommandError, type PtslGateway, type PtslResult } from '../src/ptsl.js';
+import manifest from '../contract/ptsl-commands-26.11.1.json' with { type: 'json' };
 
 type Row = Record<string, unknown>;
 type Command = Parameters<PtslGateway['request']>[0];
@@ -38,6 +39,7 @@ function catalog(): PtslCatalog {
       { name: 'audio_data', jsonName: 'audioData', type: 'message', typeName: 'fixture.AudioData' },
     ],
     Undo: [{ name: 'levels', type: 'int32' }], Redo: [{ name: 'levels', type: 'int32' }],
+    ClearUndoQueue: [],
     GetTrackMainOutputAssignments: [{ name: 'track_ids', type: 'string', repeated: true }],
     SetTrackMainOutputAssignments: [{ name: 'track_ids', type: 'string', repeated: true }, { name: 'signalpath_ids', type: 'string', repeated: true }],
     ClearTrackMainOutputAssignments: [{ name: 'track_ids', type: 'string', repeated: true }],
@@ -54,9 +56,9 @@ function catalog(): PtslCatalog {
     'fixture.ImportType': { name: 'fixture.ImportType', values: [{ name: 'IType_Session', number: 1 }, { name: 'IType_Audio', number: 2 }] },
     'fixture.Destination': { name: 'fixture.Destination', values: [{ name: 'MDestination_NewTrack', number: 3 }, { name: 'MDestination_ClipList', number: 4 }] },
   } };
-  Object.entries(fields).forEach(([name, fieldList], index) => {
+  Object.entries(fields).forEach(([name, fieldList]) => {
     const requestType = `fixture.${name}Request`;
-    data.commands.push({ name, id: 100 + index, aliases: [`CId_${name}`], requestType, evidence: 'descriptor-only' });
+    data.commands.push({ name, id: manifest.find(command => command.name === name)!.id, aliases: [`CId_${name}`], requestType, evidence: 'descriptor-only' });
     data.messages[requestType] = { name: requestType, fields: fieldList.map((field, i) => ({ ...field, number: i + 1 })) };
   });
   return new PtslCatalog(data);
@@ -145,6 +147,17 @@ test('workflow schema validation precedes RPC and maps bounded history arguments
   assert.deepEqual(undone.warnings, [{ message: 'fixture native warning' }]);
   const exported = await service.execute('media_command', { action: 'export_mix', expected_session_path: sessionPath, params: { file_name: 'fixture-only.wav' } });
   assert.equal(gateway.native.at(-1)!.command.name, 'ExportMix'); assert.equal(gateway.native.at(-1)!.command.effect, 'export'); assert.equal(exported.verified, false);
+});
+
+test('clearing all undo history requires confirmation and cannot be reached through the generic route', async () => {
+  const gateway = new Gateway();
+  const service = new ProToolsService(gateway, { catalog: catalog(), permissions: ['editing'] });
+  const args = { action: 'clear_undo_queue', expected_session_path: sessionPath };
+  await assert.rejects(service.execute('history_command', args), /confirm/);
+  await assert.rejects(service.execute('execute_command', { command: 'ClearUndoQueue', expected_session_path: sessionPath }), /history_command action clear_undo_queue/);
+  assert.equal(gateway.native.length, 0);
+  await service.execute('history_command', { ...args, confirm: true });
+  assert.deepEqual(gateway.native.map(row => row.command), [{ id: 108, name: 'ClearUndoQueue', effect: 'editing' }]);
 });
 
 test('workflow close and explicit-null open serialize while preserving no-session restrictions', async t => {

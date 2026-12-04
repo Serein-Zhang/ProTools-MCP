@@ -1,4 +1,6 @@
 import { commandPolicy, type CommandPolicy } from './policy.js';
+import { legacyPtslCoverage } from './ptsl-legacy-coverage.js';
+import { findNativeAction } from './ptsl-native-actions.js';
 
 export type ReadRelationship = 'read-only-by-nature' | 'writable-counterpart' | 'no-public-counterpart';
 export type CapabilityAvailability = 'known-host-private-gate' | 'known-host-limitation' | 'notverified';
@@ -24,6 +26,7 @@ export interface CommandCapability {
   operation: 'read' | 'write' | 'delete';
   read_only: boolean;
   permission: CommandPolicy['permission'];
+  mcp_route?: { tool: string; action?: string };
   relationship: ReadRelationship | 'mutation' | 'internal-control';
   read_counterparts: string[];
   write_counterparts: string[];
@@ -99,7 +102,7 @@ export const CAPABILITY_FAMILIES: readonly CapabilityFamily[] = [
     reads: [], writes: ['Undo', 'Redo', 'UndoAll', 'RedoAll'], deletes: ['ClearUndoQueue'] },
   { id: 'events', title: 'Connection event subscriptions', description: 'Subscribe, consume queued events and unsubscribe; polling is not a pure state query.',
     reads: [], writes: ['SubscribeToEvents', 'PollEvents'], deletes: ['UnsubscribeFromEvents'] },
-  { id: 'menu-integration', title: 'Application menu integration', description: 'Install and remove connection-owned menu handlers; a dedicated integration is required.',
+  { id: 'menu-integration', title: 'Application menu integration', description: 'Install and remove application menu handlers on the event connection. Menu selections are a separate EId_MenuItemSelected subscription.',
     reads: [], writes: ['InstallMenuHandler'], deletes: ['UninstallMenuHandler'] },
   { id: 'video-integration', title: 'Specialized video integration', description: 'Control a specialized video integration whose effects are not verified by this registry.',
     reads: [], writes: ['EnableCueProVideoPlugIn', 'UpdateVideo'], deletes: [] },
@@ -203,11 +206,14 @@ export function getCapabilityForCommand(name: string): CommandCapability | undef
   const mapping = readMappings.get(command);
   const privateGate = hostPrivateGate.has(command);
   const limitation = hostLimitations.get(command);
+  const native = findNativeAction(command);
+  const legacy = legacyPtslCoverage[command];
   const experimentalTool = command === 'SetTrackControlBreakpoints' ? 'set_track_automation_curve_experimental'
     : command === 'CreateSignalPath' ? 'create_signal_path_experimental' : undefined;
   return {
     command, family_id: entry.family.id, family_title: entry.family.title, operation: entry.operation,
     read_only: policy.permission === 'read', permission: policy.permission,
+    ...(native ? { mcp_route: { tool: native.tool, action: native.action } } : legacy ? { mcp_route: { tool: legacy } } : {}),
     relationship: mapping?.relationship ?? (policy.permission === 'blocked' ? 'internal-control' : 'mutation'),
     read_counterparts: [...readMappings].filter(([, m]) => m.writes.includes(command) || m.deletes.includes(command)).map(([query]) => query),
     write_counterparts: [...mapping?.writes ?? []], delete_counterparts: [...mapping?.deletes ?? []],

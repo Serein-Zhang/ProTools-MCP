@@ -10,6 +10,8 @@
 
 ## 记录
 
+- 2026-12-03 `main` [新增/改参数/流程] 26.11.1 描述符的 168 条 PTSL 命令中，161 条有专用工具或动作，7 条硬拦截。工具总数 70→75，新增 `get_media_info`、`delete_signal_paths`、`transport_command`、`event_command`、`get_batch_job_status`；既有工具保留旧参数，新原生动作使用 `action` 和 `params`。已接管的写命令不能走 `execute_command` 绕过检查。
+  `event_command` 的动作共用同一连接，`poll` 打开限时服务端流。批创建、完成及取消仍拦截：描述符未给出可完整核验的批中命令绑定。运行 `npm run ptsl:coverage` 核对本机描述符及新增命令。
 - 2026-12-03 `main` [新增/改权限/流程] 新增只读离线 `inspect_automation_curve_file`（69→70），唯一必填参数 `file_path` 是绝对本地 `.json` 路径，不读取工程。成功返回有效校验及来源/精确性、会话/轨道/控件、时基/单位、点数/范围/分段与警告/限制；非法文件返回 `ok:false` 与无效校验。
   自动系统权限可由 `PT_MCP_REQUEST_PERMISSIONS=0`/`false` 关闭；默认首次进入界面桥时申请，HUI/纯离线不触发。macOS 决定授权；完全磁盘访问设置页自动打开最多一次，手动 `ui_request_permission` 始终可重开，默认授予全部类别不变。
   未分类 PTSL 命令归 `advanced` 并标注未分类，要求走带停止且未录音待命；退出、注册/授权/激活、批执行/控制继续硬拦截，`GetBatchJobStatus` 只读。已知私有查询仍发宿主且不绕过授权拒绝，146/150 仍用专用实验写工具。`acknowledge_foreground_control`、`acknowledge_unverified_write_semantics`、`acknowledge_host_limitations` 可省略（传入须为 `true`）；`confirm_audio_processing` 省略默认同意、`false` 拒绝。保留 `acknowledge_track_is_not_lfe` 事实输入及精确路径、停带/未待命、锁、单次发送、读回、不重放约束。

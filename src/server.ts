@@ -19,6 +19,7 @@ import { SESSION_ACTIONS, MEDIA_ACTIONS, HISTORY_ACTIONS } from './workflows.js'
 import { SERVER_VERSION } from './version.js';
 import { experimentalFailure, experimentalToolDefinitions, isExperimentalTool } from './experimental-contract.js';
 import { ExperimentalError } from './experimental-ptsl.js';
+import { addNativeActions, describeNativeActions } from './ptsl-native-actions.js';
 
 export interface ToolService {
   execute(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>>;
@@ -46,7 +47,7 @@ const activate = z.boolean().optional().describe('Allow an inactive track: activ
 const actionEnum = <T extends Record<string, string>>(actions: T) => z.enum(Object.keys(actions) as [string, ...string[]]);
 const nativeParams = z.record(z.string(), z.unknown()).optional();
 
-export const toolDefinitions = [
+const baseToolDefinitions = [
   { name: 'get_capabilities', description: 'Find public read/write/delete command counterparts by functional family. Pure computations and host metadata remain read-only. Reports known host restrictions without claiming untested commands work.', schema: z.strictObject({ query: z.string().max(256).optional() }), read: true },
   { name: 'create_tracks', description: 'Create 1–32 tracks at the end of the session by default. To insert new tracks, choose TIPoint_First, TIPoint_Last, TIPoint_Before or TIPoint_After; only Before and After require a unique insertion_point_track_name. Verifies new tracks and any explicit insertion by reading the track list. Requires tracks permission and stopped, unarmed transport. Does not save, reorder existing tracks, or move them into folders. Pro Tools chooses the new tracks\' outputs; see default_outputs and routing_warnings and assign outputs explicitly if needed.', schema: z.strictObject({ ...guard, count: z.number().int().min(1).max(32), name: z.string().min(1).max(128), type: z.string().regex(/^TType_/), format: z.string().regex(/^TFormat_/), timebase: z.string().regex(/^TTimebase_/), insertion_point_position: z.enum(trackInsertionPositions).optional(), insertion_point_track_name: id.optional() }), read: false },
   { name: 'delete_tracks', description: 'Delete exactly the supplied fresh track IDs after matching their expected names. This deletes track contents; folder members are retained. Explicit playlist/automation behavior is required. Verify absence after completion. No automatic undo or save.', schema: z.strictObject({ ...guard, track_ids: z.array(id).min(1).max(32), expected_track_names: z.array(z.string().min(1).max(256)).min(1).max(32), keep_folder_members: z.literal(true).optional(), keep_alternate_playlists: z.boolean(), coalesce_automation: z.boolean() }), read: false, destructive: true },
@@ -110,8 +111,19 @@ export const toolDefinitions = [
   { name: 'delete_marker', description: 'Delete exactly one numbered marker and verify its absence. Requires markers permission and exact session path.', schema: z.strictObject({ ...guard, number: markerNumber }), read: false, destructive: true },
   { name: 'play', description: 'Start playback only if stopped and recording is not armed. Requires transport permission and exact session path. Never records.', schema: z.strictObject(guard), read: false },
   { name: 'stop', description: 'Stop playback if playing; refuse to interfere with recording. Requires transport permission and exact session path.', schema: z.strictObject(guard), read: false },
+  { name: 'get_media_info', description: 'Read file locations or native source-file metadata in the open session.', schema: z.strictObject({}), read: true },
+  { name: 'delete_signal_paths', description: 'Remove explicit signal-path IDs, not just their track assignments. Requires routing permission and a stopped, unarmed transport. Assignment readback is not proof a path was deleted.', schema: z.strictObject({}), read: false, destructive: true },
+  { name: 'transport_command', description: 'Operate half-speed playback or recording, toggle recording arm, or control scrubbing. Playback and scrub require transport permission; recording requires recording permission and confirm: true.', schema: z.strictObject({}), read: false, destructive: true },
+  { name: 'event_command', description: 'Subscribe, receive one event, unsubscribe or manage an application menu handler on this PTSL connection. Use the same MCP process for every action. Poll waits on the bounded server stream. Requires advanced permission.', schema: z.strictObject({}), read: false, destructive: true },
+  { name: 'get_batch_job_status', description: 'Look up an existing native batch ID. This never starts, completes or cancels a batch.', schema: z.strictObject({}), read: true },
   ...experimentalToolDefinitions,
 ] as const;
+
+export const toolDefinitions = baseToolDefinitions.map(definition => ({
+  ...definition,
+  description: definition.description + describeNativeActions(definition.name),
+  schema: definition.schema instanceof z.ZodObject ? addNativeActions(definition.name, definition.schema) : definition.schema,
+}));
 
 /** The agent skill that teaches a caller how Pro Tools works and how to use these tools. */
 export const USAGE_GUIDE = { skill: 'protools-control', file: 'skills/protools-control/SKILL.md' } as const;

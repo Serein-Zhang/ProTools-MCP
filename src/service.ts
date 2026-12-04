@@ -25,6 +25,7 @@ import { samePath } from './session-path.js';
 import { experimentalFailure, experimentalToolDefinitions, experimentalToolNames } from './experimental-contract.js';
 import { createSignalPath, ExperimentalError, writeAutomation } from './experimental-ptsl.js';
 import { runUiWorkflow } from './ui-workflow-tools.js';
+import { findNativeAction, nativeActionToolNames, nativeInput, nativeOnlyTools, resolveNativeAction, type NativeAction } from './ptsl-native-actions.js';
 
 export type { Permission } from './policy.js';
 export type CatalogAccess = Pick<PtslCatalog, 'search' | 'describe' | 'describeType' | 'validateRequest' | 'getCommand'>;
@@ -53,6 +54,7 @@ const tools = new Set(['get_session_info', 'get_track_list', 'get_timeline_clips
   'get_markers', 'get_transport_state', 'get_clip_list', 'convert_time', 'get_task_status', 'set_track_state',
   'get_capabilities', 'get_track_outputs', 'get_track_automation_curve', 'get_signal_paths', 'set_track_properties', 'get_edit_selection',
   'get_track_playlists', 'get_playlist_elements',
+  ...nativeActionToolNames,
   'session_command', 'media_command', 'history_command', ...settingsToolNames,
   'list_commands', 'describe_command', 'execute_command', ...uiToolNames, ...huiToolNames, ...experimentalToolNames, ...Object.keys(permissionFor)]);
 const rec = (v: unknown): Row => typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Row : {};
@@ -182,6 +184,9 @@ export class ProToolsService {
     if (!tools.has(toolName)) throw new Error(`Unknown tool: ${toolName}`);
     this.warnings = [];
     if (experimentalToolNames.includes(toolName)) return this.runExperimental(toolName, args);
+    const nativeAction = resolveNativeAction(toolName, args);
+    if (nativeAction) return this.runNativeAction(nativeAction, args);
+    if (nativeOnlyTools.has(toolName)) throw new Error(`Missing or unsupported action for ${toolName}`);
     if (toolName === 'list_commands' || toolName === 'describe_command') return this.discover(toolName, args);
     if (toolName === 'execute_command') return this.executeCommand(args);
     if (['session_command', 'media_command', 'history_command'].includes(toolName)) return new WorkflowTools(this.workflowContext()).workflow(toolName, args);
@@ -296,6 +301,117 @@ export class ProToolsService {
     }
     await this.assertIdentity(session);
     return { session, ...result, warnings: this.warnings };
+  }
+
+  private async runNativeAction(route: NativeAction, args: Row): Promise<Row> {
+    const command = route.command;
+    assertCatalogCommandAllowed(command, route.id);
+    const policy = commandPolicy(command);
+    if (policy.permission === 'blocked' || policy.unclassified) throw new Error(policy.reason);
+    const { params } = nativeInput(route).parse(args);
+    const poll = command === 'PollEvents';
+    const send = this.gateway.requestKnownCommand;
+    const stream = this.gateway.requestKnownCommandStream;
+    if (poll ? !stream : !send) throw new Error(`PTSL ${poll ? 'server-streaming' : 'native'} transport unavailable`);
+    let expected: string | undefined;
+    if (policy.permission !== 'read') {
+      if (!this.permissions.has(policy.permission)) throw new Error(`Permission denied: ${policy.permission}; ${policy.reason}`);
+      if (!poll) this.assertNoPendingWrite();
+      expected = validPath(args.expected_session_path);
+      if (this.configuredPath && !samePath(expected, this.configuredPath)) throw new Error('Expected session does not match the server session restriction');
+    }
+    const session = await this.identity();
+    if (expected && !samePath(session.path, expected)) throw new Error('Expected session does not match the currently open session');
+    const transport = route.tool === 'transport_command';
+    let beforeTransport: Row | undefined;
+    if (transport) beforeTransport = await this.transport();
+    if (route.write && !transport && route.tool !== 'event_command') await this.requireStopped();
+    const editTools = new EditTools({ request: (name, body) => this.requestNative(name, body), tracks: () => this.trackSnapshot(),
+      clips: async () => (await this.collect('GetClipList', 'clip_list')).rows,
+      assertIdentity: () => this.assertIdentity(session), requireStopped: () => this.requireStopped() });
+    if (route.selection) await editTools.assertExpectedNativeSelection(rec(args.expected_selection));
+    if (command === 'SelectAllClipsOnTrack') {
+      const tracks = await this.trackSnapshot();
+      const matches = tracks.filter(t => params.track_id !== undefined ? t.id === params.track_id : t.name === params.track_name);
+      if (matches.length !== 1) throw new Error('Expected one uniquely matching track; no selection command sent');
+    }
+    if (route.write) await this.assertIdentity(session);
+    if (beforeTransport) {
+      const checked = await this.transport();
+      if (!isDeepStrictEqual(beforeTransport, checked)) throw new Error('Transport changed during preflight; no command sent');
+      const scrubbing = command === 'ContinueScrub' || command === 'EndScrub';
+      const mayBeArmed = command === 'ToggleRecordEnable' || command === 'RecordHalfSpeed';
+      if (checked.state !== (scrubbing ? 'TState_TransportScrub' : 'TState_TransportStopped') || checked.record_armed && !mayBeArmed) {
+        throw new Error(scrubbing ? 'Continue/end scrub requires an unarmed transport already in scrub' : 'This action requires a stopped transport in a compatible record-arm state');
+      }
+    }
+    this.preflightSignal?.throwIfAborted();
+    if (route.write && !poll) this.beginWrite();
+    let response: PtslResult;
+    const request = { id: route.id, name: command, effect: policy.permission };
+    try {
+      response = poll ? await stream!.call(this.gateway, request, params, { signal: this.preflightSignal })
+        : await send!.call(this.gateway, request, params);
+    } catch (error) {
+      this.rememberPendingWrite(error, route.write && !poll, command);
+      throw error;
+    }
+    this.warnings.push(...response.warnings);
+    let evidence: Row | undefined;
+    let verified = false;
+    try {
+      switch (route.readback) {
+        case 'selection':
+          evidence = await editTools.execute('get_edit_selection', {});
+          break;
+        case 'timeline':
+          evidence = await this.selection('TLType_Samples');
+          break;
+        case 'transport': {
+          evidence = await this.transport();
+          if (command === 'ToggleRecordEnable') verified = evidence.record_armed === !beforeTransport?.record_armed;
+          if (command === 'PlayHalfSpeed') verified = evidence.state === 'TState_TransportPlayingHalfSpeed' && evidence.record_armed === false;
+          if (command === 'RecordHalfSpeed') verified = evidence.state === 'TState_TransportRecordingHalfSpeed';
+          if (command === 'BeginScrub') verified = evidence.state === 'TState_TransportScrub';
+          if (command === 'EndScrub') verified = evidence.state === 'TState_TransportStopped';
+          break;
+        }
+        case 'marker_mode': {
+          const result = await send!.call(this.gateway, { id: 98, name: 'GetMemoryLocationsManageMode', effect: 'read' });
+          this.warnings.push(...result.warnings);
+          evidence = result.body;
+          verified = evidence.enabled === params.enabled;
+          break;
+        }
+        case 'markers': {
+          const page = await this.collect('GetMemoryLocations', 'memory_locations');
+          evidence = { count: page.rows.length, complete: page.complete };
+          verified = page.complete && page.rows.length === 0;
+          break;
+        }
+        case 'clips': {
+          const ids = new Set((Array.isArray(response.body.clip_list) ? response.body.clip_list : [])
+            .flatMap(row => { const ids = rec(row).clip_ids; return Array.isArray(ids) ? ids : []; }));
+          const page = await this.collect('GetClipList', 'clip_list');
+          const clips = page.rows.filter(row => ids.has(row.clip_id) || row.clip_full_name === params.new_name || row.clip_root_name === params.new_name);
+          evidence = { clips, complete: page.complete };
+          verified = command === 'CreateAudioClips' && page.complete && ids.size > 0 && clips.length === ids.size;
+          break;
+        }
+        case 'routing':
+          evidence = await new TrackTools({ request: (name, body) => this.requestNative(name, body),
+            tracks: () => this.trackSnapshot(), assertIdentity: () => this.assertIdentity(session), requireStopped: () => this.requireStopped() })
+            .execute('get_signal_paths', {});
+          break;
+      }
+    } catch (error) {
+      this.warnings.push({ code: 'NATIVE_READBACK_FAILED', message: error instanceof Error ? error.message : String(error) });
+    }
+    await this.assertIdentity(session);
+    return { session, command: { id: route.id, name: command }, action: route.action, response: { header: response.header, body: response.body },
+      ...(poll ? { event: response.body.event ?? null } : {}), ...(evidence ? { readback: evidence } : {}),
+      verified, warnings: this.warnings, verification_scope: verified ? route.readback
+        : evidence ? `${route.readback} snapshot only, not verification of the complete effect` : 'native response only' };
   }
 
   private async runExperimental(toolName: string, args: Row): Promise<Row> {
@@ -611,6 +727,8 @@ export class ProToolsService {
     assertCatalogCommandAllowed(name);
     const command = catalog.getCommand(name);
     assertCatalogCommandAllowed(command.name, command.id);
+    const routed = findNativeAction(command.name, command.id) ?? findNativeAction(name);
+    if (routed?.write) throw new Error(`Use ${routed.tool} action ${routed.action}; execute_command cannot bypass its preflight.`);
     const dedicated = command.id === 150 || command.name.replace(/^CId_/, '') === 'SetTrackControlBreakpoints'
       ? 'set_track_automation_curve_experimental'
       : command.id === 146 || command.name.replace(/^CId_/, '') === 'CreateSignalPath' ? 'create_signal_path_experimental' : undefined;

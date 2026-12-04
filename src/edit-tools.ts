@@ -95,6 +95,20 @@ export class EditTools {
       track_ids: tracks.filter(t => active(attr(t).has_edit_selection)).map(t => t.id),
       selected_track_ids: tracks.filter(t => explicit(attr(t).is_selected)).map(t => t.id), time_unit: 'samples_from_session_start' };
   }
+
+  async assertExpectedNativeSelection(value: Row): Promise<void> {
+    const inSample = sample(value.in_sample, 'in_sample');
+    const outSample = sample(value.out_sample, 'out_sample');
+    const trackIds = sorted(ids(value.track_ids));
+    if (BigInt(inSample) > BigInt(outSample)) throw new Error('Edit range reversed');
+    const actual = await this.getSelection();
+    if (actual.in_sample !== inSample || actual.out_sample !== outSample
+        || !isDeepStrictEqual(sorted(actual.track_ids as string[]), trackIds)) {
+      throw new Error('Edit selection does not match expected sample range and track IDs; no edit sent');
+    }
+    const collapsed = collapsedAncestors(await this.ctx.tracks(), trackIds);
+    if (collapsed.length) throw new Error(`Edit refused; nothing was sent. ${collapsedMessage(collapsed)}`);
+  }
   private async selectTracks(args: Row): Promise<Row> {
     const targetIds = ids(args.track_ids), mode = str(args.mode, 'mode');
     if (!['replace', 'add', 'subtract'].includes(mode)) throw new Error('Unknown track selection mode');

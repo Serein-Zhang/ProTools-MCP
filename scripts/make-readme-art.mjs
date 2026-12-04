@@ -142,7 +142,7 @@ function hero(t) {
   s += `</g>`;
   s += `<circle cx="${px + pw - 30}" cy="${py + ph / 2}" r="15" fill="${t.accent}"/>`;
   s += `<path d="M${px + pw - 30} ${py + ph / 2 + 6}v-12m-5 5 5-5 5 5" fill="none" stroke="${t.onAccent}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
-  s += T(px, 528, L('70 个工具 · 只在本机运行 · macOS', '70 tools · runs locally · macOS'), { fill: t.muted, size: 16, mono: true });
+  s += T(px, 528, L('75 个工具 · 只在本机运行 · macOS', '75 tools · runs locally · macOS'), { fill: t.muted, size: 16, mono: true });
 
   // 右侧编辑窗口
   s += `<g filter="url(#sh)"><rect x="${wx}" y="${wy}" width="${ww}" height="${wh}" rx="14" fill="${t.panel}"/></g>`;

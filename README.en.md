@@ -126,7 +126,8 @@ The date, test method, and every pitfall behind each cell are in the [validation
 | Fader control | Controls faders, selection, mute, and solo through a virtual HUI, and writes volume automation live during playback. Not yet verified on a live session |
 | Automation curves | `get_track_automation_curve` reads and `export_track_automation_curve` exports; `inspect_automation_curve_file` analyzes a local JSON file offline; `set_track_automation_curve_experimental` attempts a native write. Online access remains subject to host entitlement and unknown semantics; units are unspecified |
 
-- 70 tools are registered, including seven experimental tools. These have not been validated in a live Pro Tools session and may be refused because of host entitlement or UI structure.
+- 75 tools are registered, including seven experimental tools. These have not been validated in a live Pro Tools session and may be refused because of host entitlement or UI structure.
+- Of the 168 PTSL commands in the Pro Tools 26.11.1 descriptor, 161 have a dedicated tool or action and seven remain hard-blocked. Run `npm run ptsl:coverage` to see the routes and version differences against your local descriptor. Coverage does not imply host authorization or live validation.
 </details>
 
 <details>
@@ -134,6 +135,7 @@ The date, test method, and every pitfall behind each cell are in the [validation
 
 - Session check before writes: every write must carry the session path returned by `get_session_info`, and is refused if a different session is open.
 - Read-back after writes: a mismatch with the expected result is reported as an error, and failures are never retried automatically.
+- Use the same MCP process to subscribe, poll and unsubscribe with `event_command`. Polling uses a bounded server stream and returns at most one event per call. A timeout does not confirm event delivery; native errors are preserved.
 - Tiered permissions: all 11 write categories are enabled by default and can be configured individually. Unclassified native commands use `advanced` and the policy marks them unclassified; execution requires transport stopped and not armed. `QuitProTools`, registration/authorization/activation commands, and batch execution/control commands remain hard-blocked; `GetBatchJobStatus` is read-only. Known private queries are sent to the host and an authorization refusal is not bypassed. Writes for commands `146`/`150` remain limited to their dedicated experimental tools.
 - Beyond PTSL: menu commands go through an Accessibility-based UI bridge, faders and live volume automation during playback go through a virtual HUI, and delivery QC is an offline tool that doesn't depend on Pro Tools.
 - Localized UI: tested on the Chinese-language Pro Tools, with fixes for localization issues such as the clip list only recognizing English column headers and the marker ruler having a different name.
@@ -197,7 +199,7 @@ Connecting the tools doesn't mean the AI knows how to use them. It has to know h
 npm run install-skill -- --client codex      # or claude, antigravity, omp, agents; separate several with commas
 ```
 
-Restart the client afterwards. The skill covers Pro Tools, all 70 tools, parameters, UI limits and error handling. After updating the repo or adding a tool, reinstall/update the skill in your client with `npm run install-skill -- --client <client>`, then restart the client. Add `--check` to see whether the installed copy is current.
+Restart the client afterwards. The skill covers Pro Tools, all 75 tools, parameters, UI limits and error handling. After updating the repo or adding a tool, reinstall/update the skill in your client with `npm run install-skill -- --client <client>`, then restart the client. Add `--check` to see whether the installed copy is current.
 
 ### First query
 
