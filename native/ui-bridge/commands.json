@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "description": "Commands the Pro Tools UI bridge (PTDirectBridge.swift) can invoke. This file is the source: the MCP server ships it as build/ui-catalog.json, and the ControlWorkbench Stream Deck plugin copies this commands array into its catalog.json.",
+  "description": "Commands the Pro Tools UI bridge (PTDirectBridge.swift) can invoke. This file is the source: the MCP server ships it as build/ui-catalog.json, and the ProTools-Deck Stream Deck plugin copies this commands array into its catalog.json.",
   "commands": [
     {
       "id": "tool_zoom",

@@ -2,6 +2,10 @@
 
 ## 未发布
 
+### 2026-12-05 · Stream Deck 插件迁出并改名 ProTools-Deck
+
+- 配套的 Stream Deck 插件从 ControlWorkbench 迁出为独立仓库 `~/Developer/protools-deck`（ProTools-Deck），显示名 Deck for Pro Tools，UUID `com.serein.protoolsdeck`。本仓只改了说明文字和契约副本：`contract/ptsl-contract.json` 里插件的 PTSL 注册名 `SereinControlsForProTools` → `ProToolsDeck`（契约正本现在在 ProTools-Deck 仓的 `contract/`），`AGENTS.md`、`native/build.sh`、`native/ui-bridge/commands.json` 的描述、测试注释里的“ControlWorkbench 的 Stream Deck 插件”改为 ProTools-Deck。工具与界面命令没有变化。
+
 ### 2026-12-04 · 工程文件与缓存的离线读取、会话变化跟踪
 
 - 新增六个只读工具，工具数 75→81；既有工具定义未变（合约快照只有新增）。来源是 `PIP_CODEX_TEST` 研究仓库里已核对过的磁盘格式解析，按本仓的离线工具结构用 TypeScript 重写，不引入新依赖，运行时不需要 Python。

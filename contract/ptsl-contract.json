@@ -1,5 +1,5 @@
 {
-  "_说明": "Pro Tools PTSL 连接契约副本（源自 ControlWorkbench 的 shared/ptsl/contract.json）：本仓 src/ptsl.ts + src/commands.ts 与 Stream Deck 插件的 lib/ptsl-wire.cjs + lib/ptsl.cjs 两份独立实现须与此一致。由 test/ptsl-contract.test.ts 检查本仓这一份；改连接参数时先改契约，再同步插件那边。",
+  "_说明": "Pro Tools PTSL 连接契约副本（正本在 Stream Deck 插件仓 ProTools-Deck 的 contract/ptsl-contract.json）：本仓 src/ptsl.ts + src/commands.ts 与 Stream Deck 插件的 lib/ptsl-wire.cjs + lib/ptsl.cjs 两份独立实现须与此一致。由 test/ptsl-contract.test.ts 检查本仓这一份；改连接参数时先改契约，再同步插件那边。",
   "address": "127.0.0.1:31416",
   "channelOptions": {
     "grpc.enable_http_proxy": 0,
@@ -21,7 +21,7 @@
     "commandId": 70,
     "plugin": {
       "company_name": "Serein",
-      "application_name": "SereinControlsForProTools"
+      "application_name": "ProToolsDeck"
     },
     "mcp": {
       "company_name": "Personal",

@@ -4,7 +4,7 @@
 #   build/PTUIBridge.app            Accessibility bridge, compiled from native/ui-bridge/
 #   build/PTHuiBridge               virtual HUI control surface over CoreMIDI
 #
-# native/ui-bridge/ is the source of the UI bridge. The ControlWorkbench Stream Deck plugin compiles
+# native/ui-bridge/ is the source of the UI bridge. The ProTools-Deck Stream Deck plugin compiles
 # the same Swift files from this repository into its own PTDirectBridge.app, and copies the command
 # list from native/ui-bridge/commands.json. Same implementation, two bundles with different
 # identifiers, so each has its own Accessibility grant.

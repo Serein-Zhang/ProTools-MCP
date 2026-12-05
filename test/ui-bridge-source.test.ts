@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { projectRoot } from '../src/project-root.js';
 import { loadUiCatalog } from '../src/ui-tools.js';
 
-// The UI bridge is built from this repository alone. The ControlWorkbench Stream Deck plugin
+// The UI bridge is built from this repository alone. The ProTools-Deck Stream Deck plugin
 // compiles the same Swift files from here and copies commands.json into its own catalog.
 
 const root = projectRoot(import.meta.url);
