@@ -168,7 +168,7 @@ PT_MCP_SECURITY=GUARDED
 PT_MCP_SECURITY_MAX=FULL
 ```
 
-安全档位（`READONLY` / `GUARDED` / `RELAXED` / `FULL`）与权限类别是两个维度：权限决定哪些类别能写，档位决定写之前查多严、界面动作被打断后重不重试、AI 要不要先确认。用 `set_security_level` 或 `/security <档位>` 在运行时切换，选择存在 `~/.protools-mcp-control/security.json`（目录可用 `PT_MCP_STATE_DIR` 改），优先于 `PT_MCP_SECURITY`，但不能超过 `PT_MCP_SECURITY_MAX`。逐项效果见 README 的“安全档位”和 Skill 的 `set_security_level` 条目。
+安全档位（`READONLY` / `GUARDED` / `RELAXED` / `FULL`）与权限类别是两个维度：权限决定哪些类别能写，档位决定写之前查多严、界面动作被打断后重不重试、AI 要不要先确认。用 `set_security_level` 或 `/security <档位>` 在运行时切换，选择存在 `~/.protools-mcp-control/security.json`（目录可用 `PT_MCP_STATE_DIR` 改），优先于 `PT_MCP_SECURITY`，但不能超过 `PT_MCP_SECURITY_MAX`。逐项效果见 README 的“安全档位”和 Skill 的 `set_security_level` 条目。写前快照存在同一目录下的 `snapshots/`，`PT_MCP_SNAPSHOTS=off` 关闭。
 
 这份配置示例启用全部 11 个类别。启用权限只开放调用能力，不会自行执行命令。未分类的原生 PTSL 命令走 `advanced` 权限，policy 会标记为未分类，且仅在 transport 已停止、未录音待命时可执行；由于 `advanced` 默认启用，这些命令不是默认禁用。`QuitProTools`、注册/授权/激活命令及批执行/批控制命令仍硬阻止；`GetBatchJobStatus` 是只读查询。已知私有查询仍发送给主机，主机授权拒绝不绕过。命令 `146`/`150` 的写入仍须通过专用实验写工具。工具调用不能自行修改服务权限。
 

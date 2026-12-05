@@ -147,3 +147,21 @@ test('install-skill copies the skill into a skills folder and verifies it', asyn
     assert.match((await run(process.execPath, [script, '--dest', dest, '--check'])).stdout, /与仓库一致/);
   } finally { rmSync(dest, { recursive: true, force: true }); }
 });
+
+test('every "实测" label in the skill cites a section of docs/validation.md (single source of evidence)', () => {
+  const headings = new Set([...readFileSync(join(root, 'docs/validation.md'), 'utf8').matchAll(/^##+ (.+)$/gm)].map(match => match[1]!.trim()));
+  const problems: string[] = [];
+  for (const file of markdownFiles(skillDir)) {
+    const text = read(file);
+    for (const match of text.matchAll(/\*\*[^*\n]*实测[^*\n]*\*\*/g)) {
+      const rest = text.slice(match.index! + match[0].length);
+      if (rest.startsWith('：')) continue; // the label's own definition
+      let cursor = rest; const cited: string[] = [];
+      for (let next = /^〔验证：([^〕]+)〕/.exec(cursor); next; next = /^〔验证：([^〕]+)〕/.exec(cursor)) { cited.push(next[1]!); cursor = cursor.slice(next[0].length); }
+      const line = text.slice(0, match.index).split('\n').length;
+      if (!cited.length) problems.push(`${file}:${line} "${match[0]}" has no 〔验证：…〕 citation`);
+      for (const section of cited) if (!headings.has(section)) problems.push(`${file}:${line} cites a missing validation.md section: ${section}`);
+    }
+  }
+  assert.deepEqual(problems, []);
+});
