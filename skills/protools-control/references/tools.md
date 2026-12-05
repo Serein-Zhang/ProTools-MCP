@@ -1,6 +1,6 @@
 # 工具说明
 
-76 个工具，按用途分组。客户端里的全名带服务前缀，例如 `mcp__protools_mcp_control__get_session_info`；这里只写短名。
+77 个工具，按用途分组。客户端里的全名带服务前缀，例如 `mcp__protools_mcp_control__get_session_info`；这里只写短名。
 
 同一个客户端里如果出现两套前缀（`protools_mcp_control` 和 `protools-mcp-control` 各一套），说明这个服务被登记了两次，起了两个互不相通的进程：整个任务只用其中一套，并把这件事告诉用户。
 
@@ -79,6 +79,7 @@
 **写操作的共同参数**
 
 - `expected_session_path`：`get_session_info` 返回的 `session.path`，一个字符都不能差（绝对路径，以 `.ptx` 结尾）。路径不对时报错里会带 `current_session`，照那个改。
+- 安全档位是 `RELAXED` 或 `FULL` 时可以不带，服务按当前打开的工程补上；明确带了就照样核对。`GUARDED` 下缺省会报 `Invalid expected_session_path: it is required`。
 - 只有 `session_command` 的 `create`/`open` 和 `execute_command` 的 `CreateSession`/`OpenSession` 可以传 `null`，意思是“我确认现在没有打开的工程”。
 
 **权限**
@@ -130,7 +131,29 @@
 
 ### `get_server_status`
 
-只读，不连 Pro Tools。返回服务版本、启用的权限、是否配置了命令目录、已知限制。用来回答“服务装好没有、开了什么权限”。它成功不代表 Pro Tools 在线。
+只读，不连 Pro Tools。返回服务版本、启用的权限、安全档位（`security`）、是否配置了命令目录、已知限制。用来回答“服务装好没有、开了什么权限”。它成功不代表 Pro Tools 在线。
+
+### `set_security_level`
+
+读取或切换安全档位。**只在用户要求时调用**（例如用户输入 `/security FULL`）。
+
+- `level`（可选）：`READONLY`、`GUARDED`、`RELAXED`、`FULL`，不分大小写。不带就只返回当前档位。
+- 返回：`level`、`maximum`（配置允许的上限）、`summary`、`effects`、`guidance`；切换时另有 `previous_level` 和 `persisted`（是否已写入 `~/.protools-mcp-control/security.json`）。
+- 各档位的服务端效果：
+
+| | `READONLY` | `GUARDED` | `RELAXED` | `FULL` |
+| --- | --- | --- | --- | --- |
+| 写操作 | 拒绝 | 允许 | 允许 | 允许 |
+| `expected_session_path` | — | 必填 | 可省 | 可省 |
+| 界面动作发出前被拒时自动重试 | — | 0 次 | 3 次 | 8 次 |
+| 走带必须停止且未待录 | — | 是 | 是 | 否 |
+| 上一条写入结果未知时拦住后续写入 | — | 是 | 是 | 否（返回里给 `UNSETTLED_WRITE_IGNORED` 警告） |
+| 被策略禁止的命令（`QuitProTools`、批处理、Private API 命令） | 拦截 | 拦截 | 拦截 | 交给主机 |
+
+- 自动重试只发生在确认动作没有发出时（`delivered:false` 加上失焦、选区变化、界面被占用这类瞬时原因）；成功的返回里 `auto_retries` 写明重试了几次。已发出或结果未知的动作在任何档位都不会重放。
+- 超过 `PT_MCP_SECURITY_MAX` 的档位会被拒。连接注册、授权和 API 激活在任何档位都不放行。
+- `FULL` 放行的命令是否可用由主机决定：要 Private API 的命令在普通 Pro Tools 上仍会被主机拒绝。
+- `FULL` 档位的各项放开只做了离线测试，没有在实机上跑过。
 
 ### `get_capabilities`
 

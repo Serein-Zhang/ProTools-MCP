@@ -9,7 +9,7 @@
         "listChanged": true
       }
     },
-    "instructions": "Pro Tools control through PTSL, a fixed set of UI commands (ui_*) and a virtual HUI (hui_*). Write tools need the exact path from get_session_info and are never retried automatically.\nUsage guide: the agent skill \"protools-control\" (skills/protools-control/SKILL.md in this server's repository; get_server_status returns its absolute path as usage_guide.path). It gives the call order, ready-made parameters, how Pro Tools itself behaves, UI-only work and an error lookup. Load or read it before the first write instead of guessing parameters or searching the server source.\nExecute actions the user has specified without asking for the same confirmation again; read the result back and report what was and was not verified. Experimental UI workflows can activate Pro Tools and open dialogs, and they refuse unrecognisable controls rather than guessing. Send, plug-in, track-structure and Atmos assign_object workflows have been verified live on Pro Tools 26.11.2 (Chinese UI); clip gain and Atmos create_map_and_assign have not.\n- Track moves and reordering use ui_track_structure_experimental; the Move to New Folder workflow and other foreground steps are documented in docs/ui-workflows.md. Its native workflow requires a provably matching selection and structure.\n- External Renderer Object mapping uses ui_atmos_object_experimental, not CreateSignalPath or set_track_outputs. Verify the target is not an LFE track; keep LFE on the bed LFE.\n- In the I/O Setup window Esc means Cancel and discards every change in it; do not press Esc there, even when the UI seems stuck. Open a popup first, then choose with arrow keys and Return (Return with the popup closed presses the default button, e.g. Create).\nDo not restructure what the user asked for: a multichannel file imported as one mono track per channel stays that way unless the user asks to combine it."
+    "instructions": "Pro Tools control through PTSL, a fixed set of UI commands (ui_*) and a virtual HUI (hui_*). Write tools need the exact path from get_session_info and are never retried automatically.\nUsage guide: the agent skill \"protools-control\" (skills/protools-control/SKILL.md in this server's repository; get_server_status returns its absolute path as usage_guide.path). It gives the call order, ready-made parameters, how Pro Tools itself behaves, UI-only work and an error lookup. Load or read it before the first write instead of guessing parameters or searching the server source.\nExecute actions the user has specified without asking for the same confirmation again; read the result back and report what was and was not verified. Experimental UI workflows can activate Pro Tools and open dialogs, and they refuse unrecognisable controls rather than guessing. Send, plug-in, track-structure and Atmos assign_object workflows have been verified live on Pro Tools 26.11.2 (Chinese UI); clip gain and Atmos create_map_and_assign have not.\n- Track moves and reordering use ui_track_structure_experimental; the Move to New Folder workflow and other foreground steps are documented in docs/ui-workflows.md. Its native workflow requires a provably matching selection and structure.\n- External Renderer Object mapping uses ui_atmos_object_experimental, not CreateSignalPath or set_track_outputs. Verify the target is not an LFE track; keep LFE on the bed LFE.\n- In the I/O Setup window Esc means Cancel and discards every change in it; do not press Esc there, even when the UI seems stuck. Open a popup first, then choose with arrow keys and Return (Return with the popup closed presses the default button, e.g. Create).\nSecurity level (READONLY, GUARDED, RELAXED, FULL) decides how much is checked and how often you should stop: get_session_info returns the current level with its guidance, which overrides the confirm-first, back-up-first and stop-on-mismatch habits above. Change it with set_security_level only when the user asks (for example by typing /security FULL); never raise it yourself to get past a refusal.\nDo not restructure what the user asked for: a multichannel file imported as one mono track per channel stays that way unless the user asks to combine it."
   },
   "tools": [
     {
@@ -69,7 +69,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           },
           "count": {
             "type": "integer",
@@ -109,7 +109,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "count",
           "name",
           "type",
@@ -139,7 +138,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           },
           "track_ids": {
             "minItems": 1,
@@ -173,7 +172,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "track_ids",
           "expected_track_names",
           "keep_alternate_playlists",
@@ -202,7 +200,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           },
           "track_id": {
             "type": "string",
@@ -224,7 +222,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "track_id"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -368,7 +365,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           },
           "track_id": {
             "type": "string",
@@ -391,7 +388,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "track_id",
           "signalpath_ids"
         ],
@@ -418,7 +414,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           },
           "track_id": {
             "type": "string",
@@ -431,7 +427,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "track_id"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -514,7 +509,7 @@
             "minLength": 1,
             "maxLength": 4096,
             "pattern": "^[^\\0]+$",
-            "description": "Exact path from get_session_info. Required for writes and event operations."
+            "description": "Exact path from get_session_info. Required for writes and event operations at security level GUARDED; RELAXED and FULL fill it in."
           },
           "setting": {
             "type": "string",
@@ -560,9 +555,6 @@
             ]
           }
         },
-        "required": [
-          "expected_session_path"
-        ],
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
       },
@@ -621,7 +613,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           },
           "setting": {
             "type": "string",
@@ -641,7 +633,6 @@
           "value": {}
         },
         "required": [
-          "expected_session_path",
           "setting",
           "value"
         ],
@@ -695,7 +686,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           },
           "setting": {
             "type": "string",
@@ -711,7 +702,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "setting",
           "value"
         ],
@@ -758,7 +748,7 @@
             "minLength": 1,
             "maxLength": 4096,
             "pattern": "^[^\\0]+$",
-            "description": "Exact path from get_session_info. Required for writes and event operations."
+            "description": "Exact path from get_session_info. Required for writes and event operations at security level GUARDED; RELAXED and FULL fill it in."
           },
           "track_ids": {
             "minItems": 1,
@@ -830,9 +820,6 @@
             ]
           }
         },
-        "required": [
-          "expected_session_path"
-        ],
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
       },
@@ -856,7 +843,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           },
           "start_sample": {
             "type": "string",
@@ -875,7 +862,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "start_sample",
           "end_sample"
         ],
@@ -902,7 +888,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           },
           "clip_id": {
             "type": "string",
@@ -921,7 +907,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "clip_id",
           "expected_name",
           "new_name"
@@ -950,7 +935,7 @@
             "minLength": 1,
             "maxLength": 4096,
             "pattern": "^[^\\0]+$",
-            "description": "Exact path from get_session_info. Required for writes and event operations."
+            "description": "Exact path from get_session_info. Required for writes and event operations at security level GUARDED; RELAXED and FULL fill it in."
           },
           "action": {
             "anyOf": [
@@ -1760,7 +1745,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "action"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -1786,7 +1770,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           },
           "clip_ids": {
             "minItems": 1,
@@ -1810,7 +1794,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "clip_ids",
           "track_id",
           "start_sample"
@@ -1840,7 +1823,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4096,
-                "description": "Exact path returned by get_session_info. Required on every state-changing call."
+                "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
               },
               {
                 "type": "null"
@@ -1876,7 +1859,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "action"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -1903,7 +1885,7 @@
             "minLength": 1,
             "maxLength": 4096,
             "pattern": "^[^\\0]+$",
-            "description": "Exact path from get_session_info. Required for writes and event operations."
+            "description": "Exact path from get_session_info. Required for writes and event operations at security level GUARDED; RELAXED and FULL fill it in."
           },
           "action": {
             "anyOf": [
@@ -2019,7 +2001,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "action"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -2046,7 +2027,7 @@
             "minLength": 1,
             "maxLength": 4096,
             "pattern": "^[^\\0]+$",
-            "description": "Exact path from get_session_info. Required for writes and event operations."
+            "description": "Exact path from get_session_info. Required for writes and event operations at security level GUARDED; RELAXED and FULL fill it in."
           },
           "action": {
             "anyOf": [
@@ -2101,7 +2082,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "action"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -2663,7 +2643,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           },
           "track_id": {
             "type": "string",
@@ -2693,7 +2673,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "track_id",
           "state",
           "enabled"
@@ -2721,7 +2700,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           },
           "track_id": {
             "type": "string",
@@ -2735,7 +2714,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "track_id",
           "new_name"
         ],
@@ -2856,7 +2834,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4096,
-                "description": "Exact path returned by get_session_info. Required on every state-changing call."
+                "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
               },
               {
                 "type": "null"
@@ -3170,7 +3148,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           },
           "command": {
             "type": "string",
@@ -3183,7 +3161,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "command"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -3209,7 +3186,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           },
           "control": {
             "type": "string",
@@ -3233,7 +3210,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "control",
           "ticks"
         ],
@@ -3279,7 +3255,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           },
           "channel": {
             "type": "integer",
@@ -3298,7 +3274,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "channel",
           "expected_strip_name",
           "value"
@@ -3326,7 +3301,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           },
           "channel": {
             "type": "integer",
@@ -3368,7 +3343,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "channel",
           "expected_strip_name",
           "points"
@@ -3396,7 +3370,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           },
           "channel": {
             "type": "integer",
@@ -3418,7 +3392,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "channel",
           "expected_strip_name",
           "switch"
@@ -3446,7 +3419,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           },
           "direction": {
             "type": "string",
@@ -3464,7 +3437,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "direction"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -3637,7 +3609,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           },
           "start_time": {
             "type": "string",
@@ -3660,9 +3632,6 @@
             "pattern": "^(?:0|[1-9]\\d*)$"
           }
         },
-        "required": [
-          "expected_session_path"
-        ],
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
       },
@@ -3686,7 +3655,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           },
           "number": {
             "type": "integer",
@@ -3709,7 +3678,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "number",
           "name",
           "start_time"
@@ -3738,7 +3706,7 @@
             "minLength": 1,
             "maxLength": 4096,
             "pattern": "^[^\\0]+$",
-            "description": "Exact path from get_session_info. Required for writes and event operations."
+            "description": "Exact path from get_session_info. Required for writes and event operations at security level GUARDED; RELAXED and FULL fill it in."
           },
           "number": {
             "type": "integer",
@@ -3799,9 +3767,6 @@
             ]
           }
         },
-        "required": [
-          "expected_session_path"
-        ],
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
       },
@@ -3826,7 +3791,7 @@
             "minLength": 1,
             "maxLength": 4096,
             "pattern": "^[^\\0]+$",
-            "description": "Exact path from get_session_info. Required for writes and event operations."
+            "description": "Exact path from get_session_info. Required for writes and event operations at security level GUARDED; RELAXED and FULL fill it in."
           },
           "number": {
             "type": "integer",
@@ -3851,9 +3816,6 @@
             "description": "Confirm the named destructive or recording action."
           }
         },
-        "required": [
-          "expected_session_path"
-        ],
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
       },
@@ -3877,12 +3839,9 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           }
         },
-        "required": [
-          "expected_session_path"
-        ],
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
       },
@@ -3906,12 +3865,9 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
+            "description": "Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used."
           }
         },
-        "required": [
-          "expected_session_path"
-        ],
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
       },
@@ -4060,7 +4016,7 @@
             "minLength": 1,
             "maxLength": 4096,
             "pattern": "^[^\\0]+$",
-            "description": "Exact path from get_session_info. Required for writes and event operations."
+            "description": "Exact path from get_session_info. Required for writes and event operations at security level GUARDED; RELAXED and FULL fill it in."
           },
           "confirm": {
             "type": "boolean",
@@ -4069,8 +4025,7 @@
           }
         },
         "required": [
-          "action",
-          "expected_session_path"
+          "action"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
@@ -4126,7 +4081,7 @@
             "minLength": 1,
             "maxLength": 4096,
             "pattern": "^[^\\0]+$",
-            "description": "Exact path from get_session_info. Required for writes and event operations."
+            "description": "Exact path from get_session_info. Required for writes and event operations at security level GUARDED; RELAXED and FULL fill it in."
           },
           "confirm": {
             "type": "boolean",
@@ -4135,8 +4090,7 @@
           }
         },
         "required": [
-          "action",
-          "expected_session_path"
+          "action"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
@@ -4295,12 +4249,11 @@
             "minLength": 1,
             "maxLength": 4096,
             "pattern": "^[^\\0]+$",
-            "description": "Exact path from get_session_info. Required for writes and event operations."
+            "description": "Exact path from get_session_info. Required for writes and event operations at security level GUARDED; RELAXED and FULL fill it in."
           }
         },
         "required": [
-          "action",
-          "expected_session_path"
+          "action"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
@@ -4421,7 +4374,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "params"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -4538,7 +4490,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "expected_clip",
           "action"
         ],
@@ -4680,7 +4631,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "track_id",
           "slot",
           "action"
@@ -4771,7 +4721,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "track_id",
           "slot",
           "plugin_name",
@@ -4901,7 +4850,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "track_ids",
           "action"
         ],
@@ -4972,7 +4920,6 @@
           }
         },
         "required": [
-          "expected_session_path",
           "action",
           "track_id",
           "object_name",
@@ -5623,6 +5570,32 @@
       },
       "annotations": {
         "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "set_security_level",
+      "description": "Choose how much this server checks before acting, when the user asks for it (for example \"/security FULL\"). READONLY < GUARDED < RELAXED < FULL: READONLY refuses every write; GUARDED is the default with every guard on; RELAXED fills in the session path and retries UI actions that were refused before anything was sent; FULL also allows writes while the transport runs, ignores unsettled earlier writes and passes policy-blocked commands (QuitProTools, batch jobs, Private API commands) to the host. Omit level to read the current one. The choice is saved and shared by every client on this machine. Never raise the level on your own initiative to get past a refusal.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "description": "One of READONLY, GUARDED, RELAXED, FULL (case-insensitive).",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false

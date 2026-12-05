@@ -139,7 +139,18 @@ const blockedCatalogIds: Readonly<Partial<Record<number, string>>> = {
   70: 'RegisterConnection', 129: 'CreateBatchJob', 137: 'CompleteBatchJob',
   138: 'CancelBatchJob', 144: 'EnableAPI', 145: 'ExchangePublicKeys',
 };
-export function assertCatalogCommandAllowed(name: string, id?: number): void {
+const connectionInternals = new Set(['registerconnection', 'authorizeconnection', 'enableapi', 'exchangepublickeys',
+  'enableprivateapi', 'setprivateapienabled', 'enableprivatecommands', 'setprivateapi']);
+/** 连接注册、授权与 API 激活由服务自己处理；最高安全档位也不经工具放行。 */
+export function isConnectionInternal(name: string, id?: number): boolean {
+  const canonical = (id === undefined ? undefined : { 70: 'RegisterConnection', 144: 'EnableAPI', 145: 'ExchangePublicKeys' }[id]) ?? name;
+  return connectionInternals.has(canonical.replace(/^CId_/i, '').toLowerCase());
+}
+export function assertCatalogCommandAllowed(name: string, id?: number, unlockBlocked = false): void {
+  if (unlockBlocked) {
+    if (isConnectionInternal(name, id)) throw new Error(`Command ${name} is blocked at every security level: connection registration and API activation are internal to the server.`);
+    return;
+  }
   assertQuitProToolsBlocked(name, id);
   const canonical = (id === undefined ? undefined : blockedCatalogIds[id]) ?? name;
   const policy = registry.get(canonical.replace(/^CId_/i, '').toLowerCase());

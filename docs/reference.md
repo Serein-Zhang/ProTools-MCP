@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [开始使用](quickstart.md) · [精排教程](index.html)
 
-本机运行的 Pro Tools MCP 服务，提供 **76 个 MCP 工具**：包括六个实验写入/界面工作流，以及工程查询、轨道与选区操作、设置、剪辑及媒体工作流、播放列表读取和通用原生命令入口。能力目录按 **26 个功能组**解释读、写、删除命令之间的关系。
+本机运行的 Pro Tools MCP 服务，提供 **77 个 MCP 工具**：包括六个实验写入/界面工作流，以及工程查询、轨道与选区操作、设置、剪辑及媒体工作流、播放列表读取和通用原生命令入口。能力目录按 **26 个功能组**解释读、写、删除命令之间的关系。
 
 历史验证（0.3.0）：当时发现 **165 个命令的结构定义**，其中 44 个明确只读命令获得实机 API 成功响应；临时标记、空轨道、主输出分配、精确选区及设置的 **24 种写命令**完成受控读回与清理验证。版本 **0.3.0** 通过 154 项离线测试与新进程的 43 工具发现/只读检查。这不表示 165 个命令均已实机验证，也不表示覆盖 Pro Tools 的全部界面功能。插件界面、AudioSuite、RX Connect 和任意 GUI 控制尚未实现。具体历史证据见 [验证记录](validation.md)。
 
@@ -164,7 +164,11 @@ npm run call -- set_timeline_range '{"expected_session_path":"/absolute/path/to/
 ```dotenv
 PT_MCP_PERMISSIONS=navigation,markers,transport,editing,tracks,mix,routing,session,export,recording,advanced
 PT_MCP_EXPECTED_SESSION_PATH=
+PT_MCP_SECURITY=GUARDED
+PT_MCP_SECURITY_MAX=FULL
 ```
+
+安全档位（`READONLY` / `GUARDED` / `RELAXED` / `FULL`）与权限类别是两个维度：权限决定哪些类别能写，档位决定写之前查多严、界面动作被打断后重不重试、AI 要不要先确认。用 `set_security_level` 或 `/security <档位>` 在运行时切换，选择存在 `~/.protools-mcp-control/security.json`（目录可用 `PT_MCP_STATE_DIR` 改），优先于 `PT_MCP_SECURITY`，但不能超过 `PT_MCP_SECURITY_MAX`。逐项效果见 README 的“安全档位”和 Skill 的 `set_security_level` 条目。
 
 这份配置示例启用全部 11 个类别。启用权限只开放调用能力，不会自行执行命令。未分类的原生 PTSL 命令走 `advanced` 权限，policy 会标记为未分类，且仅在 transport 已停止、未录音待命时可执行；由于 `advanced` 默认启用，这些命令不是默认禁用。`QuitProTools`、注册/授权/激活命令及批执行/批控制命令仍硬阻止；`GetBatchJobStatus` 是只读查询。已知私有查询仍发送给主机，主机授权拒绝不绕过。命令 `146`/`150` 的写入仍须通过专用实验写工具。工具调用不能自行修改服务权限。
 

@@ -127,7 +127,7 @@ oi！帮我装一下 https://github.com/Serein-Zhang/ProTools-MCP ，然后以�
 | 菜单命令 | 执行 PTSL 没有开放的 129 条菜单、窗口和 AudioSuite 命令，包括 RX Connect 发送与渲染 |
 | 推子控制 | 通过虚拟 HUI 控制推子、选择、静音、独奏，播放时实时写入音量自动化（尚未实机验证） |
 
-- 当前注册 76 个工具，其中六个是实验工具；它们尚未在 Pro Tools 实机验证，可能因宿主或界面结构而拒绝。
+- 当前注册 77 个工具，其中六个是实验工具；它们尚未在 Pro Tools 实机验证，可能因宿主或界面结构而拒绝。
 - 对照 Pro Tools 26.11.1 的 168 条 PTSL 命令，152 条有专用工具或动作，16 条硬拦截（其中 9 条需要 Avid Private API）。运行 `npm run ptsl:coverage`，用本机描述符查看每条命令的入口与版本差异。覆盖不代表宿主授权或实机验证。
 </details>
 
@@ -142,6 +142,19 @@ oi！帮我装一下 https://github.com/Serein-Zhang/ProTools-MCP ，然后以�
 - 中文界面：在中文版 Pro Tools 上实测，修过片段列表只认英文表头、标记标尺名称不同等本地化问题。
 
 </details>
+
+### 安全档位
+
+除了权限类别，还可以选这套工具管多严。在客户端里输入 `/security FULL`（Claude Code 需先跑一次 `npm run install-skill -- --client claude` 装上这条命令），或直接对 AI 说“安全档位调到 FULL”，它会调用 `set_security_level`。选择保存在 `~/.protools-mcp-control/security.json`，本机各客户端共用，改完立即生效，不用重启。
+
+| 档位 | 效果 |
+| --- | --- |
+| `READONLY` | 只读，所有写操作都拒绝 |
+| `GUARDED`（默认） | 全部检查都开：写操作要带工程路径、走带要停、失败不重试；AI 按 Skill 的规矩先确认、对不上就停 |
+| `RELAXED` | 少打扰：工程路径自动补；界面动作在发出前被拒（失焦、你动了鼠标、菜单没收起）自动重试 3 次；AI 不再逐项确认、不先另存备份，遇到对不上的先跳过，最后一并汇报 |
+| `FULL` | 完全放权：再加上走带在播或待录时也能写、上一条写入结果未知不再挡后面、被策略禁止的命令（退出 Pro Tools、批处理、Private API 命令）交给主机裁决、界面重试 8 次；AI 全程自己拿主意 |
+
+`PT_MCP_SECURITY` 设启动时的默认档位，`PT_MCP_SECURITY_MAX` 设上限（运行时调不过它）。任何档位都不变：结果未知的写入不会自动重发；界面桥自己的检查只重试、不跳过；连接注册与 API 激活不经工具。`FULL` 的各项放开目前只有离线测试，没有实机跑过。
 
 ## 手动安装
 
@@ -200,7 +213,7 @@ npm run pack-mcpb
 npm run install-skill -- --client codex      # 或 claude、antigravity、omp、agents，多个用逗号隔开
 ```
 
-装完重启客户端。里面有 Pro Tools 的操作逻辑、76 个工具的说明、参数、界面限制和报错对照表。更新仓库或新增工具后，在客户端重装/更新 Skill：重跑 `npm run install-skill -- --client <客户端>`，再重启客户端；加 `--check` 可以看已安装的副本是不是最新的。
+装完重启客户端。里面有 Pro Tools 的操作逻辑、77 个工具的说明、参数、界面限制和报错对照表。更新仓库或新增工具后，在客户端重装/更新 Skill：重跑 `npm run install-skill -- --client <客户端>`，再重启客户端；加 `--check` 可以看已安装的副本是不是最新的。
 
 ### 第一次查询
 

@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### 2026-12-05 · 安全档位
+
+- 新增四档安全档位 `READONLY` / `GUARDED` / `RELAXED` / `FULL`（`src/security.ts`），用 `set_security_level` 或 `/security <档位>` 切换，保存后本机各客户端共用。默认 `GUARDED`，与此前行为一致。
+- `RELAXED`：工程路径自动补；界面动作在发出前被瞬时状态打断时自动重试；返回的 `guidance` 让 AI 不再逐项确认、不先备份、对不上先跳过。`FULL`：再放开走带检查、未决写入的阻挡和被策略禁止的命令。
+- 只做了离线测试（422 项通过）；`RELAXED` 的自动重试和 `FULL` 的各项放开没有在实机上跑过。
+
 ### 2026-12-05 · Atmos：轨道接已有对象
 
 - `ui_atmos_object_experimental` 新增 `assign_object`：在轨道头 Object 列选对象（菜单项带格式后缀）并切到对象模式，按源轨名找回控件读回。实机（外部渲染器已连接）：重复分配、改分配、总线模式轨新分配，全部 `verified`。

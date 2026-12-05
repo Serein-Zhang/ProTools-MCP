@@ -20,6 +20,7 @@ import { experimentalFailure, experimentalToolDefinitions, isExperimentalTool } 
 import { ExperimentalError } from './ptsl/experimental-ptsl.js';
 import { addNativeActions, describeNativeActions } from './ptsl/ptsl-native-actions.js';
 import { changeSections } from './tools/change-tools.js';
+import { SecurityState, parseSecurityLevel, securityLevels } from './security.js';
 
 export interface ToolService {
   execute(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>>;
@@ -31,7 +32,8 @@ const page = {
   fields: z.array(z.string().min(1).max(64)).min(1).max(32).optional().describe('Return only these row fields to keep the reply small, e.g. ["id","name"]. Nested values by dotted path, e.g. "track_attributes.is_muted"; on tracks a bare attribute name such as "is_muted" also works.'),
 };
 const search = { ...page, query: z.string().max(256).optional() };
-const guard = { expected_session_path: z.string().min(1).max(4096).describe('Exact path returned by get_session_info. Required on every state-changing call.') };
+const sessionPath = z.string().min(1).max(4096).describe('Exact path returned by get_session_info. Required on every state-changing call at security level GUARDED; at RELAXED and FULL it may be omitted and the open session is used.');
+const guard = { expected_session_path: sessionPath.optional() };
 const tc = z.string().regex(/^\d{2}:\d{2}:\d{2}[:;]\d{2}(?:\.\d{2})?$/).describe('SMPTE HH:MM:SS:FF[.ss] at the current session frame rate, with optional hundredth-frame subframes. Unsupported rates fail explicitly.');
 const markerNumber = z.number().int().min(1).max(99999);
 const timeType = z.enum(['samples', 'timecode', 'seconds', 'ticks', 'frames', 'bars_beats', 'min_secs', 'feet_frames']);
@@ -136,10 +138,11 @@ export const SERVER_INSTRUCTIONS = [
   '- Track moves and reordering use ui_track_structure_experimental; the Move to New Folder workflow and other foreground steps are documented in docs/ui-workflows.md. Its native workflow requires a provably matching selection and structure.',
   '- External Renderer Object mapping uses ui_atmos_object_experimental, not CreateSignalPath or set_track_outputs. Verify the target is not an LFE track; keep LFE on the bed LFE.',
   '- In the I/O Setup window Esc means Cancel and discards every change in it; do not press Esc there, even when the UI seems stuck. Open a popup first, then choose with arrow keys and Return (Return with the popup closed presses the default button, e.g. Create).',
+  'Security level (READONLY, GUARDED, RELAXED, FULL) decides how much is checked and how often you should stop: get_session_info returns the current level with its guidance, which overrides the confirm-first, back-up-first and stop-on-mismatch habits above. Change it with set_security_level only when the user asks (for example by typing /security FULL); never raise it yourself to get past a refusal.',
   'Do not restructure what the user asked for: a multichannel file imported as one mono track per channel stays that way unless the user asks to combine it.',
 ].join('\n');
 
-export function createServer(service: ToolService, config: Config): McpServer {
+export function createServer(service: ToolService, config: Config, security: SecurityState = new SecurityState({ initial: config.securityDefaults?.level, max: config.securityDefaults?.max })): McpServer {
   // Each of 2,000 ramp points counts once in the array and twice for its fields.
   const server = new McpServer({ name: 'protools-mcp-control', version: SERVER_VERSION }, { maxToolInputElements: 6_005, instructions: SERVER_INSTRUCTIONS });
   for (const definition of toolDefinitions) {
@@ -204,7 +207,7 @@ export function createServer(service: ToolService, config: Config): McpServer {
         skill: USAGE_GUIDE.skill, path: existsSync(guidePath) ? guidePath : null,
         note: 'Read this file (and the references it links) before the first write: call order, ready-made parameters, UI-only work, error lookup.'
       },
-      permissions: config.permissions, expected_session_path: config.expectedSessionPath ?? null,
+      permissions: security.profile.writes ? config.permissions : [], security: security.describe(), expected_session_path: config.expectedSessionPath ?? null,
       protocol_definition: config.protoPath ? 'user-sdk' : 'compatibility-envelope',
       command_catalog_configured: Boolean(config.catalogPath),
       requested_ptsl_version: config.version,
@@ -218,6 +221,20 @@ export function createServer(service: ToolService, config: Config): McpServer {
       ],
     };
     return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result };
+  });
+  server.registerTool('set_security_level', {
+    description: `Choose how much this server checks before acting, when the user asks for it (for example "/security FULL"). ${securityLevels.join(' < ')}: READONLY refuses every write; GUARDED is the default with every guard on; RELAXED fills in the session path and retries UI actions that were refused before anything was sent; FULL also allows writes while the transport runs, ignores unsettled earlier writes and passes policy-blocked commands (QuitProTools, batch jobs, Private API commands) to the host. Omit level to read the current one. The choice is saved and shared by every client on this machine. Never raise the level on your own initiative to get past a refusal.`,
+    inputSchema: z.strictObject({ level: z.string().min(1).max(32).optional().describe(`One of ${securityLevels.join(', ')} (case-insensitive).`) }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, async (args: { level?: string }) => {
+    try {
+      const change = args.level === undefined ? undefined : security.set(parseSecurityLevel(args.level));
+      const result = { ...security.describe(), ...(change ? { previous_level: change.previous, persisted: change.persisted } : {}) };
+      return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result };
+    } catch (error) {
+      const result = { error: error instanceof Error ? error.message : String(error), ...security.describe() };
+      return { isError: true, content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result };
+    }
   });
   return server;
 }

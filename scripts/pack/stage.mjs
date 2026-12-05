@@ -38,6 +38,7 @@ export function stageRuntime(target, { withCatalog = false, skipBuild = false } 
   mkdirSync(join(stage, 'scripts'));
   cpSync(join(root, 'scripts/launch.mjs'), join(stage, 'scripts/launch.mjs'));
   cpSync(join(root, 'skills'), join(stage, 'skills'), { recursive: true });
+  cpSync(join(root, 'commands'), join(stage, 'commands'), { recursive: true });
   for (const file of ['package.json', 'package-lock.json', 'README.md', 'README.en.md']) cpSync(join(root, file), join(stage, file));
 
   // 原生组件用 ditto 复制，保留 .app 的签名与可执行位。

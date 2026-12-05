@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Copies skills/protools-control into an AI client's skills folder, so the client can load it.
 // It only writes inside <skills folder>/protools-control and never touches other skills.
+// For Claude Code it also installs the /security slash command (commands/security.md) next to the skills folder.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -100,6 +101,28 @@ for (const dest of options.dests) {
 if (!targets.length) { console.log(USAGE); process.exit(2); }
 if (!existsSync(join(source, 'SKILL.md'))) { console.error(`找不到 ${join(source, 'SKILL.md')}`); process.exit(1); }
 
+/** Claude Code reads user slash commands from <config>/commands; the file is only replaced when it is ours. */
+const COMMAND = { name: 'security.md', source: fileURLToPath(new URL('../commands/security.md', import.meta.url)), marker: 'protools-mcp-control: security command' };
+function installCommand(label, skills) {
+  if (label !== 'claude' || !existsSync(COMMAND.source)) return true;
+  const target = join(dirname(skills), 'commands', COMMAND.name);
+  const wanted = readFileSync(COMMAND.source);
+  const present = existsSync(target) ? readFileSync(target) : undefined;
+  if (options.check) {
+    console.log(present?.equals(wanted) ? `${label}: ${target} 与仓库一致` : `${label}: ${target} ${present ? '与仓库不一致' : '未安装'}`);
+    return Boolean(present?.equals(wanted));
+  }
+  if (present && !present.includes(COMMAND.marker) && !options.force) {
+    console.error(`${label}: ${target} 已存在，而且不是本项目的 /security 命令。没有改动；确认要覆盖请加 --force。`);
+    return false;
+  }
+  if (options.dryRun) { console.log(`${label}: 会把 ${COMMAND.source} 复制到 ${target}`); return true; }
+  mkdirSync(dirname(target), { recursive: true });
+  cpSync(COMMAND.source, target);
+  console.log(`${label}: 已安装 /security 命令到 ${target}。`);
+  return true;
+}
+
 let failed = false;
 for (const { label, skills } of targets) {
   const target = join(skills, NAME);
@@ -107,6 +130,7 @@ for (const { label, skills } of targets) {
     const problems = differences(target);
     console.log(problems.length ? `${label}: ${target} 与仓库不一致\n  - ${problems.join('\n  - ')}` : `${label}: ${target} 与仓库一致`);
     if (problems.length) failed = true;
+    if (!installCommand(label, skills)) failed = true;
     continue;
   }
   // "all" skips clients that are not installed on this machine; a named client is created on request.
@@ -119,12 +143,13 @@ for (const { label, skills } of targets) {
     failed = true;
     continue;
   }
-  if (options.dryRun) { console.log(`${label}: 会把 ${source} 复制到 ${target}`); continue; }
+  if (options.dryRun) { console.log(`${label}: 会把 ${source} 复制到 ${target}`); installCommand(label, skills); continue; }
   mkdirSync(skills, { recursive: true });
   rmSync(target, { recursive: true, force: true });
   cpSync(source, target, { recursive: true, filter: file => !file.endsWith('.DS_Store') });
   const problems = differences(target);
   if (problems.length) { console.error(`${label}: 复制后核对不一致\n  - ${problems.join('\n  - ')}`); failed = true; }
   else console.log(`${label}: 已安装到 ${target}（${files(target).length} 个文件）。重启这个客户端或新开会话后生效。`);
+  if (!installCommand(label, skills)) failed = true;
 }
 process.exit(failed ? 1 : 0);

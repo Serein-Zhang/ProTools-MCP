@@ -15,13 +15,16 @@
     "entry_point": "scripts/launch.mjs",
     "mcp_config": {
       "command": "node",
-      "args": ["${__dirname}/scripts/launch.mjs"],
+      "args": [
+        "${__dirname}/scripts/launch.mjs"
+      ],
       "env": {
         "PT_MCP_PERMISSIONS": "${user_config.permissions}",
         "PT_MCP_REQUEST_PERMISSIONS": "${user_config.request_ui_permissions}",
         "PTSL_SERVER_ADDRESS": "${user_config.ptsl_address}",
         "PTSL_TIMEOUT_MS": "${user_config.ptsl_timeout_ms}",
-        "PTSL_VERSION": "${user_config.ptsl_version}"
+        "PTSL_VERSION": "${user_config.ptsl_version}",
+        "PT_MCP_SECURITY": "${user_config.security_level}"
       }
     }
   },
@@ -31,6 +34,13 @@
       "title": "写权限",
       "description": "允许的写操作类别，逗号分隔。可选：navigation, markers, transport, editing, tracks, mix, routing, session, export, recording, advanced。留空则只读。",
       "default": "navigation,markers,transport,editing,tracks,mix,routing,session,export,recording,advanced",
+      "required": false
+    },
+    "security_level": {
+      "type": "string",
+      "title": "安全档位",
+      "description": "READONLY（只读）、GUARDED（默认，全部检查）、RELAXED（少打扰：自动补工程路径、界面动作被打断自动重试）、FULL（完全放权）。对话里说“/security FULL”可随时切换，切换后的选择优先于这里。",
+      "default": "GUARDED",
       "required": false
     },
     "request_ui_permissions": {
@@ -65,10 +75,18 @@
     }
   },
   "compatibility": {
-    "platforms": ["darwin"],
+    "platforms": [
+      "darwin"
+    ],
     "runtimes": {
       "node": ">=24.0.0"
     }
   },
-  "keywords": ["pro tools", "ptsl", "audio", "post production", "daw"]
+  "keywords": [
+    "pro tools",
+    "ptsl",
+    "audio",
+    "post production",
+    "daw"
+  ]
 }

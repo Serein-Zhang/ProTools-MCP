@@ -27,7 +27,7 @@ const schemas = new Map<string, ZodType>([
   ...toolDefinitions.map(tool => [tool.name, tool.schema] as [string, ZodType]),
   ...offlineToolDefinitions.map(tool => [tool.name, tool.schema] as [string, ZodType]),
 ]);
-const toolNames = new Set([...schemas.keys(), 'get_server_status']);
+const toolNames = new Set([...schemas.keys(), 'get_server_status', 'set_security_level']);
 const backticked = (text: string): Set<string> => new Set([...text.matchAll(/`([^`\n]+)`/g)].map(match => match[1]!));
 
 function markdownFiles(dir: string, prefix = ''): string[] {

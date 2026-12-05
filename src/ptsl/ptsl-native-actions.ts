@@ -12,7 +12,7 @@ const i32 = z.number().int().min(-2147483648).max(2147483647);
 const i64 = z.union([z.number().int(), z.string().regex(/^-?(?:0|[1-9]\d*)$/).max(20)
   .refine(s => BigInt(s) >= -(1n << 63n) && BigInt(s) < (1n << 63n), 'Expected signed int64')]);
 const empty = z.strictObject({});
-const pathGuard = text.describe('Exact path from get_session_info. Required for writes and event operations.');
+const pathGuard = text.describe('Exact path from get_session_info. Required for writes and event operations at security level GUARDED; RELAXED and FULL fill it in.');
 const confirmation = z.literal(true).describe('Confirm the named destructive or recording action.');
 const markerNumber = z.number().int().min(1).max(2147483647);
 const expectedSelection = z.strictObject({ in_sample: z.string().regex(/^\d{1,19}$/),
@@ -156,7 +156,7 @@ export function resolveNativeAction(tool: string, args: Record<string, unknown>)
 
 export function nativeInput(route: NativeAction) {
   return z.strictObject({ action: z.literal(route.action), params: route.params.prefault({}),
-    ...(route.write ? { expected_session_path: pathGuard } : {}),
+    ...(route.write ? { expected_session_path: pathGuard.optional() } : {}),
     ...(route.confirm ? { confirm: confirmation } : {}),
     ...(route.selection ? { expected_selection: expectedSelection } : {}),
   });
@@ -178,7 +178,7 @@ export function addNativeActions(tool: string, legacy: z.ZodObject): z.ZodObject
     action: combinedAction,
     params: (legacyParams ? z.union([legacyParams, nativeParams]) : nativeParams).optional(),
     ...(specs.some(r => r.write) ? { expected_session_path:
-      specs.every(r => r.write) && (only || legacy.shape.expected_session_path) ? pathGuard : pathGuard.optional() } : {}),
+      pathGuard.optional() } : {}),
     ...(specs.some(r => r.confirm) ? { confirm: confirmation.optional() } : {}),
     ...(specs.some(r => r.selection) ? { expected_selection: expectedSelection.optional() } : {}),
   };

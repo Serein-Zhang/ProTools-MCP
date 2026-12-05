@@ -3,7 +3,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { normalizeTaskStatus, PtslCommandError, ptslReadRejection, type PtslGateway, type PtslResult } from './ptsl.js';
 import { COMMANDS, type CommandEffect } from './commands.js';
 import type { CatalogCommand, PtslCatalog } from './catalog.js';
-import { assertCatalogCommandAllowed, commandPolicy, type Permission } from './policy.js';
+import { assertCatalogCommandAllowed as assertCommandAllowedByPolicy, commandPolicy as basePolicy, type CommandPolicy, type Permission } from './policy.js';
+import { SecurityState } from './security.js';
 import { frameRate, noAudioPull, parseTimecode, sampleRate, samplesToTimecode } from './lib/timecode.js';
 import { TrackTools } from './tools/track-tools.js';
 import { SettingsTools, settingsToolNames } from './tools/settings-tools.js';
@@ -28,6 +29,10 @@ export type { Permission } from './policy.js';
 export type CatalogAccess = Pick<PtslCatalog, 'search' | 'describe' | 'describeType' | 'validateRequest' | 'getCommand'>;
 export interface ServiceOptions {
   permissions?: Permission[]; expectedSessionPath?: string; catalog?: CatalogAccess; ui?: UiTools; hui?: HuiTools; host?: HostProbe;
+  /** 安全档位；不给时按 GUARDED（全部检查都开）。 */
+  security?: SecurityState;
+  /** 界面动作自动重试之间的等待；测试里设 0。 */
+  uiRetryDelayMs?: number;
   uiWorkflowLock?: () => Promise<() => Promise<void>>
   /** Delay between track-structure readback attempts; tests set 0. */
   uiStructureSettleMs?: number
@@ -74,8 +79,22 @@ function int(v: unknown, fallback: number, min: number, max: number, label: stri
 function matchesQuery(r: Row, query: string): boolean {
   return [r.name, r.comments, r.track_name, r.clip_full_name, r.clip_root_name, r.source_file, r.manufacturer].some(v => typeof v === 'string' && v.toLocaleLowerCase().includes(query));
 }
+const NO_PERMISSIONS: ReadonlySet<Permission> = new Set();
+/** 不在 permissionFor 里、但同样要带工程路径的写工具。 */
+const guardedTools = new Set(['set_track_state', 'set_track_properties', 'set_transport_modes', 'set_editor_settings', 'set_session_settings',
+  'ui_invoke', 'ui_adjust', 'hui_set_fader', 'hui_write_fader_ramp', 'hui_strip_switch', 'hui_bank']);
+/** 界面桥与界面流程里“发出之前就拒绝”的瞬时原因：等一下再来通常就过了。 */
+const UI_TRANSIENT_CODES = new Set(['context_not_safe', 'context_changed', 'state_changed', 'selection_changed', 'target_changed', 'session_changed',
+  'session_open_state_unknown', 'session_changed_or_unknown', 'automation_focus_changed', 'audio_suite_context_changed', 'edit_window_not_frontmost',
+  'transport_surface_ambiguous', 'ui_busy']);
+const UI_NOT_SENT_ERRORS = /dialog is open in Pro Tools|text field has keyboard focus|front document could not be identified/i;
+function uiResultNotSent(result: Row): boolean {
+  if (result.ok !== false || result.delivered !== false) return false;
+  return [result.error_code, result.cause_code, result.error, result.reason].some(code => typeof code === 'string' && UI_TRANSIENT_CODES.has(code));
+}
 function same(a: Identity, b: Identity): boolean { return a.name.normalize('NFC') === b.name.normalize('NFC') && samePath(a.path, b.path); }
 function validPath(v: unknown): string {
+  if (v === undefined) throw new Error('Invalid expected_session_path: it is required; pass the exact path from get_session_info (security levels RELAXED and FULL fill it in for you)');
   const p = str(v, 'expected_session_path');
   if (!path.isAbsolute(p) || path.normalize(p) !== p || !p.toLowerCase().endsWith('.ptx')) throw new Error('Session path must be an exact absolute .ptx path');
   return p;
@@ -84,7 +103,9 @@ function validPath(v: unknown): string {
 /** One queue per server: a request cannot interleave its guard, action and readback with another tool. */
 export class ProToolsService {
   private queue: Promise<unknown> = Promise.resolve();
-  private readonly permissions: Set<Permission>;
+  private readonly grantedPermissions: Set<Permission>;
+  private readonly security: SecurityState;
+  private readonly uiRetryDelayMs: number;
   private readonly configuredPath?: string;
   private readonly catalog?: CatalogAccess;
   private readonly ui?: UiTools;
@@ -101,7 +122,9 @@ export class ProToolsService {
   private readonly uiStructureSettleMs?: number;
 
   constructor(private readonly gateway: PtslGateway, options: ServiceOptions = {}) {
-    this.permissions = new Set(options.permissions ?? []);
+    this.grantedPermissions = new Set(options.permissions ?? []);
+    this.security = options.security ?? new SecurityState();
+    this.uiRetryDelayMs = options.uiRetryDelayMs ?? 800;
     this.ui = options.ui;
     this.hui = options.hui;
     this.configuredPath = options.expectedSessionPath === undefined ? undefined : validPath(options.expectedSessionPath);
@@ -116,7 +139,7 @@ export class ProToolsService {
       signal?.throwIfAborted();
       this.preflightSignal = signal;
       this.lastIdentity = undefined;
-      try { return await this.run(toolName, args); }
+      try { return await this.run(toolName, await this.withSessionPath(toolName, args)); }
       catch (error) {
         // A caller holding a stale path can correct it from the failure itself, without another read.
         const seen = this.lastIdentity as Identity | undefined;
@@ -130,6 +153,56 @@ export class ProToolsService {
     });
     this.queue = result.catch(() => undefined);
     return result;
+  }
+
+  /** READONLY 档位下没有任何写权限；其余档位用配置里启用的权限类别。 */
+  private get permissions(): ReadonlySet<Permission> {
+    return this.security.profile.writes ? this.grantedPermissions : NO_PERMISSIONS;
+  }
+
+  /** FULL 档位把被策略禁止的命令交给主机裁决（连接内部命令除外）。 */
+  private assertCommandAllowed(name: string, id?: number): void {
+    assertCommandAllowedByPolicy(name, id, this.security.profile.unlockBlockedCommands);
+  }
+
+  private policyFor(name: string): CommandPolicy {
+    const policy = basePolicy(name);
+    return policy.permission === 'blocked' && this.security.profile.unlockBlockedCommands
+      ? { ...policy, permission: 'advanced', reason: `${policy.reason} Passed to the host because the security level is FULL.` } : policy;
+  }
+
+  /** RELAXED 及以上：写调用没带 expected_session_path 时按当前打开的工程补上（没有工程时补 null）。 */
+  private async withSessionPath(toolName: string, args: Row): Promise<Row> {
+    if (args.expected_session_path !== undefined || !this.security.profile.autoSessionPath || !this.takesSessionGuard(toolName, args)) return args;
+    this.warnings = [];
+    const current = await this.identityOrNone();
+    if (current) return { ...args, expected_session_path: current.path };
+    // 没有工程时只有“新建/打开工程”接受 null；其他工具保持缺省，由各自的检查报出“没有打开的工程”。
+    return ['session_command', 'execute_command'].includes(toolName) ? { ...args, expected_session_path: null } : args;
+  }
+
+  private takesSessionGuard(toolName: string, args: Row): boolean {
+    if (experimentalToolNames.includes(toolName) || ['session_command', 'media_command', 'history_command'].includes(toolName)) return true;
+    if (toolName === 'execute_command') return typeof args.command === 'string' && basePolicy(args.command).permission !== 'read';
+    try { const native = resolveNativeAction(toolName, args); if (native) return native.write; } catch { return false; }
+    return toolName in permissionFor || guardedTools.has(toolName);
+  }
+
+  /**
+   * 界面动作在发出之前就被拒（失焦、菜单没收起、用户动了鼠标、另一个流程占着界面锁）时，按档位自动重试。
+   * 只在确认什么都没发出时重试；已发出或结果未知的动作从不重放。
+   */
+  private async retryUi(run: () => Promise<Row>): Promise<Row> {
+    for (let attempt = 0; ; attempt += 1) {
+      let result: Row | undefined, failure: unknown;
+      try { result = await run(); } catch (error) { failure = error; }
+      const transient = result ? uiResultNotSent(result) : failure instanceof Error && UI_NOT_SENT_ERRORS.test(failure.message);
+      if (!transient || attempt >= this.security.profile.uiRetries) {
+        if (!result) throw failure;
+        return attempt ? { ...result, auto_retries: attempt } : result;
+      }
+      if (this.uiRetryDelayMs) await new Promise(resolve => setTimeout(resolve, this.uiRetryDelayMs));
+    }
   }
 
   // Once the host receives the first write, finish its readback and any required cleanup.
@@ -170,6 +243,11 @@ export class ProToolsService {
     if (this.uiWorkflowPending) throw new Error('Mutations blocked: a native UI workflow is still running after its caller stopped waiting. Do not replay it.');
     if (!this.pendingWrite) return;
     const { command, taskId, openPath } = this.pendingWrite;
+    if (!this.security.profile.blockOnUnsettledWrite) {
+      this.pendingWrite = undefined;
+      this.warnings.push({ code: 'UNSETTLED_WRITE_IGNORED', message: `The outcome of ${command} was never settled${taskId ? ` (task_id ${taskId})` : ''}; security level FULL lets later writes proceed. Check the affected state.` });
+      return;
+    }
     if (openPath) throw new Error(`Mutations blocked: Pro Tools may still be opening ${openPath}. Call get_session_info; it lifts this block once that session is open or the open has clearly ended. Do not send open again.`);
     throw new Error(`Mutations blocked: the outcome of ${command} is not settled. ${taskId ? `Query task_id ${taskId} with get_task_status; do not resubmit the original command.` : `No task_id was returned. Inspect Pro Tools; this process remains blocked until restart.${this.pendingSelectionRelease ? ' The UI lock must also be recovered manually after confirming Pro Tools is idle.' : ''}`}`);
   }
@@ -229,7 +307,7 @@ export class ProToolsService {
       openReport = await new WorkflowTools(this.workflowContext()).settlePendingOpen(current);
       if (current === null) {
         return {
-          session: null, ptsl: await this.request('GetPTSLVersion'), host: await this.request('HostReadyCheck'), permissions: [...this.permissions],
+          session: null, ptsl: await this.request('GetPTSLVersion'), host: await this.request('HostReadyCheck'), permissions: [...this.permissions], security: this.securityNote(),
           ...(openReport ? { pending_open: openReport } : {}), note: 'No session is open in Pro Tools.', warnings: this.warnings
         };
       }
@@ -240,7 +318,7 @@ export class ProToolsService {
     let result: Row;
     const context = {
       request: async (command: string, params: Row = {}) => {
-        if (commandPolicy(command).permission !== 'read') await this.assertIdentity(session);
+        if (this.policyFor(command).permission !== 'read') await this.assertIdentity(session);
         return this.requestNative(command, params);
       },
       tracks: () => this.trackSnapshot(),
@@ -248,7 +326,7 @@ export class ProToolsService {
       assertIdentity: () => this.assertIdentity(session), requireStopped: () => this.requireStopped(),
     };
     switch (toolName) {
-      case 'ui_invoke': case 'ui_adjust': result = await ui!.execute(toolName, args, this.uiContext(session)); break;
+      case 'ui_invoke': case 'ui_adjust': result = await this.retryUi(() => ui!.execute(toolName, args, this.uiContext(session))); break;
       case 'hui_set_fader': case 'hui_write_fader_ramp': case 'hui_strip_switch': case 'hui_bank': result = await hui!.execute(toolName, args, this.uiContext(session)); break;
       case 'create_tracks': case 'delete_tracks': case 'set_track_properties': case 'get_track_outputs': case 'set_track_outputs': case 'clear_track_outputs': case 'get_signal_paths':
         result = await new TrackTools(context).execute(toolName, args); break;
@@ -268,7 +346,7 @@ export class ProToolsService {
           ptsl: await this.request('GetPTSLVersion'), host: await this.request('HostReadyCheck'),
           ...timing,
           length: (await this.request('GetSessionLength')).session_length,
-          permissions: [...this.permissions], ...(openReport ? { pending_open: openReport } : {}),
+          permissions: [...this.permissions], security: this.securityNote(), ...(openReport ? { pending_open: openReport } : {}),
           ...(args.context === false ? {} : { context: await this.sessionContext(timing) })
         };
         break;
@@ -336,8 +414,8 @@ export class ProToolsService {
 
   private async runNativeAction(route: NativeAction, args: Row): Promise<Row> {
     const command = route.command;
-    assertCatalogCommandAllowed(command, route.id);
-    const policy = commandPolicy(command);
+    this.assertCommandAllowed(command, route.id);
+    const policy = this.policyFor(command);
     if (policy.permission === 'blocked' || policy.unclassified) throw new Error(policy.reason);
     const { params } = nativeInput(route).parse(args);
     const poll = command === 'PollEvents';
@@ -374,7 +452,7 @@ export class ProToolsService {
       if (!isDeepStrictEqual(beforeTransport, checked)) throw new Error('Transport changed during preflight; no command sent');
       const scrubbing = command === 'ContinueScrub' || command === 'EndScrub';
       const mayBeArmed = command === 'ToggleRecordEnable' || command === 'RecordHalfSpeed';
-      if (checked.state !== (scrubbing ? 'TState_TransportScrub' : 'TState_TransportStopped') || checked.record_armed && !mayBeArmed) {
+      if (this.security.profile.requireStoppedTransport && (checked.state !== (scrubbing ? 'TState_TransportScrub' : 'TState_TransportStopped') || checked.record_armed && !mayBeArmed)) {
         throw new Error(scrubbing ? 'Continue/end scrub requires an unarmed transport already in scrub' : 'This action requires a stopped transport in a compatible record-arm state');
       }
     }
@@ -511,9 +589,10 @@ export class ProToolsService {
       await assertSession(); await requireStopped();
       let result: Row;
       if (isUi) {
-        if (!this.ui) throw new ExperimentalError('ui_bridge_unavailable', 'The UI helper is not available.');
-        result = await runUiWorkflow(toolName, args, {
-          ui: this.ui, tracks: () => this.trackSnapshot(), assertSession, transport: () => this.transport(),
+        const helper = this.ui;
+        if (!helper) throw new ExperimentalError('ui_bridge_unavailable', 'The UI helper is not available.');
+        result = await this.retryUi(() => runUiWorkflow(toolName, args, {
+          ui: helper, tracks: () => this.trackSnapshot(), assertSession, transport: () => this.transport(),
           hasPermission: permission => this.permissions.has(permission),
           holdPending: settled => {
             this.uiWorkflowPending = true;
@@ -561,14 +640,14 @@ export class ProToolsService {
               }).execute('select_tracks', { track_ids: ids, mode: 'replace' });
             } finally { this.preflightSignal = signal; }
           },
-        });
+        }));
       } else {
         if (!this.catalog || !this.gateway.requestKnownCommand) throw new ExperimentalError('catalog_unavailable', 'A matching PTSL catalog and transport are required.');
         const context = {
           catalog: this.catalog, tracks: () => this.trackSnapshot(), assertSession, requireStopped,
           read: (command: CatalogCommand, body: Row) => this.dispatchNative(command, body, 'read'),
           send: async (command: CatalogCommand, body: Row, permission: 'mix' | 'routing') => {
-            assertCatalogCommandAllowed(command.name, command.id);
+            this.assertCommandAllowed(command.name, command.id);
             this.assertNoPendingWrite(); this.beginWrite();
             try {
               const response = await this.gateway.requestKnownCommand!({ id: command.id, name: command.name, effect: permission }, body);
@@ -589,6 +668,11 @@ export class ProToolsService {
         : error instanceof Error && /permission denied/i.test(error.message) ? 'permission_denied' : 'outcome_unknown';
       return experimentalFailure(code, error instanceof Error ? error.message : String(error), { ...extra, warnings: this.warnings });
     }
+  }
+
+  private securityNote(): Row {
+    const profile = this.security.profile;
+    return { level: profile.level, guidance: profile.guidance };
   }
 
   private inspectionContext(session: Identity): InspectionContext {
@@ -630,7 +714,7 @@ export class ProToolsService {
       throw new PlaylistError('unsupported_command', `The configured PTSL catalog does not define ${name}.`, name, error);
     }
     if (command.id !== playlistCommandIds[name] || command.name.replace(/^CId_/, '') !== name ||
-      command.requestType !== `ptsl.${name}RequestBody` || commandPolicy(command.name).permission !== 'read') {
+      command.requestType !== `ptsl.${name}RequestBody` || this.policyFor(command.name).permission !== 'read') {
       throw new PlaylistError('catalog_unavailable', `The configured PTSL catalog does not match the verified read-only contract for ${name}.`, name);
     }
     const session = await this.identity();
@@ -671,13 +755,13 @@ export class ProToolsService {
   }
 
   private async requestNative(name: string, body: Row = {}): Promise<Row> {
-    const catalog = this.requireCatalog(), command = catalog.getCommand(name), policy = commandPolicy(command.name);
+    const catalog = this.requireCatalog(), command = catalog.getCommand(name), policy = this.policyFor(command.name);
     if (policy.permission === 'blocked') throw new Error(`Command ${command.name} is blocked: ${policy.reason}`);
     return this.dispatchNative(command, catalog.validateRequest(command.name, body), policy.permission);
   }
 
   private async dispatchNative(command: CatalogCommand, params: Row, effect: CommandEffect): Promise<Row> {
-    assertCatalogCommandAllowed(command.name, command.id);
+    this.assertCommandAllowed(command.name, command.id);
     if (effect !== 'read' && !this.permissions.has(effect)) throw new Error(`Permission denied: ${effect}`);
     const write = effect !== 'read';
     if (write) this.assertNoPendingWrite();
@@ -698,7 +782,7 @@ export class ProToolsService {
       requireCatalog: () => this.requireCatalog(),
       hasKnownCommandTransport: () => Boolean(this.gateway.requestKnownCommand),
       requestKnownCommand: (command, body, options) => {
-        assertCatalogCommandAllowed(command.name, command.id);
+        this.assertCommandAllowed(command.name, command.id);
         this.assertNoPendingWrite(); this.beginWrite();
         return this.gateway.requestKnownCommand!(command, body, options);
       },
@@ -724,7 +808,7 @@ export class ProToolsService {
       const limit = Math.min(int(args.limit, full ? 10 : 25, 1, 100, 'limit'), full ? 20 : 100);
       const result = catalog.search(args.query === undefined ? '' : str(args.query, 'query', true), limit, int(args.offset, 0, 0, 1000000, 'offset'));
       const commands = result.commands.map(c => {
-        const policy = commandPolicy(c.name);
+        const policy = this.policyFor(c.name);
         return full ? { ...c, policy, capability: getCapabilityForCommand(c.name) } : {
           name: c.name, permission: policy.permission,
           read_only: policy.permission === 'read', ...(policy.unclassified ? { unclassified: true } : {})
@@ -739,26 +823,26 @@ export class ProToolsService {
     if (args.type_name !== undefined) {
       return {
         command: { id: command.id, name: command.name }, type_schema: catalog.describeType(str(args.type_name, 'type_name')),
-        policy: commandPolicy(command.name), capability_status: 'schema_only'
+        policy: this.policyFor(command.name), capability_status: 'schema_only'
       };
     }
     return {
       command_schema: catalog.describe(command.name, { depth: int(args.depth, 1, 0, 2, 'depth') }),
-      policy: commandPolicy(command.name), capability: getCapabilityForCommand(command.name), capability_status: 'schema_only'
+      policy: this.policyFor(command.name), capability: getCapabilityForCommand(command.name), capability_status: 'schema_only'
     };
   }
 
   private async executeCommand(args: Row, timeoutMs?: number): Promise<Row> {
     const catalog = this.requireCatalog();
     const name = str(args.command, 'command');
-    assertCatalogCommandAllowed(name);
+    this.assertCommandAllowed(name);
     const command = catalog.getCommand(name);
-    assertCatalogCommandAllowed(command.name, command.id);
+    this.assertCommandAllowed(command.name, command.id);
     const routed = findNativeAction(command.name, command.id) ?? findNativeAction(name);
     if (routed?.write) throw new Error(`Use ${routed.tool} action ${routed.action}; execute_command cannot bypass its preflight.`);
     const dedicated = command.id === 146 || command.name.replace(/^CId_/, '') === 'CreateSignalPath' ? 'create_signal_path_experimental' : undefined;
     if (dedicated) throw new ExperimentalError('dedicated_tool_required', `Use ${dedicated}; the generic command cannot bypass its safety checks.`);
-    const policy = commandPolicy(command.name);
+    const policy = this.policyFor(command.name);
     // Already rejected by the hard-block check; this narrows the effect for the transport.
     if (policy.permission === 'blocked') throw new Error(policy.reason);
     if (args.params !== undefined && (args.params === null || typeof args.params !== 'object' || Array.isArray(args.params))) {
@@ -794,7 +878,7 @@ export class ProToolsService {
     } else if (policy.permission === 'transport') {
       transportBefore = await this.transport();
       const stopping = togglePlayState && transportBefore.state !== 'TState_TransportStopped';
-      if (!stopping && (transportBefore.record_armed || /record/i.test(String(transportBefore.state)))) {
+      if (!stopping && this.security.profile.requireStoppedTransport && (transportBefore.record_armed || /record/i.test(String(transportBefore.state)))) {
         throw new Error('Transport is record-armed or recording; generic transport controls are blocked');
       }
       await this.assertIdentity(before!);
@@ -920,6 +1004,7 @@ export class ProToolsService {
   }
 
   private async requireStopped(): Promise<void> {
+    if (!this.security.profile.requireStoppedTransport) return;
     const state = await this.transport();
     if (state.record_armed || state.state !== 'TState_TransportStopped') throw new Error('Track changes require a stopped, unarmed transport');
   }

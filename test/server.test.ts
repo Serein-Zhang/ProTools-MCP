@@ -16,7 +16,7 @@ test('MCP advertises state-changing tools honestly and validates input before di
   await client.connect(b);
   try {
     const tools = (await client.listTools()).tools;
-    assert.equal(tools.length, toolDefinitions.length + offlineToolDefinitions.length + 1);
+    assert.equal(tools.length, toolDefinitions.length + offlineToolDefinitions.length + 2);
     const instructions = client.getInstructions() ?? '';
     assert.match(instructions, /Move to New Folder/);
     assert.match(instructions, /Esc means Cancel/);
@@ -30,7 +30,8 @@ test('MCP advertises state-changing tools honestly and validates input before di
     assert.ok(tools.filter(t => !reads.has(t.name)).every(t => t.annotations?.readOnlyHint === false));
     assert.equal(tools.find(t => t.name === 'execute_command')?.annotations?.destructiveHint, true);
     assert.equal(tools.find(t => t.name === 'delete_marker')?.annotations?.destructiveHint, true);
-    const bad = await client.callTool({ name: 'create_marker', arguments: { number: 1, name: 'Test', start_time: '01:00:00:00' } });
+    // 缺省的工程路径现在由服务按安全档位裁决（见 test/security.test.ts）；格式不对的路径仍在分发前被拒。
+    const bad = await client.callTool({ name: 'create_marker', arguments: { expected_session_path: '', number: 1, name: 'Test', start_time: '01:00:00:00' } });
     assert.equal(bad.isError, true);
     assert.deepEqual(calls, []);
     const oversized = await client.callTool({ name: 'get_track_list', arguments: { limit: 100000 } });

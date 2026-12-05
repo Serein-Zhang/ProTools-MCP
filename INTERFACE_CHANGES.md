@@ -10,6 +10,10 @@
 
 ## 记录
 
+- 2026-12-05 `main` [新增] 安全档位：`set_security_level`（`level` 取 `READONLY` / `GUARDED` / `RELAXED` / `FULL`，不带则只读当前档位），`get_session_info` 与 `get_server_status` 返回里新增 `security`。默认 `GUARDED`，行为与此前一致。选择存在 `~/.protools-mcp-control/security.json`，本机各客户端共用、立即生效；`PT_MCP_SECURITY` 设默认，`PT_MCP_SECURITY_MAX` 设上限。Claude Code 里的 `/security <档位>` 由 `npm run install-skill -- --client claude` 安装。
+- 2026-12-05 `main` [改参数] 所有写工具的 `expected_session_path` 在发布的参数表里改为可选：`GUARDED` 下缺省仍被拒（`Invalid expected_session_path: it is required`），`RELAXED` / `FULL` 下由服务按当前工程补上；明确传了就照常核对。
+- 2026-12-05 `main` [流程] `RELAXED` / `FULL` 下，`ui_invoke`、`ui_adjust` 和五个界面实验流程在动作发出前被拒（`delivered:false` 且原因是失焦、选区或目标变化、界面被占用等瞬时状态）时自动重试 3 / 8 次，成功的返回里带 `auto_retries`。已发出或结果未知的动作不重放。
+- 2026-12-05 `main` [改权限] `FULL` 下：不再要求走带停止且未待录；上一条写入结果未知不再拦后续写入（返回 `UNSETTLED_WRITE_IGNORED` 警告）；`QuitProTools`、批处理和需要 Private API 的命令可经 `execute_command` 交给主机。连接注册、授权、API 激活在任何档位都拦截。`READONLY` 下所有写权限失效。以上只有离线测试。
 - 2026-12-05 `main` [新增] `ui_atmos_object_experimental` 新增动作 `assign_object`（`track_id`、`object_name`、`acknowledge_track_is_not_lfe`）：把单声道轨接到 I/O 渲染器页已建好的对象并切到对象模式，读回路径与模式。26.11.2 实机跑通。轨道头没有 Object 列时报 `object_column_not_visible`。
 - 2026-12-05 `main` [流程] `hui_set_fader` 的核对容差从 32 放宽到 64：Pro Tools 回显的推子位置只有 512 级（32 的整数倍），与请求值最多差 48。`hui_get_state` 未连接时的说明补上“接收列表里没有端口就先在 MIDI 输入设备里启用”和“多个 HUI 各管 8 条”。
 - 2026-12-05 `main` [流程] `session_command create` 没给 `is_cloud_project` 时自动补 `false`（26.11.2 缺这个字段只回“UnknownError: is_cloud_project”），结果带 `defaulted`；新建后工程名与 `<位置>/<名称>/<名称>.ptx` 一致且文件在盘上才 `verified:true`；`close` 之后确认没有工程打开即 `verified:true`。

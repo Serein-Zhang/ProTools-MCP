@@ -1,6 +1,7 @@
 import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 import type { Permission } from './policy.js';
+import { parseSecurityLevel, type SecurityLevel } from './security.js';
 
 export const permissionNames = ['navigation', 'markers', 'transport', 'editing', 'tracks', 'mix', 'routing', 'session', 'export', 'recording', 'advanced'] as const satisfies readonly Permission[];
 export type { Permission } from './policy.js';
@@ -12,6 +13,8 @@ export interface Config {
   catalogPath?: string;
   permissions: Permission[];
   expectedSessionPath?: string;
+  /** 启动时的安全档位与运行时可调到的上限；见 src/security.ts。 */
+  securityDefaults?: { level: SecurityLevel; max: SecurityLevel };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -29,5 +32,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   for (const [key, value] of Object.entries({ PT_MCP_EXPECTED_SESSION_PATH: expectedSessionPath, PTSL_PROTO_PATH: protoPath, PTSL_CATALOG_PATH: catalogPath })) {
     if (value && !isAbsolute(value)) throw new Error(`${key} must be an absolute path`);
   }
-  return { address: env.PTSL_SERVER_ADDRESS ?? '127.0.0.1:31416', timeoutMs, version: { year, minor, revision }, protoPath, catalogPath, permissions, expectedSessionPath };
+  const security = { level: parseSecurityLevel(env.PT_MCP_SECURITY?.trim() || 'GUARDED'), max: parseSecurityLevel(env.PT_MCP_SECURITY_MAX?.trim() || 'FULL') };
+  return { securityDefaults: security, address: env.PTSL_SERVER_ADDRESS ?? '127.0.0.1:31416', timeoutMs, version: { year, minor, revision }, protoPath, catalogPath, permissions, expectedSessionPath };
 }

@@ -8,6 +8,7 @@ import { PtslCatalog, defaultCatalogPath } from './catalog.js';
 import { UiBridge, locateUiBridge, shouldRequestUiPermissionAutomatically } from './ui/ui-bridge.js';
 import { UiTools, loadUiCatalog } from './ui/ui-tools.js';
 import { HuiTools } from './ui/hui-tools.js';
+import { SecurityState, defaultSecurityFile } from './security.js';
 import { dirname, resolve } from 'node:path';
 
 if (process.env.PT_MCP_PERMISSIONS === undefined) {
@@ -29,8 +30,9 @@ const ui = uiBridge ? new UiTools(uiBridge, loadUiCatalog(uiCatalogPath!)) : und
 const huiBinary = uiLocation ? resolve(dirname(uiLocation.binary), '../../../PTHuiBridge') : undefined;
 const huiBridge = huiBinary && existsSync(huiBinary) ? new UiBridge({ binary: huiBinary, launcher: null }) : undefined;
 const hui = huiBridge ? new HuiTools(huiBridge) : undefined;
-const service = new ProToolsService(gateway, { ...config, catalog, ui, hui });
-const server = createServer(service, config);
+const security = new SecurityState({ initial: config.securityDefaults?.level, max: config.securityDefaults?.max, file: defaultSecurityFile() });
+const service = new ProToolsService(gateway, { ...config, catalog, ui, hui, security });
+const server = createServer(service, config, security);
 const transport = new StdioServerTransport();
 let closing = false;
 async function close() {
@@ -45,4 +47,4 @@ process.on('SIGINT', () => { void close(); });
 process.on('SIGTERM', () => { void close(); });
 process.stdin.on('end', () => { void close(); });
 await server.connect(transport);
-console.error(`Pro Tools MCP Control ready; permissions: ${config.permissions.join(', ') || 'read-only'}`);
+console.error(`Pro Tools MCP Control ready; permissions: ${config.permissions.join(', ') || 'read-only'}; security: ${security.level}`);

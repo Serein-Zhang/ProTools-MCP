@@ -29,7 +29,25 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 5. **读回。** 看返回里的 `verified` 和 `verification_scope`，再用对应的 get 工具核对你真正关心的结果。
 6. **汇报。** 改了什么、读回了什么、哪些只是“主机接受了”、哪些没法验证、有没有保存。
 
+## 安全档位
+
+用户可以决定这套工具管多严。`get_session_info` 的 `security.level` 是当前档位，`security.guidance` 是这一档下你该怎么做；**它和下面的规矩冲突时，以它为准。**
+
+| 档位 | 服务端 | 你该怎么做 |
+| --- | --- | --- |
+| `READONLY` | 所有写操作都拒绝 | 只读。要写就告诉用户先切档位 |
+| `GUARDED`（默认） | 全部检查都开；写操作必须带工程路径，失败不重试 | 按这份 Skill 原样执行 |
+| `RELAXED` | 工程路径可以不带，服务自己补；界面动作在发出前被拒（失焦、用户动了鼠标、菜单没收起）时自动重试 3 次 | 用户交代范围内的事不再逐项确认，不先另存备份；读回不符或某一步被拒时不整体停工：重新读一次现状，能安全重做就重做，做不了就跳过继续，最后一并列出没解决的 |
+| `FULL` | 再加上：走带在播或待录时也能写；上一条写入结果未知不再挡后面的写入；被策略禁止的命令（退出 Pro Tools、批处理、要 Private API 的命令）交给主机裁决；界面重试 8 次 | 完全由你决定：不确认、不备份、不因对不上而停，可以保存、关闭、切换工程。做完汇报做了什么、哪些没法核实 |
+
+- 用户说“/security FULL”“安全档位调到 RELAXED”“别老问我了，全放开”之类，调 `set_security_level`（不带 `level` 只读当前档位）。选择会保存，本机所有客户端共用。
+- **只有用户开口才改档位。** 被拒绝了不要自己调高档位绕过去；可以告诉用户哪一档能放行。
+- 任何档位都不变的：写入结果未知（超时、断连）时先查清现状；只有用户能处理的弹窗等用户；`RELAXED` 下不删、不覆盖用户没点名的东西；界面桥自己的检查（选区、控件能否认出）只会重试，不会跳过；连接注册和 API 激活不经工具。
+- 你听不到声音这件事不随档位改变：汇报里照样分清“核对过”和“主机接受了”。
+
 ## 不能破的规矩
+
+下面是 `GUARDED` 档位的规矩；`RELAXED` 和 `FULL` 放开了哪些，见上一节。
 
 - **写操作失败不重试。** 超时、`deadline exceeded`、断连都表示结果未知：改动可能已经发生。先只读查清现状，再决定下一步。同样的写调用原样重发，是这套工具里最危险的动作。
 - **不改变用户要求的结构。** 没让你合并就不合并，没让你拆就不拆，没点名的轨道不改名、不删、不挪。多声道文件导入后拆成一轨一声道，就保持那样。
@@ -38,7 +56,7 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 - **走带在播、或录音待命时不写。** 工具会拒绝，不要想办法绕。
 - **走界面时说明会切前台。** 旧 `ui_invoke` / `ui_adjust` 或手工界面流程由客户端先建 `/tmp/cw-pt-ui.lock`、做完再移除；五个 `ui_*_experimental` 自己持锁，调用前不要预取该锁。界面操作可能激活 Pro Tools 或打开窗口，要在汇报里写明；`acknowledge_foreground_control` 可省略，传入时须为 `true`，它不替代用户交代的范围。
 - **I/O 设置窗口里不按 Esc。** Esc 等于取消，整个窗口里的改动全丢。界面卡住也不按。
-- **权限不够就停。** 报 `Permission denied` 时告诉用户缺哪一类权限，不要改配置文件给自己开权限，不要碰 API 激活。需要 Avid Private API 的 PTSL 命令（播放列表元素、自动化断点读写、scrub、菜单回调）普通 Pro Tools 不开放，服务直接拦截，不要想办法绕。
+- **权限不够就停。** 报 `Permission denied` 时告诉用户缺哪一类权限（`READONLY` 档位下所有写都会这样报），不要改配置文件给自己开权限，不要自己调高安全档位，不要碰 API 激活。需要 Avid Private API 的 PTSL 命令（播放列表元素、自动化断点读写、scrub、菜单回调）普通 Pro Tools 不开放，服务直接拦截，不要想办法绕。
 - **遇到弹窗就停。** 缺失文件、PACE 授权、“储存工程为”这类对话框由用户处理，处理完你再调 `get_session_info`。
 
 ## 想做的事对应哪个工具
@@ -88,6 +106,7 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 | 两个工程文件（或备份）差在哪 | `list_session_backups` → `compare_session_files` | 轨道按 ID 配对，能分清改名和增删；不比自动化、插件参数、片段增益 |
 | 哪句台词在哪个素材的什么位置 | `read_transcripts` | 读工程文件夹里的 `AnalysisData.ptadb`；位置是**素材文件内**的 samples，不是时间线位置 |
 | 素材哪里有声音、峰值多大 | `read_waveform_cache` | 读工程文件夹里的 `WaveCache.wfm`；是画波形用的峰值缓存，不是音频本身 |
+| 切换或查看安全档位 | `set_security_level` | 只在用户要求时调；不带 `level` 是只读 |
 | 上面都没有 | `get_capabilities` → `describe_command` → `execute_command` | 不得用通用入口绕过专用实验工具、宿主拒绝或安全阻断 |
 
 每个工具的参数、权限和返回字段见 [工具说明](references/tools.md)。**第一次用某个写工具前，先读它在那份文件里的条目**，不要去翻服务器源码，也不要靠试错猜参数。
@@ -130,7 +149,7 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 ## 参考文件
 
 - [Pro Tools 的逻辑](references/protools-logic.md)：工程、轨道、信号、片段、选区、编辑模式、时间、编组、自动化，以及中英文术语对照。不熟 Pro Tools 时先读。
-- [工具说明](references/tools.md)：76 个工具，逐项说明参数、权限和返回值。
+- [工具说明](references/tools.md)：77 个工具，逐项说明参数、权限和返回值。
 - [配方](references/recipes.md)：整套调用顺序和可以直接抄的参数。
 - [界面与限制](references/ui-and-limits.md)：`ui_*`、`hui_*`、当前需界面处理或后续验证的能力、主机限制。
 - [报错对照](references/errors.md)：看到报错先查这里。

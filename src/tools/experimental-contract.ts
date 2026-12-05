@@ -7,7 +7,7 @@ const path = z.string().min(1).max(4096).refine(value => !/[\u0000-\u001f\u007f-
 const finite = z.number().finite();
 const nativeEnum = z.union([text, z.number().int().min(-2147483648).max(2147483647)]);
 const sample = z.string().regex(/^(?:0|[1-9]\d*)$/).max(19).refine(value => value.length <= 19 && /^(?:0|[1-9]\d*)$/.test(value) && BigInt(value) <= 9223372036854775807n);
-const guard = { expected_session_path: path, acknowledge_foreground_control: z.literal(true).optional() };
+const guard = { expected_session_path: path.optional(), acknowledge_foreground_control: z.literal(true).optional() };
 const slot = z.enum(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']);
 const trackIds = z.array(text).min(1).max(16).refine(ids => new Set(ids).size === ids.length);
 const clip = z.strictObject({ track_id: text, name: text, start_sample: sample, end_sample: sample })
@@ -94,7 +94,7 @@ const trackPublished = z.strictObject({ ...trackBase,
     .describe('move_to_new_folder needs folder_name and folder_type (routing also needs folder_format and assign_tracks_to_folder); move_to_folder needs folder_id; move_to_top_level takes no extra field and moves tracks out of their folders; reorder needs anchor_track_id and position.'),
   folder_name: text.optional(), folder_type: z.enum(['basic', 'routing']).optional(), folder_format: z.enum(TRACK_FORMATS as [string, ...string[]]).optional(),
   assign_tracks_to_folder: z.boolean().optional(), folder_id: text.optional(), anchor_track_id: text.optional(), position: z.enum(['before', 'after']).optional() });
-const signalSchema = z.strictObject({ expected_session_path: path, acknowledge_host_limitations: z.literal(true).optional(),
+const signalSchema = z.strictObject({ expected_session_path: path.optional(), acknowledge_host_limitations: z.literal(true).optional(),
   params: z.strictObject({ name: text, type: nativeEnum, format: nativeEnum }) });
 
 export const experimentalToolDefinitions = [

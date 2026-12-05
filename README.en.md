@@ -129,7 +129,7 @@ The date, test method, and every pitfall behind each cell are in the [validation
 | Menu commands | Runs 129 menu, window, and AudioSuite commands that PTSL doesn't expose, including RX Connect send and render |
 | Fader control | Controls faders, selection, mute, and solo through a virtual HUI, and writes volume automation live during playback. Not yet verified on a live session |
 
-- 76 tools are registered, including six experimental tools. These have not been validated in a live Pro Tools session and may be refused because of the host or UI structure.
+- 77 tools are registered, including six experimental tools. These have not been validated in a live Pro Tools session and may be refused because of the host or UI structure.
 - Of the 168 PTSL commands in the Pro Tools 26.11.1 descriptor, 152 have a dedicated tool or action and 16 are hard-blocked (nine of them need the Avid Private API). Run `npm run ptsl:coverage` to see the routes and version differences against your local descriptor. Coverage does not imply host authorization or live validation.
 </details>
 
@@ -144,6 +144,19 @@ The date, test method, and every pitfall behind each cell are in the [validation
 - Localized UI: tested on the Chinese-language Pro Tools, with fixes for localization issues such as the clip list only recognizing English column headers and the marker ruler having a different name.
 
 </details>
+
+### Security level
+
+Besides permission categories you can choose how strict the tools are. Type `/security FULL` in the client (in Claude Code, run `npm run install-skill -- --client claude` once to install the command), or just tell the assistant "set the security level to FULL"; it calls `set_security_level`. The choice is stored in `~/.protools-mcp-control/security.json`, shared by every client on the machine, and takes effect at once without a restart.
+
+| Level | Effect |
+| --- | --- |
+| `READONLY` | Read-only: every write is refused |
+| `GUARDED` (default) | Every guard on: writes need the session path and a stopped transport, nothing is retried; the assistant confirms first and stops on a mismatch, as the skill says |
+| `RELAXED` | Fewer interruptions: the session path is filled in; UI actions refused before anything was sent (focus lost, you moved the pointer, a menu still open) are retried 3 times; the assistant stops asking item by item, does not save a backup first, skips what does not match and reports it at the end |
+| `FULL` | Full control: also writes while the transport runs or is record-armed, no block after an unsettled write, policy-blocked commands (QuitProTools, batch jobs, Private API commands) go to the host, 8 UI retries; the assistant decides everything itself |
+
+`PT_MCP_SECURITY` sets the level at startup and `PT_MCP_SECURITY_MAX` caps what can be chosen at run time. At every level: a write with an unknown outcome is never resent automatically, the UI helper's own checks are retried but not skipped, and connection registration and API activation stay internal. What `FULL` unlocks has only been tested offline, not in a live session.
 
 ## Manual install
 
@@ -202,7 +215,7 @@ Connecting the tools doesn't mean the AI knows how to use them. It has to know h
 npm run install-skill -- --client codex      # or claude, antigravity, omp, agents; separate several with commas
 ```
 
-Restart the client afterwards. The skill covers Pro Tools, all 76 tools, parameters, UI limits and error handling. After updating the repo or adding a tool, reinstall/update the skill in your client with `npm run install-skill -- --client <client>`, then restart the client. Add `--check` to see whether the installed copy is current.
+Restart the client afterwards. The skill covers Pro Tools, all 77 tools, parameters, UI limits and error handling. After updating the repo or adding a tool, reinstall/update the skill in your client with `npm run install-skill -- --client <client>`, then restart the client. Add `--check` to see whether the installed copy is current.
 
 ### First query
 

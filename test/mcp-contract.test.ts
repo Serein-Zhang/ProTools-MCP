@@ -18,7 +18,7 @@ import type { UiGateway } from '../src/ui/ui-bridge.js';
 
 const execFileAsync = promisify(execFile);
 
-test('MCP initialize and 76-tool tools/list contract match snapshot', async () => {
+test('MCP initialize and 77-tool tools/list contract match snapshot', async () => {
   const root = projectRoot(import.meta.url);
   const snapshot = JSON.parse(
     await readFile(join(root, 'test/fixtures/mcp-contract.snapshot.json'), 'utf8'),
@@ -51,13 +51,14 @@ test('MCP initialize and 76-tool tools/list contract match snapshot', async () =
       annotations: t.annotations,
       execution: t.execution,
     }));
-    assert.equal(actualTools.length, 76);
-    assert.equal(snapshot.tools.length, 76);
+    assert.equal(actualTools.length, 77);
+    assert.equal(snapshot.tools.length, 77);
     assert.deepEqual(actualTools, snapshot.tools);
     // 实机发现：顶层是联合类型的实验工具曾发布成空参数表，客户端传不了对象和数组。
     for (const name of ['ui_clip_gain_experimental', 'ui_send_experimental', 'ui_plugin_experimental', 'ui_track_structure_experimental']) {
       const schema = actualTools.find(t => t.name === name)!.inputSchema as { properties: Record<string, { enum?: string[] }>; required: string[] };
-      assert.ok(schema.required.includes('expected_session_path') && schema.required.includes('action'), name);
+      // 工程路径在 RELAXED / FULL 档位由服务补上，所以发布的定义里不是必填；GUARDED 档位在服务里拒绝缺省。
+      assert.ok(!schema.required.includes('expected_session_path') && schema.required.includes('action'), name);
       assert.ok((schema.properties.action?.enum?.length ?? 0) >= 3, name);
     }
   } finally {

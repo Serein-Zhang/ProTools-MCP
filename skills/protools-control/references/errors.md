@@ -21,7 +21,9 @@
 
 | 报错里的关键字 | 原因 | 怎么办 |
 | --- | --- | --- |
-| `Permission denied: <类别>` | 服务没开这类权限 | 告诉用户缺哪类。不要改配置 |
+| `Permission denied: <类别>` | 服务没开这类权限，或安全档位是 `READONLY` | 告诉用户缺哪类、或当前是只读档位。不要改配置，不要自己调档位 |
+| `Invalid expected_session_path: it is required` | `GUARDED` 档位下写调用没带工程路径 | 带上 `get_session_info` 返回的 `session.path` |
+| `Security level … is above the configured maximum` | 要切的档位超过 `PT_MCP_SECURITY_MAX` | 告诉用户上限是配置定的，要改得改配置后重启 |
 | `Expected session does not match the currently open session` | `expected_session_path` 不是当前工程 | 用报错里的 `current_session.path`；如果工程真的换了，停下来问用户 |
 | `Session path must be an exact absolute .ptx path` | 路径不是绝对路径或不以 `.ptx` 结尾 | 照抄 `get_session_info` 的 `session.path` |
 | `Track changes require a stopped, unarmed transport` | 在播放或录音待命 | 任务明确包含停止播放时可 `stop` 再核对，否则报告播放状态并停止。录音或录音待命不要动 |
