@@ -508,7 +508,7 @@ test('create reports default outputs and warns when they land on another folder 
 });
 
 test('create accepts the None format and timebase a basic folder reads back with', async () => {
-  // Pro Tools 26.11.1 实机：基础文件夹读回 TFormat_None / TTimebase_None，与请求值无关。
+  // Pro Tools 26.11.2 实机：基础文件夹读回 TFormat_None / TTimebase_None，与请求值无关。
   const asHostReports = (f: Fixture) => {
     f.afterRequest = command => {
       if (command !== 'CreateNewTracks') return;

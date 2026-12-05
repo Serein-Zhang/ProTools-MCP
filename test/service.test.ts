@@ -1417,7 +1417,7 @@ test('a full snapshot at the safety limit distinguishes exactly 10,000 rows from
 });
 
 test('play waits for the transport to reach the playing state instead of reading once', async () => {
-  // Pro Tools 26.11.1 实机：TogglePlayState 返回后立刻读，走带还是停止。
+  // Pro Tools 26.11.2 实机：TogglePlayState 返回后立刻读，走带还是停止。
   const f = new Fixture(); const s = new ProToolsService(f, { permissions: ['transport'] });
   let toggled = false, readsAfterToggle = 0;
   f.ignoreMutation = true;

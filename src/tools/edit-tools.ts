@@ -226,7 +226,7 @@ export class EditTools {
     let cleared: Row | undefined;
     if (clearFirst) {
       cleared = await this.ctx.request('Clear', {});
-      // 26.11.1 实测：Clear 之后范围选区会收成起点处的插入点，轨道不变；两种读回都算目标未变。
+      // 26.11.2 实测：Clear 之后范围选区会收成起点处的插入点，轨道不变；两种读回都算目标未变。
       const stillOnTarget = async () => {
         const s = await this.getSelection();
         const tracksMatch = isDeepStrictEqual(sorted(s.track_ids as string[]), wanted.track_ids);

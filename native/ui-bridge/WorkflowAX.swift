@@ -126,7 +126,7 @@ private final class WorkflowAXHost: WorkflowHost {
               let record = control(["rec", "record", "record enable", "录音", "启用录音", "录音启用", "录音准备"]),
               !CFEqual(stop, play), !CFEqual(stop, record), !CFEqual(play, record) else { throw unavailable }
         try bridge.workflowSelection(request)
-        // Pro Tools 26.11.1 实机：这三个按钮的 AXValue 是字符串而不是布尔值。停止键恒为空串，不携带状态；
+        // Pro Tools 26.11.2 实机：这三个按钮的 AXValue 是字符串而不是布尔值。停止键恒为空串，不携带状态；
         // 播放键停止时是 "loop" 之类的模式词，播放时多一个 "selected"。所以只看播放键和录音键是否点亮。
         guard workflowTransportToggleOn(attr(play, kAXValueAttribute)) == false,
               workflowTransportToggleOn(attr(record, kAXValueAttribute)) == false else { throw unavailable }

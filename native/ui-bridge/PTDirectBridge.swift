@@ -1134,7 +1134,7 @@ private final class Bridge {
         let help = text(node, kAXHelpAttribute).split(separator: "\n").last.map(String.init) ?? ""
         return help.isEmpty ? nil : plainSign(help)
     }
-    /// 中文界面把负号读成“减”（26.11.1 实测 "减0.3"）。只在后面紧跟数字时换成 ASCII 符号，其余原样返回。
+    /// 中文界面把负号读成“减”（26.11.2 实测 "减0.3"）。只在后面紧跟数字时换成 ASCII 符号，其余原样返回。
     private func plainSign(_ value: String) -> String {
         for (word, sign) in [("减", "-"), ("负", "-"), ("−", "-"), ("加", "+"), ("正", "+")] where value.hasPrefix(word) {
             let rest = value.dropFirst(word.count)

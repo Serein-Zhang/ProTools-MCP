@@ -171,7 +171,7 @@ test('paste reports layered editing and can clear the range first', async () => 
   assert.equal(f.calls.filter(c => c.name === 'Paste').length, 0);
 });
 test('paste with clear_first accepts the selection collapsing to its start after Clear', async () => {
-  // Pro Tools 26.11.1 实机：Clear 之后范围选区收成起点处的插入点。
+  // Pro Tools 26.11.2 实机：Clear 之后范围选区收成起点处的插入点。
   const { f, tool } = fixture();
   const original = { in_time: f.selection.in_time, out_time: f.selection.out_time };
   f.hooks = name => { if (name === 'Clear') f.selection.out_time = f.selection.in_time; };

@@ -466,7 +466,7 @@ let duplicate: WorkflowRecord = ["action": "set_envelope_points", "expected_clip
 rejects(request(duplicate), code: "invalid_request")
 print("workflow parser and state machine fixtures passed")
 
-// 走带按钮取值：Pro Tools 26.11.1 实机读到的字符串形态。
+// 走带按钮取值：Pro Tools 26.11.2 实机读到的字符串形态。
 precondition(workflowTransportToggleOn("loop") == false)
 precondition(workflowTransportToggleOn("loop selected") == true)
 precondition(workflowTransportToggleOn("") == false)
