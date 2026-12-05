@@ -9,12 +9,12 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 // It does not save, play, record, import media, or edit existing tracks/clips.
 const expectedPath = process.argv[2];
 if (!expectedPath?.startsWith('/') || !expectedPath.endsWith('.ptx') || process.argv[3] !== '--temporary-track') {
-  throw new Error('Usage: tsx scripts/verify-tracks.ts /absolute/path/to/working.ptx --temporary-track');
+  throw new Error('Usage: tsx scripts/live/verify-tracks.ts /absolute/path/to/working.ptx --temporary-track');
 }
 type Row = Record<string, unknown>;
 const client = new Client({ name: 'protools-mcp-control-track-verification', version: '0.3.0' });
 const transport = new StdioClientTransport({ command: process.execPath,
-  args: [fileURLToPath(new URL('../dist/src/index.js', import.meta.url))],
+  args: [fileURLToPath(new URL('../../dist/src/index.js', import.meta.url))],
   env: { PT_MCP_PERMISSIONS: 'navigation,tracks,mix,routing', PT_MCP_EXPECTED_SESSION_PATH: expectedPath }, stderr: 'inherit' });
 const guard = { expected_session_path: expectedPath };
 const prefix = `__MCP_TEST_${Date.now()}`;
@@ -25,7 +25,7 @@ let ownedId: string | undefined;
 let createAttempted = false;
 let uncertainMutation = false;
 function saveReport(): void {
-  const directory = new URL('../.local/', import.meta.url);
+  const directory = new URL('../../.local/', import.meta.url);
   mkdirSync(directory, { recursive: true });
   const temporary = new URL('track-verification.json.tmp', directory);
   writeFileSync(temporary, JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PtslCommandError } from '../src/ptsl.js';
-import { TrackInsertionError, TrackTools, type TrackToolRow as Row, type TrackToolsContext } from '../src/track-tools.js';
+import { TrackInsertionError, TrackTools, type TrackToolRow as Row, type TrackToolsContext } from '../src/tools/track-tools.js';
 
 function track(id: string, name: string): Row {
   return { id, name, type: 'TType_Audio', format: 'TFormat_Mono', timebase: 'TTimebase_Samples', height: 'THeight_Small',

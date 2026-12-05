@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-import manifest from '../contract/ptsl-commands-26.11.1.json' with { type: 'json' };
-import { commandPolicy } from './policy.js';
+import manifest from '../../contract/ptsl-commands-26.11.1.json' with { type: 'json' };
+import { commandPolicy } from '../policy.js';
 import { editNativeActions } from './ptsl-edit-actions.js';
 import { timeNativeActions } from './ptsl-time-actions.js';
 

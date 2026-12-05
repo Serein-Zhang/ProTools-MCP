@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { UiTools, type UiCommand, type UiContext } from '../src/ui-tools.js';
-import type { UiGateway } from '../src/ui-bridge.js';
+import { UiTools, type UiCommand, type UiContext } from '../src/ui/ui-tools.js';
+import type { UiGateway } from '../src/ui/ui-bridge.js';
 import { ProToolsService } from '../src/service.js';
 import type { PtslGateway, PtslResult } from '../src/ptsl.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';

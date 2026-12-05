@@ -5,8 +5,8 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer } from '../src/server.js';
 import { loadConfig } from '../src/config.js';
 import { ProToolsService, type CatalogAccess } from '../src/service.js';
-import { UiTools } from '../src/ui-tools.js';
-import type { UiGateway } from '../src/ui-bridge.js';
+import { UiTools } from '../src/ui/ui-tools.js';
+import type { UiGateway } from '../src/ui/ui-bridge.js';
 import { PtslCommandError, type PtslGateway, type PtslResult } from '../src/ptsl.js';
 
 type Row = Record<string, unknown>;

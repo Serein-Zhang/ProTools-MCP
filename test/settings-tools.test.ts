@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { SettingsTools, editModeOptionNames, sessionSettingNames, type SettingsContext } from '../src/settings-tools.js';
+import { SettingsTools, editModeOptionNames, sessionSettingNames, type SettingsContext } from '../src/tools/settings-tools.js';
 
 type Row = Record<string, unknown>;
 interface Call { command: string; params: Row }

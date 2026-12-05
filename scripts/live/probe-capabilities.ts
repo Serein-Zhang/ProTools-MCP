@@ -2,8 +2,8 @@ import { chmodSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { PtslCatalog } from '../src/catalog.js';
-import { commandPolicy } from '../src/policy.js';
+import { PtslCatalog } from '../../src/catalog.js';
+import { commandPolicy } from '../../src/policy.js';
 
 // Deliberate, reviewed allowlist. Never derive executable queries from a Get*
 // prefix or probe all advertised commands. No tasks, batches, or subscriptions.
@@ -17,9 +17,9 @@ const noBodyQueries = [
   'GetEditMode', 'GetEditTool', 'GetEditModeOptions', 'GetMainCounterFormat', 'GetSubCounterFormat',
   'GetMemoryLocationsManageMode', 'GetMonitorOutputPath', 'GetRendererOutSignalPath',
 ] as const;
-const root = fileURLToPath(new URL('../', import.meta.url));
-const catalogPath = fileURLToPath(new URL('../.local/ptsl-descriptor.json', import.meta.url));
-const reportPath = fileURLToPath(new URL('../.local/capability-probe.json', import.meta.url));
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const catalogPath = fileURLToPath(new URL('../../.local/ptsl-descriptor.json', import.meta.url));
+const reportPath = fileURLToPath(new URL('../../.local/capability-probe.json', import.meta.url));
 const catalog = PtslCatalog.load(catalogPath);
 type Row = Record<string, unknown>;
 const candidates: { command: string; params: Row; requireNoBodySchema: boolean }[] = [
@@ -41,7 +41,7 @@ const report: Row = {
   evidence_note: 'Accepted means the API returned completion for these exact query parameters on this host. It does not verify every field semantically or prove other commands work.',
   results,
 };
-mkdirSync(new URL('../.local/', import.meta.url), { recursive: true });
+mkdirSync(new URL('../../.local/', import.meta.url), { recursive: true });
 function saveReport(): void {
   const temporary = reportPath + '.tmp';
   writeFileSync(temporary, JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
@@ -54,7 +54,7 @@ const client = new Client({ name: 'protools-mcp-control-readonly-capability-prob
 // permission or SDK override from interactive usage can bleed into this probe.
 const transport = new StdioClientTransport({
   command: process.execPath,
-  args: [fileURLToPath(new URL('../dist/src/index.js', import.meta.url))],
+  args: [fileURLToPath(new URL('../../dist/src/index.js', import.meta.url))],
   cwd: root,
   env: {
     PATH: process.env.PATH ?? '', PT_MCP_PERMISSIONS: '', PTSL_SERVER_ADDRESS: '127.0.0.1:31416',

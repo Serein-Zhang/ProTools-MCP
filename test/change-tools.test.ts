@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SessionChangeTracker, type ChangeContext } from '../src/change-tools.js';
+import { SessionChangeTracker, type ChangeContext } from '../src/tools/change-tools.js';
 import { ProToolsService } from '../src/service.js';
 import type { PtslGateway, PtslResult } from '../src/ptsl.js';
-import type { TimelineClip } from '../src/timeline.js';
+import type { TimelineClip } from '../src/lib/timeline.js';
 
 type Row = Record<string, unknown>;
 const attributes = (extra: Row = {}): Row => ({ is_muted: false, is_soloed: false, is_selected: 'TAState_None', ...extra });

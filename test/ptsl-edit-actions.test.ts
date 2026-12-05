@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { editNativeActions } from '../src/ptsl-edit-actions.js';
+import { editNativeActions } from '../src/ptsl/ptsl-edit-actions.js';
 
 const createAudioClipsParams = editNativeActions.edit_timeline.create_audio_clips.params;
 

@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { projectRoot } from '../src/project-root.js';
-import { UiBridge, shouldRequestUiPermissionAutomatically } from '../src/ui-bridge.js';
+import { UiBridge, shouldRequestUiPermissionAutomatically } from '../src/ui/ui-bridge.js';
 
 const helperSource = String.raw`
 const readline = require('node:readline');
@@ -99,7 +99,7 @@ test('自动请求开启时，首个显式权限请求本身被保留且不重�
 
 test('MCPB 布尔配置默认开启并传给现有启动器环境', async () => {
   const root = projectRoot(import.meta.url);
-  const manifest = JSON.parse(await readFile(join(root, 'mcpb/manifest.json'), 'utf8')) as {
+  const manifest = JSON.parse(await readFile(join(root, 'packaging/mcpb/manifest.json'), 'utf8')) as {
     user_config: Record<string, { type: string; default: unknown; description: string }>;
     server: { mcp_config: { env: Record<string, string> } };
   };

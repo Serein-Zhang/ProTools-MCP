@@ -1,11 +1,11 @@
-import type { CatalogCommand, PtslCatalog } from './catalog.js';
+import type { CatalogCommand, PtslCatalog } from '../catalog.js';
 import {
   InvalidAutomationBreakpoints,
   orderAutomationBreakpoints,
   orderAutomationBreakpointsWithSamples,
 } from './automation-breakpoints.js';
-import { commandPolicy } from './policy.js';
-import { ptslErrorDetails, ptslPrivateApiAuthorization, ptslReadRejection } from './ptsl.js';
+import { commandPolicy } from '../policy.js';
+import { ptslErrorDetails, ptslPrivateApiAuthorization, ptslReadRejection } from '../ptsl.js';
 
 type Row = Record<string, unknown>;
 type ErrorCode = 'invalid_track' | 'track_not_found' | 'ambiguous_track' | 'invalid_control' | 'catalog_unavailable'

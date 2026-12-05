@@ -11,12 +11,15 @@
 | 要做的事 | 看哪里 |
 |---|---|
 | **用这些工具在 Pro Tools 里干活**（不是改本仓代码） | `skills/protools-control/SKILL.md`，动手前先读：Pro Tools 的操作逻辑、调用顺序、现成参数、报错对照。装进客户端：`npm run install-skill -- --client <codex\|claude\|antigravity\|omp\|agents>` |
+| 源码怎么分 | `src/` 顶层是入口与公共基础（`index`、`server`、`service`、`config`、`policy`、`ptsl`、`catalog`、`commands`）；`src/ptsl/` 放 PTSL 动作表、覆盖与能力归类，`src/tools/` 放各类工具的参数与实现，`src/automation/` 放自动化曲线，`src/ui/` 放界面桥与虚拟 HUI，`src/offline/` 放离线读文件，`src/lib/` 放时间码、时间线等通用函数。`test/` 保持平铺 |
 | 工具清单与参数 | `src/server.ts`；调用方关心的变化记在 `INTERFACE_CHANGES.md` |
-| 命令归类与权限 | `src/capabilities.ts`、`src/policy.ts` |
+| 命令归类与权限 | `src/ptsl/capabilities.ts`、`src/policy.ts` |
 | PTSL 连接 | `src/ptsl.ts`、`src/config.ts`，参数以 `contract/ptsl-contract.json` 为准 |
 | 离线读工程文件与缓存（`.ptx`、备份、`WaveCache.wfm`、`AnalysisData.ptadb`） | `src/offline/ptx.ts`（解码）、`session-file.ts`（三个工具）、`avid-cache.ts`、`transcripts.ts`、`waveform-cache.ts`；测试用的合成文件在 `test/fixtures/session-fixtures.ts`，仓库里不放真实工程。格式依据在研究仓库 `PIP_CODEX_TEST/docs/session-files/` |
-| 会话变化跟踪 | `src/change-tools.ts`（`get_session_changes`，基线存在服务进程内） |
-| 界面桥 / 虚拟 HUI | `src/ui-*.ts`、`src/hui-tools.ts`；原生组件 `native/build.sh` |
+| 会话变化跟踪 | `src/tools/change-tools.ts`（`get_session_changes`，基线存在服务进程内） |
+| 界面桥 / 虚拟 HUI | `src/ui/`；原生源码 `native/ui-bridge/`、`native/hui-bridge/`，用 `native/build.sh` 编译 |
+| 脚本 | `scripts/` 顶层是启动、构建、安装和只读的 `smoke`/`call`；打包在 `scripts/pack/`；要连着 Pro Tools 跑的能力探测与带临时写入的实机验证在 `scripts/live/`，用法见 `docs/reference.md` |
+| 打包与分发（插件） | `packaging/README.md`，动手前先读：正本在哪、有哪些目标、怎么加新目标。清单在 `packaging/<目标>/`，脚本在 `scripts/pack/`（共用步骤 `stage.mjs`），产物在 `artifacts/` |
 | 验证记录、能力表 | `docs/validation.md`、`docs/capabilities.md` |
 | 没有工具能做、要走 Pro Tools 界面的事（轨道移进文件夹、杜比全景声 Object、多声道导入） | `docs/ui-workflows.md`，动手前先读；I/O 窗口里别按 Esc |
 | 用户让你安装本项目 | `docs/ai-install.md`，照着做，装完用大白话告诉用户能干什么 |
@@ -33,6 +36,7 @@
 - 改连接参数先改 `contract/ptsl-contract.json`，再改代码，并告知用户 Stream Deck 插件那边要同步。
 - 界面桥（`native/ui-bridge/`：两个 Swift 文件、协议说明 `README.md`、命令清单 `commands.json`）的正本在本仓库，直接在这里改。ProTools-Deck 仓（`~/Developer/protools-deck`）的 Stream Deck 插件从本仓库编译同一份 Swift，并用它的 `scripts/sync-bridge-commands.cjs` 把 `commands.json` 同步进插件的 `catalog.json`。改了这里，提醒用户那边要重编插件的 `native/build.sh` 并跑一次同步。
 - Pro Tools 界面同一时间只能一个会话操作：用界面工具前 `mkdir /tmp/cw-pt-ui.lock`，做完 `rmdir`；建不出来说明别的会话在用。
+- 本工程按插件来做，仓库名和服务名不改。Skill、图标、版本号各只有一份正本，插件包从正本取，不在 `packaging/` 里另存副本；纯 MCP 的接入方式（客户端直接指向 `scripts/launch.mjs`）必须一直可用。某个目标没有实机装过，就不在文档里写它“可用”。
 - 不提交：`node_modules/`、`dist/`、`native/build/`、`.local/`、`.env*`（`.env.example` 除外）。
 
 ## 改完之后

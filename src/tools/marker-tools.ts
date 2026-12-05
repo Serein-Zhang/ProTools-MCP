@@ -1,5 +1,5 @@
-import type { PtslGateway } from './ptsl.js';
-import { frameRate, noAudioPull, parseTimecode, sampleRate, timecodeToSamples } from './timecode.js';
+import type { PtslGateway } from '../ptsl.js';
+import { frameRate, noAudioPull, parseTimecode, sampleRate, timecodeToSamples } from '../lib/timecode.js';
 
 type Row = Record<string, unknown>;
 type CommandName = Parameters<PtslGateway['request']>[0];

@@ -11,7 +11,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 const expectedPath = process.argv[2];
 if (!expectedPath || !isAbsolute(expectedPath) || normalize(expectedPath) !== expectedPath ||
     !expectedPath.endsWith('.ptx') || process.argv[3] !== '--temporary-settings' || process.argv.length !== 4) {
-  throw new Error('Usage: tsx scripts/verify-settings.ts /absolute/path/to/working.ptx --temporary-settings');
+  throw new Error('Usage: tsx scripts/live/verify-settings.ts /absolute/path/to/working.ptx --temporary-settings');
 }
 type Row = Record<string, unknown>;
 type Family = 'editor' | 'session' | 'transport';
@@ -24,15 +24,15 @@ interface Change extends Row {
   family: 'editor' | 'session'; setting: string; original: unknown; target: unknown;
   attempted: boolean; restored: boolean; restore_attempted: boolean;
 }
-const root = fileURLToPath(new URL('../', import.meta.url));
+const root = fileURLToPath(new URL('../../', import.meta.url));
 const guard = { expected_session_path: expectedPath };
 const permissions = ['navigation', 'session', 'transport', 'recording'];
 const client = new Client({ name: 'protools-mcp-control-settings-verification', version: '0.3.0' });
 const transport = new StdioClientTransport({
-  command: process.execPath, args: [fileURLToPath(new URL('../dist/src/index.js', import.meta.url))], cwd: root,
+  command: process.execPath, args: [fileURLToPath(new URL('../../dist/src/index.js', import.meta.url))], cwd: root,
   env: { PATH: process.env.PATH ?? '', PT_MCP_PERMISSIONS: permissions.join(','),
     PT_MCP_EXPECTED_SESSION_PATH: expectedPath, PTSL_SERVER_ADDRESS: '127.0.0.1:31416',
-    PTSL_CATALOG_PATH: fileURLToPath(new URL('../.local/ptsl-descriptor.json', import.meta.url)), PTSL_TIMEOUT_MS: '10000' },
+    PTSL_CATALOG_PATH: fileURLToPath(new URL('../../.local/ptsl-descriptor.json', import.meta.url)), PTSL_TIMEOUT_MS: '10000' },
   stderr: 'inherit',
 });
 const steps: Row[] = [];
@@ -52,7 +52,7 @@ function pauseCleanup(reason: string): void {
   report.restoration_pause_reason ??= reason;
 }
 function saveReport(): void {
-  const directory = new URL('../.local/', import.meta.url);
+  const directory = new URL('../../.local/', import.meta.url);
   mkdirSync(directory, { recursive: true });
   const temporary = new URL('settings-verification.json.tmp', directory);
   writeFileSync(temporary, JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });

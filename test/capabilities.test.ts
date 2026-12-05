@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CAPABILITY_FAMILIES, getCapabilityForCommand } from '../src/capabilities.js';
+import { CAPABILITY_FAMILIES, getCapabilityForCommand } from '../src/ptsl/capabilities.js';
 import { commandPolicy } from '../src/policy.js';
 
 const expectedReads = [

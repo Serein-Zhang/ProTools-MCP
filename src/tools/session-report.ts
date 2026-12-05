@@ -1,4 +1,4 @@
-import type { SessionClipSource, SessionFile, TimelineClip, TimelineExport } from './timeline.js';
+import type { SessionClipSource, SessionFile, TimelineClip, TimelineExport } from '../lib/timeline.js';
 
 type Row = Record<string, unknown>;
 export const sessionReportSections = ['summary', 'tracks', 'plugins', 'files', 'clip_sources'] as const;

@@ -1,4 +1,4 @@
-import type { Permission } from './policy.js';
+import type { Permission } from '../policy.js';
 import type { UiGateway } from './ui-bridge.js';
 
 type Row = Record<string, unknown>;

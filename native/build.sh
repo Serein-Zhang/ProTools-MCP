@@ -68,7 +68,7 @@ find "$OUT/PTUIBridge.app" -name '._*' -delete 2>/dev/null || true
 
 # Virtual HUI control surface: CoreMIDI only, no privacy permission involved.
 xcrun swiftc -swift-version 5 -O -target arm64-apple-macosx13.0 -module-cache-path "$STAGE/modcache" \
-  -framework CoreMIDI "$ROOT/PTHuiBridge.swift" -o "$STAGE/PTHuiBridge" 2> "$STAGE/hui-warnings.txt" || { cat "$STAGE/hui-warnings.txt"; exit 1; }
+  -framework CoreMIDI "$ROOT/hui-bridge/PTHuiBridge.swift" -o "$STAGE/PTHuiBridge" 2> "$STAGE/hui-warnings.txt" || { cat "$STAGE/hui-warnings.txt"; exit 1; }
 sign "$STAGE/PTHuiBridge" com.serein.protools-mcp.huibridge
 cp "$STAGE/PTHuiBridge" "$OUT/PTHuiBridge"
 

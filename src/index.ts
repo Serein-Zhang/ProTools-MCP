@@ -5,9 +5,9 @@ import { PtslClient } from './ptsl.js';
 import { ProToolsService } from './service.js';
 import { createServer } from './server.js';
 import { PtslCatalog, defaultCatalogPath } from './catalog.js';
-import { UiBridge, locateUiBridge, shouldRequestUiPermissionAutomatically } from './ui-bridge.js';
-import { UiTools, loadUiCatalog } from './ui-tools.js';
-import { HuiTools } from './hui-tools.js';
+import { UiBridge, locateUiBridge, shouldRequestUiPermissionAutomatically } from './ui/ui-bridge.js';
+import { UiTools, loadUiCatalog } from './ui/ui-tools.js';
+import { HuiTools } from './ui/hui-tools.js';
 import { dirname, resolve } from 'node:path';
 
 if (process.env.PT_MCP_PERMISSIONS === undefined) {

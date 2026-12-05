@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { projectRoot } from '../src/project-root.js';
-import { loadUiCatalog } from '../src/ui-tools.js';
+import { loadUiCatalog } from '../src/ui/ui-tools.js';
 
 // The UI bridge is built from this repository alone. The ProTools-Deck Stream Deck plugin
 // compiles the same Swift files from here and copies commands.json into its own catalog.

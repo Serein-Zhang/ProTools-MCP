@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HuiTools, type HuiContext } from '../src/hui-tools.js';
-import type { UiGateway } from '../src/ui-bridge.js';
+import { HuiTools, type HuiContext } from '../src/ui/hui-tools.js';
+import type { UiGateway } from '../src/ui/ui-bridge.js';
 
 type Row = Record<string, unknown>;
 class FakeHui implements UiGateway {

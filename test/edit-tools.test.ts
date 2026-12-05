@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EditTools, type EditContext } from '../src/edit-tools.js';
+import { EditTools, type EditContext } from '../src/tools/edit-tools.js';
 import { PtslCommandError } from '../src/ptsl.js';
 type Row = Record<string, unknown>;
 function fixture() {

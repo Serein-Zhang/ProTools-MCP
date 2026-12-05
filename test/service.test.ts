@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { ProToolsService, type CatalogAccess } from '../src/service.js';
 import { PtslCommandError, ptslErrorDetails, type PtslGateway, type PtslResult } from '../src/ptsl.js';
-import type { HostProbe } from '../src/host-probe.js';
-import type { UiTools } from '../src/ui-tools.js';
+import type { HostProbe } from '../src/lib/host-probe.js';
+import type { UiTools } from '../src/ui/ui-tools.js';
 
 type Row = Record<string, unknown>;
 type Command = Parameters<PtslGateway['request']>[0];

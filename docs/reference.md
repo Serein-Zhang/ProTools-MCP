@@ -234,7 +234,7 @@ node /absolute/path/to/protools-mcp-control/scripts/launch.mjs
 codex mcp add protools-mcp-control -- /absolute/path/to/node /absolute/path/to/protools-mcp-control/scripts/launch.mjs
 ```
 
-配置存在不等于客户端已经加载；应以客户端的工具发现和实际调用结果确认。更新后的工具清单应在客户端重新连接后再次确认。根目录 `plugin.json` 与 `mcp.json` 提供本地插件描述，不表示已经上传、发布或安装到账号。
+配置存在不等于客户端已经加载；应以客户端的工具发现和实际调用结果确认。更新后的工具清单应在客户端重新连接后再次确认。各客户端的插件清单和打包说明在 `packaging/`（见 `packaging/README.md`）；清单存在不表示已经上传、发布或安装到账号。
 
 ## 验证
 
@@ -251,9 +251,9 @@ npm run probe
 
 `probe` 只执行明确列出的 30 个只读命令，不遍历执行全部目录。它记录 API 是否接受请求及原始响应，始终保留 `semantic_verified: false`，报告写入 `.local/capability-probe.json`。实际响应可能与提取描述符不同，例如当前 `GetClipList` 返回 `clip_list` 而描述符列出 `clips`；通用入口保留原始响应，专用 `get_clip_list` 兼容两种命名，并拒绝冲突数组。列表读取不会因宿主把当前页条数写进 `total` 而提前结束。
 
-`scripts/probe-extended.ts` 进一步只读验证媒体、播放列表、输出分配、颜色、时间计算等；`--arithmetic-only` 使用安全整数重测时间算术并查询现有任务编号。私有 API 拒绝、宿主不支持和过期任务都会保留原始错误，不能当作功能通过。
+`scripts/live/probe-extended.ts` 进一步只读验证媒体、播放列表、输出分配、颜色、时间计算等；`--arithmetic-only` 使用安全整数重测时间算术并查询现有任务编号。私有 API 拒绝、宿主不支持和过期任务都会保留原始错误，不能当作功能通过。
 
-`scripts/verify-actions.ts` 是另一个明确启用的实机检查，会创建、编辑、删除自身临时标记，校验原标记、轨道状态和选区。它不属于 `npm run check` 或只读 `smoke`；调用者必须提供确切工程路径和 `--temporary-marker`。`scripts/verify-tracks.ts` 通过 `--temporary-track` 明确启用临时空轨验证与清理；`scripts/verify-editor.ts` 通过 `--restore-settings` 验证可恢复的编辑器设置。`scripts/verify-settings.ts` 通过 `--temporary-settings` 对六组专用设置逐项切换/恢复，并检查全部设置、原轨道、标记与采样选区；播放/录音模式只检查当前值的无写入分支。它们均要求精确工程路径，不属于自动离线测试或只读 smoke。所有脚本都不自动保存工程。
+`scripts/live/verify-actions.ts` 是另一个明确启用的实机检查，会创建、编辑、删除自身临时标记，校验原标记、轨道状态和选区。它不属于 `npm run check` 或只读 `smoke`；调用者必须提供确切工程路径和 `--temporary-marker`。`scripts/live/verify-tracks.ts` 通过 `--temporary-track` 明确启用临时空轨验证与清理；`scripts/live/verify-editor.ts` 通过 `--restore-settings` 验证可恢复的编辑器设置。`scripts/live/verify-settings.ts` 通过 `--temporary-settings` 对六组专用设置逐项切换/恢复，并检查全部设置、原轨道、标记与采样选区；播放/录音模式只检查当前值的无写入分支。它们均要求精确工程路径，不属于自动离线测试或只读 smoke。所有脚本都不自动保存工程。
 
 本次已完成的范围、跳过项与未验证项见 [验证记录](validation.md)。
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTimelineExport } from '../src/timeline.js';
+import { parseTimelineExport } from '../src/lib/timeline.js';
 
 const heading = 'SESSION NAME:\tExample\nSAMPLE RATE:\t48000.000000\nSESSION START TIMECODE:\t01:00:00:00\nTIMECODE FORMAT:\t24 Frame\n\nT R A C K  L I S T I N G\n';
 const header = 'CHANNEL\tEVENT\tCLIP NAME\tSTART TIME\tEND TIME\tDURATION\tSTATE';

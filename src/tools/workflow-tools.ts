@@ -1,14 +1,14 @@
 import path from 'node:path';
 import type { BigIntStats } from 'node:fs';
 import { readdir } from 'node:fs/promises';
-import type { PtslCatalog } from './catalog.js';
-import { PtslCommandError, type PtslResult } from './ptsl.js';
-import { commandPolicy, type Permission } from './policy.js';
+import type { PtslCatalog } from '../catalog.js';
+import { PtslCommandError, type PtslResult } from '../ptsl.js';
+import { commandPolicy, type Permission } from '../policy.js';
 import { workflowCommand } from './workflows.js';
-import { readWavInfo } from './offline/wav.js';
-import { paceActivationRunning, sessionFiles, sessionWrites, type HostProbe } from './host-probe.js';
+import { readWavInfo } from '../offline/wav.js';
+import { paceActivationRunning, sessionFiles, sessionWrites, type HostProbe } from '../lib/host-probe.js';
 import { importAudioNotes, importAudioProblems, importSessionProblems, trackDataPresets, TRACK_DATA_PRESET_HELP } from './import-preflight.js';
-import { readableSessionFile, regularFileStat, samePath, sameSessionFile } from './session-path.js';
+import { readableSessionFile, regularFileStat, samePath, sameSessionFile } from '../lib/session-path.js';
 
 type Row = Record<string, unknown>;
 type WorkflowCatalogAccess = Pick<PtslCatalog, 'search' | 'describe' | 'describeType' | 'validateRequest' | 'getCommand'>;

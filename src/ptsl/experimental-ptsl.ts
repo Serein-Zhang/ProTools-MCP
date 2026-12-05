@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { CatalogCommand, PtslCatalog } from './catalog.js';
-import { PtslCommandError, ptslReadRejection, type PtslResult } from './ptsl.js';
+import type { CatalogCommand, PtslCatalog } from '../catalog.js';
+import { PtslCommandError, ptslReadRejection, type PtslResult } from '../ptsl.js';
 
 type Row = Record<string, unknown>;
 type Catalog = Pick<PtslCatalog, 'getCommand' | 'validateRequest' | 'describeType'>;

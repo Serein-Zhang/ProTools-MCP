@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 /**
  * Walk upward from the directory of `fromUrl` until `package.json` is found.
- * Works identically from `src/`, `src/offline/`, `dist/src/`, `test/`, and `dist/test/`.
+ * Works identically from `src/`, its subdirectories, `dist/src/`, `test/`, and `dist/test/`.
  */
 export function projectRoot(fromUrl: string | URL = import.meta.url): string {
   const startPath = fileURLToPath(fromUrl);

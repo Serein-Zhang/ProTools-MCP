@@ -2,7 +2,7 @@
 
 这张表说明“查询什么、哪些独立命令能修改相关状态、哪些操作没有直接对应接口”。它不授予权限，也不把命令出现在 SDK 中等同于当前主机允许执行。
 
-`src/capabilities.ts` 显式收录本次审查的 2026.4 命令集合，以及 2026.11 描述符新增的 3 个命令：**168 个命令、27 个功能组、51 个只读查询**。新增的 `GetSessionTempoMode` / `SetSessionTempoMode` 归入 `session-timing`，`QuitProTools` 归入 `host-status` 并禁止调用。命令名称已与本机目录逐项比对；发布的模块仅包含名称、用途和关系，不包含 SDK descriptor、协议字段、原始会话数据或本机路径。新增 SDK 命令必须重新分类；未知名称返回 `undefined`，不会因为以 `Get` 开头就获得只读身份。
+`src/ptsl/capabilities.ts` 显式收录本次审查的 2026.4 命令集合，以及 2026.11 描述符新增的 3 个命令：**168 个命令、27 个功能组、51 个只读查询**。新增的 `GetSessionTempoMode` / `SetSessionTempoMode` 归入 `session-timing`，`QuitProTools` 归入 `host-status` 并禁止调用。命令名称已与本机目录逐项比对；发布的模块仅包含名称、用途和关系，不包含 SDK descriptor、协议字段、原始会话数据或本机路径。新增 SDK 命令必须重新分类；未知名称返回 `undefined`，不会因为以 `Get` 开头就获得只读身份。
 
 ## 如何理解标记
 

@@ -12,9 +12,9 @@ import { loadConfig, permissionNames } from '../src/config.js';
 import { projectRoot } from '../src/project-root.js';
 import { ProToolsService, type CatalogAccess } from '../src/service.js';
 import type { PtslGateway } from '../src/ptsl.js';
-import { UiTools } from '../src/ui-tools.js';
-import { HuiTools } from '../src/hui-tools.js';
-import type { UiGateway } from '../src/ui-bridge.js';
+import { UiTools } from '../src/ui/ui-tools.js';
+import { HuiTools } from '../src/ui/hui-tools.js';
+import type { UiGateway } from '../src/ui/ui-bridge.js';
 
 const execFileAsync = promisify(execFile);
 

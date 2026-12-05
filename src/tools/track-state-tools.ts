@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import { COMMANDS } from './commands.js';
-import type { PtslGateway } from './ptsl.js';
+import { COMMANDS } from '../commands.js';
+import type { PtslGateway } from '../ptsl.js';
 
 type Row = Record<string, unknown>;
 type CommandName = Parameters<PtslGateway['request']>[0];

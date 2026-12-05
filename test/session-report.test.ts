@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { indexSources, matchExportedTracks, sessionReportSummary, sessionTextRequest, sourceForClip } from '../src/session-report.js';
-import { parseTimelineExport, type TimelineClip } from '../src/timeline.js';
+import { indexSources, matchExportedTracks, sessionReportSummary, sessionTextRequest, sourceForClip } from '../src/tools/session-report.js';
+import { parseTimelineExport, type TimelineClip } from '../src/lib/timeline.js';
 
 test('the export request is string-only and never names an output path', () => {
   for (const withLists of [true, false]) {

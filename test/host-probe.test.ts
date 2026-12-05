@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { paceActivationRunning, type HostProbe } from '../src/host-probe.js';
-import { trackDataPresets } from '../src/import-preflight.js';
-import { UiTools } from '../src/ui-tools.js';
+import { paceActivationRunning, type HostProbe } from '../src/lib/host-probe.js';
+import { trackDataPresets } from '../src/tools/import-preflight.js';
+import { UiTools } from '../src/ui/ui-tools.js';
 
 const host = (processes: () => Promise<string[]>): HostProbe => ({ processes, sleep: async () => {}, now: () => 0 });
 

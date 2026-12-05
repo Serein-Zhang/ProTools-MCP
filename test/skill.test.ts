@@ -9,11 +9,11 @@ import type { ZodType } from 'zod';
 import { toolDefinitions, USAGE_GUIDE } from '../src/server.js';
 import { offlineToolDefinitions } from '../src/offline/index.js';
 import { projectRoot } from '../src/project-root.js';
-import { EDIT_ACTIONS } from '../src/edit-tools.js';
-import { HISTORY_ACTIONS, MEDIA_ACTIONS, SESSION_ACTIONS, workflowCommand } from '../src/workflows.js';
-import { trackStates } from '../src/track-state-tools.js';
-import { editModeOptionNames, editorSettingNames, sessionSettingNames, transportModeNames } from '../src/settings-tools.js';
-import { loadUiCatalog, uiAdjustControls } from '../src/ui-tools.js';
+import { EDIT_ACTIONS } from '../src/tools/edit-tools.js';
+import { HISTORY_ACTIONS, MEDIA_ACTIONS, SESSION_ACTIONS, workflowCommand } from '../src/tools/workflows.js';
+import { trackStates } from '../src/tools/track-state-tools.js';
+import { editModeOptionNames, editorSettingNames, sessionSettingNames, transportModeNames } from '../src/tools/settings-tools.js';
+import { loadUiCatalog, uiAdjustControls } from '../src/ui/ui-tools.js';
 import { permissionNames } from '../src/config.js';
 import { defaultCatalogPath, PtslCatalog } from '../src/catalog.js';
 

@@ -9,13 +9,13 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 // Never saves, plays, records, changes clips, or changes mute/solo.
 const expectedPath = process.argv[2];
 if (!expectedPath?.startsWith('/') || !expectedPath.endsWith('.ptx') || process.argv[3] !== '--temporary-marker') {
-  throw new Error('Usage: tsx scripts/verify-actions.ts /absolute/path/to/working.ptx --temporary-marker');
+  throw new Error('Usage: tsx scripts/live/verify-actions.ts /absolute/path/to/working.ptx --temporary-marker');
 }
 type Row = Record<string, unknown>;
 const client = new Client({ name: 'protools-mcp-control-action-verification', version: '0.1.0' });
 const transport = new StdioClientTransport({
   command: process.execPath,
-  args: [fileURLToPath(new URL('../dist/src/index.js', import.meta.url))],
+  args: [fileURLToPath(new URL('../../dist/src/index.js', import.meta.url))],
   env: { PT_MCP_PERMISSIONS: 'navigation,markers', PT_MCP_EXPECTED_SESSION_PATH: expectedPath },
   stderr: 'inherit',
 });
@@ -105,7 +105,7 @@ try {
       }
     } catch (error) { report.cleanup_error = String(error); process.exitCode = 1; }
   }
-  mkdirSync(new URL('../.local/', import.meta.url), { recursive: true });
-  writeFileSync(new URL('../.local/action-verification.json', import.meta.url), JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
+  mkdirSync(new URL('../../.local/', import.meta.url), { recursive: true });
+  writeFileSync(new URL('../../.local/action-verification.json', import.meta.url), JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
   await client.close(); await transport.close();
 }

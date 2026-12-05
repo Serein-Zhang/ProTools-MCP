@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ProToolsService } from '../src/service.js';
 import type { PtslGateway, PtslResult } from '../src/ptsl.js';
-import { sameSessionFile } from '../src/session-path.js';
+import { sameSessionFile } from '../src/lib/session-path.js';
 
 type Row = Record<string, unknown>;
 const doctorUrl = new URL('../scripts/doctor.mjs', import.meta.url);

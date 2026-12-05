@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { compareEdlFiles, parseEdlFile } from './edl.js';
 import { deliveryManifest } from './manifest.js';
 import { QC_PRESETS, qcAudioFiles } from './qc.js';
-import { inspectAutomationCurveFile } from '../automation-curve-file.js';
+import { inspectAutomationCurveFile } from '../automation/automation-curve-file.js';
 import { readTranscripts } from './transcripts.js';
 import { readWaveformCache } from './waveform-cache.js';
 import { SESSION_COMPARE_SECTIONS, SESSION_FILE_SECTIONS, compareSessionFiles, inspectSessionFile, listSessionBackups } from './session-file.js';

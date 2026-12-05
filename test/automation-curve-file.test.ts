@@ -3,8 +3,8 @@ import { mkdtemp, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { inspectAutomationCurveFile } from '../src/automation-curve-file.js';
-import { MAX_CURVE_BYTES } from '../src/automation-curve-schema.js';
+import { inspectAutomationCurveFile } from '../src/automation/automation-curve-file.js';
+import { MAX_CURVE_BYTES } from '../src/automation/automation-curve-schema.js';
 
 type Row = Record<string, unknown>;
 

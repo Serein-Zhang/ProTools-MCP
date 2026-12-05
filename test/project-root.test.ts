@@ -20,7 +20,7 @@ test('projectRoot resolves src/, dist/src/, and nested subdirectories even under
     await mkdir(join(repo, 'dist', 'src', 'offline'), { recursive: true });
     await writeFile(join(repo, 'package.json'), '{"name":"fixture"}\n');
 
-    for (const rel of ['src/ui-bridge.ts', 'src/offline/index.ts', 'dist/src/ui-bridge.js', 'dist/src/offline/index.js']) {
+    for (const rel of ['src/ui/ui-bridge.ts', 'src/offline/index.ts', 'dist/src/ui/ui-bridge.js', 'dist/src/offline/index.js']) {
       const targetUrl = pathToFileURL(join(repo, rel));
       assert.equal(projectRoot(targetUrl), repo, rel);
       assert.equal(projectRoot(targetUrl.href), repo, `${rel} (string URL)`);

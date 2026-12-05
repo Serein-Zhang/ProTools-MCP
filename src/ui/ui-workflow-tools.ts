@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, open, rmdir, stat, unlink } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { explicit } from './edit-tools.js';
-import { ExperimentalError } from './experimental-ptsl.js';
-import { TRACK_FORMATS } from './track-tools.js';
+import { explicit } from '../tools/edit-tools.js';
+import { ExperimentalError } from '../ptsl/experimental-ptsl.js';
+import { TRACK_FORMATS } from '../tools/track-tools.js';
 import type { UiTools } from './ui-tools.js';
 
 type Row = Record<string, unknown>;

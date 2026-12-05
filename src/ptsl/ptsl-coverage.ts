@@ -1,4 +1,4 @@
-import { assertCatalogCommandAllowed } from './policy.js';
+import { assertCatalogCommandAllowed } from '../policy.js';
 import { legacyPtslCoverage } from './ptsl-legacy-coverage.js';
 import { findNativeAction } from './ptsl-native-actions.js';
 

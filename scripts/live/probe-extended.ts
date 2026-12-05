@@ -2,8 +2,8 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'n
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { PtslCatalog } from '../src/catalog.js';
-import { commandPolicy } from '../src/policy.js';
+import { PtslCatalog } from '../../src/catalog.js';
+import { commandPolicy } from '../../src/policy.js';
 
 type Row = Record<string, unknown>;
 const allowed = new Set([
@@ -29,12 +29,12 @@ function rows(value: Row | undefined, ...keys: string[]): Row[] {
   return [];
 }
 function text(value: unknown): string | undefined { return typeof value === 'string' && value ? value : undefined; }
-const root = fileURLToPath(new URL('../', import.meta.url));
-const catalogPath = fileURLToPath(new URL('../.local/ptsl-descriptor.json', import.meta.url));
-const outputPath = fileURLToPath(new URL(arithmeticOnly ? '../.local/capability-probe-time-arithmetic.json' : '../.local/capability-probe-extended.json', import.meta.url));
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const catalogPath = fileURLToPath(new URL('../../.local/ptsl-descriptor.json', import.meta.url));
+const outputPath = fileURLToPath(new URL(arithmeticOnly ? '../../.local/capability-probe-time-arithmetic.json' : '../../.local/capability-probe-extended.json', import.meta.url));
 const catalog = PtslCatalog.load(catalogPath);
 let previous: Row | undefined;
-try { previous = row(JSON.parse(readFileSync(new URL('../.local/capability-probe.json', import.meta.url), 'utf8'))); } catch { /* Previous evidence is optional. */ }
+try { previous = row(JSON.parse(readFileSync(new URL('../../.local/capability-probe.json', import.meta.url), 'utf8'))); } catch { /* Previous evidence is optional. */ }
 const results: Row[] = [];
 const report: Row = {
   started_at: new Date().toISOString(), completed: false, mode: 'explicit-query-only', arithmetic_only: arithmeticOnly, source: catalog.source,
@@ -43,7 +43,7 @@ const report: Row = {
   bounds: { track_discovery: 25, clip_discovery: 3, playlists: 3, elements: 3, file_locations: 3, memory_locations: 3, control_tracks: 1 },
   results,
 };
-mkdirSync(new URL('../.local/', import.meta.url), { recursive: true });
+mkdirSync(new URL('../../.local/', import.meta.url), { recursive: true });
 function save(): void {
   const temporary = outputPath + '.tmp';
   writeFileSync(temporary, JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
@@ -53,7 +53,7 @@ function save(): void {
 save();
 const client = new Client({ name: 'protools-mcp-control-readonly-extended-probe', version: '0.1.0' });
 const transport = new StdioClientTransport({
-  command: process.execPath, args: [fileURLToPath(new URL('../dist/src/index.js', import.meta.url))], cwd: root,
+  command: process.execPath, args: [fileURLToPath(new URL('../../dist/src/index.js', import.meta.url))], cwd: root,
   env: { PATH: process.env.PATH ?? '', PT_MCP_PERMISSIONS: '', PTSL_SERVER_ADDRESS: '127.0.0.1:31416',
     PTSL_TIMEOUT_MS: '10000', PTSL_CATALOG_PATH: catalogPath }, stderr: 'pipe',
 });

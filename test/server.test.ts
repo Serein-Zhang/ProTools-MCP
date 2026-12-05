@@ -96,7 +96,7 @@ test('get_server_status reports the package version and current GUI limits', asy
   const { readFileSync } = await import('node:fs');
   const { SERVER_VERSION } = await import('../src/version.js');
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  const plugin = JSON.parse(readFileSync(new URL('../plugin.json', import.meta.url), 'utf8'));
+  const plugin = JSON.parse(readFileSync(new URL('../packaging/agent-plugins/plugin.json', import.meta.url), 'utf8'));
   assert.equal(SERVER_VERSION, pkg.version);
   assert.equal(SERVER_VERSION, plugin.version);
   const server = createServer({ execute: async () => ({}) }, loadConfig({}));

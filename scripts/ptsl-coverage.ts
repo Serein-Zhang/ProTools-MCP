@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { projectRoot } from '../src/project-root.js';
-import { getPtslCoverage } from '../src/ptsl-coverage.js';
+import { getPtslCoverage } from '../src/ptsl/ptsl-coverage.js';
 
 type Command = { id: number; name: string };
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { getPtslCoverage } from '../src/ptsl-coverage.js';
+import { getPtslCoverage } from '../src/ptsl/ptsl-coverage.js';
 import { commandPolicy } from '../src/policy.js';
 import { toolDefinitions } from '../src/server.js';
 

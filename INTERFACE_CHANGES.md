@@ -3,7 +3,7 @@
 给**不负责 MCP 的会话和客户端**看的：工具有没有新增、删除、改名、改参数、改权限归类，或者出现了更好的调用流程。
 只记对调用方有影响的变化，内部重构不记。最新的写在最上面，每条一到三行。
 
-改了 `src/server.ts`、`src/capabilities.ts`、`src/policy.ts` 里对外可见的东西，就在**同一次提交**里加一条。
+改了 `src/server.ts`、`src/ptsl/capabilities.ts`、`src/policy.ts` 里对外可见的东西，就在**同一次提交**里加一条。
 调用方每次拉取后只需要看这个文件的新增部分：`git diff <上次同步的提交>..main -- INTERFACE_CHANGES.md`。2026-11-27 起本工程独立成仓，此前的提交号属于原 ControlWorkbench 仓库。
 
 格式：`- 日期 提交 [新增|删除|改名|改参数|改权限|流程] 内容。对调用方的影响。`

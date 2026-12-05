@@ -7,7 +7,7 @@ export const MAX_CURVE_BYTES = 16 * 1024 * 1024;
 const bundledSchemaUrl = new URL('./automation-curve.v1.schema.json', import.meta.url);
 const schemaUrl = existsSync(fileURLToPath(bundledSchemaUrl))
   ? bundledSchemaUrl
-  : new URL('../contract/automation-curve.v1.schema.json', import.meta.url);
+  : new URL('../../contract/automation-curve.v1.schema.json', import.meta.url);
 const curveSchema = JSON.parse(readFileSync(schemaUrl, 'utf8')) as AnySchema;
 const validateCurve = new Ajv({
   allErrors: false,

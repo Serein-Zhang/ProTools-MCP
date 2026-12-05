@@ -1,5 +1,5 @@
-import type { PtslGateway } from './ptsl.js';
-import { parseTimelineExport, type TimelineExport } from './timeline.js';
+import type { PtslGateway } from '../ptsl.js';
+import { parseTimelineExport, type TimelineExport } from '../lib/timeline.js';
 import { indexSources, matchExportedTracks, sessionReportSections, sessionReportSummary, sessionTextRequest, sourceForClip } from './session-report.js';
 
 type Row = Record<string, unknown>;

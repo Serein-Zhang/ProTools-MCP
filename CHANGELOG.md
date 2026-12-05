@@ -2,6 +2,22 @@
 
 ## 未发布
 
+### 2026-12-05 · 为插件化分发整理打包目录
+
+- 本工程今后按插件来做（服务 + Skill + 原生组件 + 各客户端清单），仓库名与服务名不改。新增 `packaging/`，集中放各客户端的清单和共用图标，说明见 `packaging/README.md`。
+- 迁入：`mcpb/manifest.json` → `packaging/mcpb/manifest.json`；`mcpb/icon.png`、`icon.svg` → `packaging/`；根目录的 `plugin.json`、`mcp.json` → `packaging/agent-plugins/`（这两个文件从未装进客户端验证过，本机 Codex 实际读的是 `.codex-plugin/` 或 `.claude-plugin/`）。
+- 打包脚本移到 `scripts/pack/`：各目标共用的“摆好运行时”步骤抽成 `scripts/pack/stage.mjs`，`.mcpb` 的封包留在 `scripts/pack/mcpb.mjs`。`npm run pack-mcpb` 用法不变，暂存目录改为 `artifacts/stage-mcpb/`。
+- 没有新增打包目标；工具、参数和权限归类没有变化。
+
+### 2026-12-05 · 规整目录结构
+
+- `src/` 原先 43 个文件平铺，按职责分进子目录：`src/ptsl/`（PTSL 动作表、覆盖、能力归类、实验命令）、`src/tools/`（各类工具的参数与实现）、`src/automation/`（自动化曲线）、`src/ui/`（界面桥与虚拟 HUI）、`src/lib/`（时间码、时间线、工程路径、宿主探测）；`src/offline/` 不变。顶层只留入口与公共基础：`index`、`server`、`service`、`config`、`version`、`policy`、`project-root`、`ptsl`、`catalog`、`commands` 和 `protocol.proto`。文件名都没改，只改了所在目录和相对引用。
+- `scripts/` 顶层只留启动、构建、打包、安装和只读的 `smoke`/`call`；要连着 Pro Tools 跑的 `probe-capabilities.ts`、`probe-extended.ts`、`verify-actions.ts`、`verify-editor.ts`、`verify-settings.ts`、`verify-tracks.ts` 移到 `scripts/live/`。
+- `native/PTHuiBridge.swift` 移到 `native/hui-bridge/`，与 `native/ui-bridge/` 并列；`native/ui-bridge/` 没动，ProTools-Deck 那边不用改。
+- 随之修正：`npm run probe`、`scripts/copy-assets.mjs`（自动化曲线 schema 现在拷到 `dist/src/automation/`）、`native/build.sh`、`test/project-root.test.ts`、`AGENTS.md` 入口表、`docs/reference.md`、`docs/capabilities.md`。
+- 工具、参数和权限归类没有变化；`scripts/launch.mjs` 与 `dist/src/index.js` 的位置不变，客户端配置不用改，重建后重启客户端即可。
+- 验证：`npm run check` 433/433，`npm run build`、`npm run doctor -- --offline`（工具数 81）通过。`scripts/live/` 的脚本没有连 Pro Tools 实跑；`native/build.sh` 没有整体重跑（重编会重签界面桥），只单独检查了脚本语法和 HUI 源文件能通过编译器解析。
+
 ### 2026-12-05 · Stream Deck 插件迁出并改名 ProTools-Deck
 
 - 配套的 Stream Deck 插件从 ControlWorkbench 迁出为独立仓库 `~/Developer/protools-deck`（ProTools-Deck），显示名 Deck for Pro Tools，UUID `com.serein.protoolsdeck`。本仓只改了说明文字和契约副本：`contract/ptsl-contract.json` 里插件的 PTSL 注册名 `SereinControlsForProTools` → `ProToolsDeck`（契约正本现在在 ProTools-Deck 仓的 `contract/`），`AGENTS.md`、`native/build.sh`、`native/ui-bridge/commands.json` 的描述、测试注释里的“ControlWorkbench 的 Stream Deck 插件”改为 ProTools-Deck。工具与界面命令没有变化。

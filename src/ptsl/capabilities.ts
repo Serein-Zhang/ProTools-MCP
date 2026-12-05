@@ -1,4 +1,4 @@
-import { commandPolicy, type CommandPolicy } from './policy.js';
+import { commandPolicy, type CommandPolicy } from '../policy.js';
 import { legacyPtslCoverage } from './ptsl-legacy-coverage.js';
 import { findNativeAction } from './ptsl-native-actions.js';
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { frameRate, parseTimecode, sampleRate, timecodeToSamples } from '../src/timecode.js';
+import { frameRate, parseTimecode, sampleRate, timecodeToSamples } from '../src/lib/timecode.js';
 
 test('frame labels use the live nominal rate and reject invalid frames', () => {
   assert.equal(parseTimecode('01:02:03:23', frameRate('STCRate_Fps24')).text, '01:02:03:23.00');
@@ -27,7 +27,7 @@ test('unsupported rates and DF never silently become 30 fps', () => {
 });
 
 test('samples convert to timecode labels with subframes, and impossible labels are null', async () => {
-  const { samplesToTimecode } = await import('../src/timecode.js');
+  const { samplesToTimecode } = await import('../src/lib/timecode.js');
   const fps24 = frameRate('STCRate_Fps24'), film = frameRate('STCRate_Fps23976');
   assert.equal(samplesToTimecode(0n, '01:00:00:00', fps24, 48000n), '01:00:00:00');
   assert.equal(samplesToTimecode(48000n, '01:00:00:00', fps24, 48000n), '01:00:01:00');

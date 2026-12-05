@@ -1,4 +1,4 @@
-import type { TimelineClip } from './timeline.js';
+import type { TimelineClip } from '../lib/timeline.js';
 
 type Row = Record<string, unknown>;
 
