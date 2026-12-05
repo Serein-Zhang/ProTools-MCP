@@ -25,6 +25,7 @@ import { samePath } from './session-path.js';
 import { experimentalFailure, experimentalToolDefinitions, experimentalToolNames } from './experimental-contract.js';
 import { createSignalPath, ExperimentalError, writeAutomation } from './experimental-ptsl.js';
 import { runUiWorkflow } from './ui-workflow-tools.js';
+import { SessionChangeTracker } from './change-tools.js';
 import { encodeEventParams, findNativeAction, nativeActionToolNames, nativeInput, nativeOnlyTools, resolveNativeAction, type NativeAction, type NativeEventParams } from './ptsl-native-actions.js';
 
 export type { Permission } from './policy.js';
@@ -57,7 +58,7 @@ const timeTypes = {
 // Pin read-only native IDs independently of the configured descriptor.
 const playlistCommandIds: Record<PlaylistCommand, number> = { GetTrackPlaylists: 154, GetPlaylistElements: 158 };
 const tools = new Set(['get_session_info', 'get_track_list', 'get_timeline_clips', 'get_session_report', 'get_timeline_selection',
-  'get_markers', 'get_transport_state', 'get_clip_list', 'convert_time', 'get_task_status', 'set_track_state',
+  'get_markers', 'get_transport_state', 'get_session_changes', 'get_clip_list', 'convert_time', 'get_task_status', 'set_track_state',
   'get_capabilities', 'get_track_outputs', 'get_track_automation_curve', 'get_signal_paths', 'set_track_properties', 'get_edit_selection',
   'get_track_playlists', 'get_playlist_elements',
   ...nativeActionToolNames,
@@ -97,6 +98,7 @@ export class ProToolsService {
   private pendingWrite?: { command: string; taskId?: string; openPath?: string };
   private pendingSelectionRelease?: () => Promise<void>;
   private uiWorkflowPending = false;
+  private readonly changes = new SessionChangeTracker();
   private readonly host: HostProbe;
   private readonly uiWorkflowLock?: () => Promise<() => Promise<void>>;
 
@@ -302,6 +304,20 @@ export class ProToolsService {
         break;
       }
       case 'get_transport_state': result = await this.transport(); break;
+      case 'get_session_changes': {
+        const complete = async (command: ListCommand, key: string): Promise<Row[]> => {
+          const page = await this.collect(command, key);
+          if (!page.complete) throw new Error('The list is too large to read completely; changes cannot be tracked reliably');
+          return page.rows;
+        };
+        result = await this.changes.run(args, session.path, {
+          transport: () => this.transport(), selection: () => this.selection('TLType_Samples'),
+          list: kind => kind === 'tracks' ? complete('GetTrackList', 'track_list') : kind === 'markers' ? complete('GetMemoryLocations', 'memory_locations') : complete('GetClipList', 'clip_list'),
+          timeline: async () => (await new InspectionTools(this.inspectionContext(session)).sessionText(false)).clips,
+          now: () => new Date(),
+        });
+        break;
+      }
       case 'set_timeline_selection': {
         const bySample = args.start_sample !== undefined || args.end_sample !== undefined, byTimecode = args.start_time !== undefined || args.end_time !== undefined;
         if (bySample === byTimecode || (bySample ? args.start_sample === undefined : args.start_time === undefined)) {

@@ -1,6 +1,6 @@
 # 工具说明
 
-75 个工具，按用途分组。客户端里的全名带服务前缀，例如 `mcp__protools_mcp_control__get_session_info`；这里只写短名。
+81 个工具，按用途分组。客户端里的全名带服务前缀，例如 `mcp__protools_mcp_control__get_session_info`；这里只写短名。
 
 同一个客户端里如果出现两套前缀（`protools_mcp_control` 和 `protools-mcp-control` 各一套），说明这个服务被登记了两次，起了两个互不相通的进程：整个任务只用其中一套，并把这件事告诉用户。
 
@@ -26,6 +26,7 @@
 - [界面命令 ui_*](#界面命令-ui_)
 - [虚拟 HUI hui_*](#虚拟-hui-hui_)
 - [离线文件工具](#离线文件工具)
+- [已保存的工程文件与缓存](#已保存的工程文件与缓存)
 - [实验写入与界面工作流](#实验写入与界面工作流)
 
 ## 实验写入与界面工作流
@@ -262,6 +263,24 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 - `get_timeline_selection`：`selection`（时间码，含播放起点和预卷/后卷）和 `samples{in_sample,out_sample,play_start_sample,…}`。
 - `get_edit_selection`：`in_sample`、`out_sample`、`track_ids`（编辑选区里的轨）、`selected_track_ids`（被选中的轨）、`in_timecode`、`out_timecode`。剪辑前必读。
 - `get_transport_state`：`state`（如 `TState_TransportStopped`、`TState_TransportPlaying`）、`record_armed`。`get_session_info` 已经带了这一项，通常不必单独调。
+
+### `get_session_changes`
+
+只读。报告打开的工程从上一次调用到现在变了什么。Pro Tools 接受事件订阅但实测不推送事件，所以这是比较两次读取的结果。用途：看用户手动改了什么；写操作之后确认只改了该改的。
+
+| 参数 | 说明 |
+| --- | --- |
+| `sections` | 可选。`transport`、`selection`、`tracks`、`markers`、`clips`、`timeline` 里选若干。默认前五个；`timeline` 会跑一次工程文本导出，只含音频轨 |
+| `reset` | 可选。`true` 时现在重记基线，不比较 |
+| `keep_baseline` | 可选。`true` 时比较但不推进基线，下次仍和同一时刻比 |
+| `limit` | 可选。每个列表最多返回几行，默认 50；`total` 始终是准确数 |
+
+- 第一次调用、换了工程之后的第一次调用、`reset:true`：只记基线，返回 `baseline`（`first_call` / `session_changed` / `reset`）和各列表行数，`change_count` 为 `null`。
+- 之后的调用返回 `change_count`、`changes`（只含有变化的部分）、`unchanged_sections`、`compared_since`（各部分基线的时间）。
+- `tracks`：按轨道 ID 配对。`added` / `removed` / `changed`（每行带 `changes`，字段写成 `name`、`track_attributes.is_muted` 这样的路径，各有 `old` / `new`）/ `reordered`。新增或删除轨道不会被算成重排。选中、静音、独奏、录音、隐藏的变化都在 `track_attributes.*` 里。
+- `markers` 按编号配对，`clips` 按片段 ID 配对。`clips` 是片段列表，时间线上挪动、修剪、删除片段不会体现在这里，要看就加 `timeline`。
+- `timeline`：`added` / `removed` / `moved`（同轨同名同长度的片段换了位置，给 `old_start_sample`、`new_start_sample`、`offset_samples`）/ `mute_changed`。修剪或切开的片段长度变了，会显示成一删一增。
+- 基线存在服务进程里，重启客户端后要重新记。两次调用之间改了又改回去的东西看不到。
 
 ### `get_markers`
 
@@ -588,6 +607,128 @@ npm run call -- inspect_automation_curve_file '{"file_path":"/absolute/path/to/c
 ```
 
 成功返回 `ok:true` 与 `validation:{valid:true,...}`，并给出 `source`、`exact`、`session`、`track`、`control`、`timebase`、`value_unit`、`point_count`、`sample_range`、`value_range`、`segment_count`、`warnings`、`limitations`。这些字段都来自文件内容，不读工程，也不证明文件与当前工程仍然一致。`value_unit` 通常为 `host_unspecified`，不能按 dB 解释；`exact:true` 的含义同导出工具。非法文件返回 `ok:false` 与 `validation:{valid:false,...}`，原因写在 `validation` 里，照实报告给用户，不要替它修正文件。
+
+## 已保存的工程文件与缓存
+
+这五个工具读工程文件夹里的文件，不连 Pro Tools，不需要权限，Pro Tools 没开也能用。**它们读到的是文件上次落盘时的内容**：工程开着、有没保存的改动时，现状以 `get_*` 工具为准，不要拿文件里的数据去核对刚做的写操作。所有文件只读；永远不要往 `.ptx`、备份、`WaveCache.wfm`、`AnalysisData.ptadb` 里写东西，Pro Tools 不会重新载入被外部替换的工程文件，之后保存还会报冲突。
+
+位置和长度都是 samples。`inspect_session_file` 和 `compare_session_files` 里是从工程起点算起（和 `get_timeline_clips` 一致）；`read_transcripts` 和 `read_waveform_cache` 里是从**素材文件开头**算起。
+
+### `inspect_session_file`
+
+读一个已保存的 `.ptx`（包括 `Session File Backups` 里的备份）。
+
+| 参数 | 说明 |
+| --- | --- |
+| `file_path` | 必填。`.ptx` 的绝对路径 |
+| `section` | 可选，默认 `summary`。一次一个：`summary`、`tracks`、`placements`、`clips`、`media`、`markers`、`io` |
+| `query` | 可选。名字里含这段文字的行（`placements` 按片段名）；不分大小写 |
+| `track` | 仅 `placements`。精确轨道名 |
+| `start_sample` / `end_sample` | 仅 `placements`。只留和这段范围有重叠的 |
+| `include_fades` | 仅 `placements`。`true` 时把淡变也列出来；淡变在文件里是单独的条目，只有位置，没有形状 |
+| `offset` / `limit` | 翻页；`limit` 默认 100，最大 1000 |
+
+- 每次都返回 `file`（路径、大小、修改时间、`sha256`）、`source:"saved_file"`、`format_version`、`sample_rate`、`bit_depth`。
+- `summary`：`counts`（轨道数及各类型数量、片段数、素材数、摆放数、淡变数、标记数、最早摆放位置、最晚结束位置）、`folders`（每个文件夹直属成员数）。
+- `tracks`：`index`（保存时的顺序，从 1 起）、`name`、`type`（和 `get_track_list` 同一套 `TType_*`）、`id`、`channels`、`parent_name`。**`id` 就是 `get_track_list` 返回的轨道 ID**，可以直接对上。
+- `placements`：`track_name`、`clip_name`、`position`、`duration`、`end`、`source_offset`（片段在素材里的起点）、`is_fade`。按轨道顺序再按位置排。文件里存着一条轨的所有播放列表，备选播放列表里的片段也会出现，这里分不出哪条是当前的；`track_name` 为 `null` 表示这条播放列表没能对上唯一的轨道（看 `playlist_name`）。要当前时间线的准确内容，开着工程用 `get_timeline_clips`。
+- `clips`：片段列表，含没用上的片段；`audio_file` 是它引用的素材名。
+- `media`：素材名、格式、采样率、长度。只有名字，不说明文件在不在线、在哪个盘。
+- `markers`：记忆位置的编号、名字、起止位置。`flags` 原样给出，不是每条都是点标记。
+- `io`：只有名字，工程认识哪些路径、通道、插件；不说明哪条轨怎么走、哪条轨挂了什么。
+- **不解码的内容**：自动化、插件参数、发送、片段增益、速度和拍号、淡变形状。`format_version` 不是 12 时所有值都按未验证对待（返回里有提示）。
+
+```sh
+npm run call -- inspect_session_file '{"file_path":"/Volumes/Work/Show/Show.ptx","section":"placements","track":"DX_Boom","limit":50}'
+```
+
+### `list_session_backups`
+
+列出一个工程的存档：主文件和 `Session File Backups` 里的每一份备份。
+
+| 参数 | 说明 |
+| --- | --- |
+| `session_path` | 必填。工程 `.ptx` 的绝对路径 |
+| `summarize` | 可选。`true` 时把每个文件都解码，附上 `counts`，并标出 `same_bytes_as_older`、`counts_changed_from_older`、`older_file` |
+| `limit` | 可选。最多列几份备份，默认 30 |
+
+- 备份按修改时间从新到旧排。文件名里的编号是轮换槽位，不代表新旧。
+- 每份备份都是完整的工程文件，不是差量。
+- `backups_newer_than_session` 大于 0，说明最后一次手动保存之后又有自动备份：那些备份里可能有主文件没有的内容。
+- `same_session_name:false` 的备份来自同一文件夹里另一个名字的工程（例如另存为之前的名字）。
+- `summarize` 时解不开的文件带 `unreadable`，不影响其他行。
+
+### `compare_session_files`
+
+比较两个已保存的 `.ptx`，典型用法是一份备份对当前文件。
+
+| 参数 | 说明 |
+| --- | --- |
+| `old_path` / `new_path` | 必填。两个 `.ptx` 的绝对路径 |
+| `sections` | 可选，默认全部：`tracks`、`placements`、`clips`、`media`、`markers`、`io` |
+| `limit` | 可选。每个列表最多几行，默认 100；`total` 始终是准确数 |
+
+- 返回 `files_identical`、`change_count`、`unchanged_sections`，以及有差异的部分。没变的部分和空列表不出现。
+- `tracks`：按轨道 ID 配对，所以改名显示为 `changed`（带 `changes.name.old/new`），不是一删一增；还报 `type`、`channels`、`parent_name`（进出文件夹）的变化和 `reordered`。
+- `placements`：按“轨道 + 片段名 + 素材起点 + 长度”认片段。位置变了算 `moved`（给 `old_position`、`new_position`、`offset`）；修剪、切开、改名的片段显示为 `removed` 加 `added`。`changes_by_track` 给每条轨的变化数。淡变只计数。
+- `markers` 按编号配对；`clips`、`media`、`io` 报增删。
+- `settings` 只在采样率、位深或格式版本不同时出现。
+- 两个文件字节不同而 `change_count` 为 0：差异落在这个工具不解码的部分（窗口布局、自动化、插件参数、片段增益、速度），其中一些 Pro Tools 每次保存都会改写。**这不等于“没人改过东西”。**
+- 结果说明两个文件哪里不一样，不说明是哪次操作造成的、先后顺序如何。
+
+```sh
+npm run call -- compare_session_files '{"old_path":"/Volumes/Work/Show/Session File Backups/Show.bak.012.ptx","new_path":"/Volumes/Work/Show/Show.ptx","sections":["tracks","placements"]}'
+```
+
+### `read_transcripts`
+
+读工程文件夹里的 `AnalysisData.ptadb`：Pro Tools 语音转写（Transcription）留下的缓存。
+
+| 参数 | 说明 |
+| --- | --- |
+| `file_path` | 必填。`AnalysisData.ptadb` 的绝对路径 |
+| `query` | 可选。要找的词或短语。不分大小写、全半角，能跨词匹配（中文词与词之间没有空格） |
+| `media` | 可选。只看文件名含这段文字的素材 |
+| `include_words` | 可选。`true` 时附上逐词列表；数据量大，配合 `media` 或小的 `limit` 用 |
+| `context_words` | 可选。每处命中前后带几个词，默认 6 |
+| `offset` / `limit` | 翻页，按素材计；`limit` 默认 20 |
+
+- 不带 `query`：每个素材一行，`text` 是整段文字（一个短语一行），另有 `languages`、`labels`、`word_count`、`phrase_count`。
+- 带 `query`：只返回有命中的素材，每处命中在 `matches` 里，含 `text`、`start_sample`、`last_word_start_sample`、`last_word_duration_ms`、`context`、`language`、`label`、`min_score`。
+- **`start_sample` 是从素材文件开头算起的采样位置**，按素材自己的采样率。要落到时间线上：找到用了这个素材的片段（`inspect_session_file` 的 `placements` 或 `get_timeline_clips` 加 `include_sources`），位置 = 片段的时间线位置 + `start_sample` − 片段在素材里的起点。片段只用了素材的一部分时，范围外的词不在这个片段里。
+- `duration_ms` 是毫秒；`score` 是识别器给的 0–1 分数，不是校准过的概率；`label` 是识别器分的说话人编号，不是认出来的人。
+- 这些单位是在 48 kHz 素材上核实的（159 个文件、6,464 个词，没有一个词落在文件结尾之后）。其他采样率没有验证过，用之前抽一两处让用户听一下。
+- 识别结果里繁体和简体混着出现（同一个工程里既有“来”也有“來”），检索不做繁简转换。搜不到就换另一种写法，或者只搜其中不受影响的几个字。
+- 缓存只在 Pro Tools 做过转写之后才有内容，也不会随每次保存更新。没转写过的素材 `word_count` 为 0。
+
+```sh
+npm run call -- read_transcripts '{"file_path":"/Volumes/Work/Show/AnalysisData.ptadb","query":"开始"}'
+```
+
+### `read_waveform_cache`
+
+读工程文件夹里的 `WaveCache.wfm`：Pro Tools 画波形用的峰值缓存。
+
+| 参数 | 说明 |
+| --- | --- |
+| `file_path` | 必填。`WaveCache.wfm` 的绝对路径 |
+| `index` / `media_id` / `filename` | 选一个素材，三者只能给一个。都不给就是列清单 |
+| `query` / `offset` / `limit` | 仅列清单时。按文件名过滤、翻页；`limit` 默认 50 |
+| `channels` | 可选。声道号，从 1 起；默认全部 |
+| `start_sample` / `end_sample` | 可选。只看这段范围 |
+| `max_bins` | 可选。每个声道最多返回几个值，默认 400，最大 4000 |
+| `active_above_dbfs` | 可选。−90 到 0 的电平；同时返回峰值达到这个电平的区间 |
+| `min_gap_samples` | 可选。相隔不超过这么多 samples 的有声区间并成一段 |
+
+- 列清单：每个素材的 `index`、`filename`、`media_id`、大小和时间。同名素材可能有多条，这时 `filename` 会报错并列出候选，改用 `index` 或 `media_id`，不要猜。
+- 峰值：每个声道的 `max`、`min` 两个数组（16 位刻度，−32768 到 32767）和 `peak_dbfs`。`window.samples_per_value` 是每个值覆盖多少 samples。缓存只有两档分辨率（256 和 16,384 samples 一格），再粗就是合并出来的。
+- `active_ranges`：按最细的 256-sample 格判断，不受 `max_bins` 影响。可以用来找有声段、判断素材头尾有多少空白。最多返回 500 段，超出时带 `active_ranges_truncated`。
+- **这是峰值，不是响度**。一格里的最大最小值说明这一格里出现过这个峰，不说明在格里的哪个位置。交付用的响度和 true peak 用 `qc_audio_files`。
+- 位置是素材文件内的 samples，换算到时间线的方法同 `read_transcripts`。
+
+```sh
+npm run call -- read_waveform_cache '{"file_path":"/Volumes/Work/Show/WaveCache.wfm","filename":"Boom_01.wav","active_above_dbfs":-50,"min_gap_samples":24000}'
+```
 
 ## 新增的五个工具
 

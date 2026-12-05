@@ -84,7 +84,7 @@ codex mcp list
 | args | 项目内 `scripts/launch.mjs` 的绝对路径，作为一个参数 |
 | cwd（若客户端提供） | 项目目录的绝对路径 |
 
-保存后重连服务；现有会话可能保留旧进程。服务身份应为 `protools-mcp-control`，当前列出 **70 个工具**，其中七项为未实机验证的实验入口。登记成功只证明配置存在，下一步还要实际查询。
+保存后重连服务；现有会话可能保留旧进程。服务身份应为 `protools-mcp-control`，当前列出 **81 个工具**，其中七项为未实机验证的实验入口。登记成功只证明配置存在，下一步还要实际查询。
 
 配置方法已对照本机 CLI 帮助与 [OpenAI Docs 的 MCP 文档](https://developers.openai.com/codex/mcp)核对。本项目使用本机 stdio；`127.0.0.1:31416` 是 Pro Tools 的 PTSL 端口，不能填成远端 MCP 网页地址。
 

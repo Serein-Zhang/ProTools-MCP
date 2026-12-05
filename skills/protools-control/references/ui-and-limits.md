@@ -265,7 +265,10 @@ PTSL 看不到编组，也挂不起编组。编组启用时，对一条轨的静
 | 建总线、建输出、发送与输入设置 | 26.11 原生 Bus 曾不实现；`create_signal_path_experimental` 和 `ui_send_experimental` 为未实机验证的尝试 | 核对每项结果；普通轨道输入修改不由这些工具提供 |
 | 移动/排序已有轨道 | `ui_track_structure_experimental` 为未实机验证的界面流程 | 多轨拖拽不可证明时拒绝 |
 | 完整 Dolby Atmos Object / Bed 工作流 | `ui_atmos_object_experimental` 仅覆盖指定的外部 Renderer Object 路线 | 不涵盖外部 Renderer 设置、Bed 完整路由或音频验收 |
-| 读取自动化曲线 | `get_track_automation_curve` 需 Avid Private API entitlement；HUI 没有可靠的按时间读回 | entitlement 拒绝时停止，不尝试激活或绕过；HUI 写入不是读取替代 |
+| 读取自动化曲线 | `get_track_automation_curve` 需 Avid Private API entitlement；HUI 没有可靠的按时间读回 | entitlement 拒绝时停止，不尝试激活或绕过；HUI 写入不是读取替代。已保存工程文件里的自动化块暂不解码 |
+| 工程变化的实时通知 | Pro Tools 接受事件订阅，但 26.11.1 上实测不投递事件 | `get_session_changes` 比较两次读取；改了又改回去的看不到 |
+| 播放中的位置 | PTSL 只给走带状态和静态的起播位置；编辑窗口的主计数器可经辅助功能读到，但控件标识还没实机确认 | 目前没有工具；需要时让用户报当前位置，或停带后读选区 |
+| 没保存的改动落在哪 | 工程文件只在保存时落盘，自动备份按间隔写完整副本 | `inspect_session_file` 等只读到上次落盘的内容；现状用 `get_*` 工具 |
 | PTSL 读取编组 | 当前 PTSL 不提供组状态 | `ui_get_state` 读取；`track_suspend_groups` 可挂起 |
 | 改工程采样率 | 当前接口未交付 | 新建工程再导入 |
 | MIDI 编辑、速度图 | 不在当前范围 | 无 |

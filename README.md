@@ -103,6 +103,8 @@ oi！帮我装一下 https://github.com/Serein-Zhang/ProTools-MCP ，然后以�
 - 离线曲线统计：`inspect_automation_curve_file` 只接收一个必填的绝对本地 `.json` 路径，不连接 Pro Tools 工程；返回来源、精确标记、曲线元数据、点数/段数、样本和值范围、警告与限制。校验失败会返回无效状态。
 - 播放列表读取分两层且均为只读：`get_track_playlists` 用 `track_id` 或在完整轨道快照中唯一精确匹配的 `track_name` 选轨；`get_playlist_elements` 用 `playlist_id` 或原样交给宿主的 `playlist_name` 选播放列表，名称不保证全工程唯一。元素时间范围须同时提供 `start_time` 和 `end_time`，或都省略；每个值为 `{location,time_type}`，两端使用同一输入单位。分页默认 `offset=0`、`limit=50`，`limit` 最大 500；按实际返回行数推进，满页不代表结束。私有 API 错误仅在目标命令返回 `Failed` + `CannotBeDone` 且宿主提示与授权失败完全匹配时归类为 `private_api_not_enabled`；宿主 `UnsupportedCommand` 单独映射为 `unsupported_command`。MCP 错误为 `isError:true`、`verified:false` 并保留原始 PTSL 明细，不绕过授权。
 - `create_signal_path_experimental` 尝试原生创建：Pro Tools 26.11 的 Bus 曾返回未实现，Object/Bed 要求内置渲染器，不能代替外部 Atmos 映射。另有五个实验界面工作流，覆盖片段增益、发送、插件、轨道结构与外部 Renderer Object；前台操作须先取得用户同意，辅助功能结构不可辨识时停止。`acknowledge_foreground_control`、`acknowledge_unverified_write_semantics`、`acknowledge_host_limitations` 可省略，传入时必须为 `true`；`confirm_audio_processing` 省略默认为同意，明确传 `false` 会拒绝。流程尚未实机验证。`QuitProTools` 始终硬阻止。
+- 读磁盘的五个工具（`inspect_session_file`、`compare_session_files`、`list_session_backups`、`read_transcripts`、`read_waveform_cache`）看到的是文件上次落盘的内容，不含没保存的改动；它们只读，不改任何文件。自动化、插件参数、发送、片段增益、速度不解码。转写里的词位置是素材文件内的 samples，单位只在 48 kHz 素材上核实过。
+- `get_session_changes` 比较的是两次读取：Pro Tools 26.11.1 接受事件订阅但实测不推送，所以改了又改回去的变化看不到。
 - 新工具和参数的说明不等于新增实机验证；离线检查或历史版本记录不代表本轮已在 Pro Tools 实机验证，状态以[验证记录](docs/validation.md)为准。
 - 服务本身不联网，但它读到的轨道名、标记、路径，会经你的智能体发给背后的模型。
 - 独立项目，不是 Avid 官方产品。
@@ -120,11 +122,14 @@ oi！帮我装一下 https://github.com/Serein-Zhang/ProTools-MCP ，然后以�
 | 定位与路由 | 按时间码或样本设置选区；查看和修改轨道主输出 |
 | 改版对位 | 解析 EDL，比较新旧版本，生成 conform 变更清单 |
 | 交付检查 | 响度、true peak、静音段、文件格式 QC，生成交付清单；离线运行，不需要打开 Pro Tools |
+| 存档与历史 | `inspect_session_file` 不开 Pro Tools 直接读已保存的 `.ptx`：轨道与文件夹层级、时间线摆放、片段、素材、标记；`list_session_backups` 列出全部备份并标出哪一份开始不一样；`compare_session_files` 比两个版本，轨道按 ID 配对，分得清改名和增删 |
+| 台词与波形 | `read_transcripts` 在 Pro Tools 的语音转写缓存里按词或短语检索，给出素材内的位置；`read_waveform_cache` 读波形峰值缓存，找有声段和峰值。都是离线读工程文件夹里的缓存 |
+| 变化跟踪 | `get_session_changes` 报告打开的工程从上次查看到现在变了什么：轨道、状态、标记、选区、走带、片段列表，可选时间线摆放 |
 | 菜单命令 | 执行 PTSL 没有开放的 129 条菜单、窗口和 AudioSuite 命令，包括 RX Connect 发送与渲染 |
 | 推子控制 | 通过虚拟 HUI 控制推子、选择、静音、独奏，播放时实时写入音量自动化（尚未实机验证） |
 | 自动化曲线 | `get_track_automation_curve` 读取、`export_track_automation_curve` 导出；`inspect_automation_curve_file` 离线统计本地 JSON 曲线；`set_track_automation_curve_experimental` 尝试原生写入。在线读写受宿主授权和未明语义限制，值的单位未声明 |
 
-- 当前注册 75 个工具，其中七个是实验工具；它们尚未在 Pro Tools 实机验证，可能因宿主授权或界面结构而拒绝。
+- 当前注册 81 个工具，其中七个是实验工具；它们尚未在 Pro Tools 实机验证，可能因宿主授权或界面结构而拒绝。
 - 对照 Pro Tools 26.11.1 的 168 条 PTSL 命令，161 条有专用工具或动作，7 条继续硬拦截。运行 `npm run ptsl:coverage`，用本机描述符查看每条命令的入口与版本差异。覆盖不代表宿主授权或实机验证。
 </details>
 
@@ -197,7 +202,7 @@ npm run pack-mcpb
 npm run install-skill -- --client codex      # 或 claude、antigravity、omp、agents，多个用逗号隔开
 ```
 
-装完重启客户端。里面有 Pro Tools 的操作逻辑、75 个工具的说明、参数、界面限制和报错对照表。更新仓库或新增工具后，在客户端重装/更新 Skill：重跑 `npm run install-skill -- --client <客户端>`，再重启客户端；加 `--check` 可以看已安装的副本是不是最新的。
+装完重启客户端。里面有 Pro Tools 的操作逻辑、81 个工具的说明、参数、界面限制和报错对照表。更新仓库或新增工具后，在客户端重装/更新 Skill：重跑 `npm run install-skill -- --client <客户端>`，再重启客户端；加 `--check` 可以看已安装的副本是不是最新的。
 
 ### 第一次查询
 

@@ -30,6 +30,8 @@ mkdirSync(stage, { recursive: true });
 
 // 服务运行需要的文件：编译产物、启动脚本、包描述（projectRoot 靠 package.json 定位）、Skill（get_server_status 会给出它的路径）。
 cpSync(join(root, 'dist/src'), join(stage, 'dist/src'), { recursive: true });
+// 编译产物会按相对路径引用 dist/contract 里的命令清单，缺了它服务起不来。
+cpSync(join(root, 'dist/contract'), join(stage, 'dist/contract'), { recursive: true });
 mkdirSync(join(stage, 'scripts'));
 cpSync(join(root, 'scripts/launch.mjs'), join(stage, 'scripts/launch.mjs'));
 cpSync(join(root, 'skills'), join(stage, 'skills'), { recursive: true });
@@ -56,6 +58,14 @@ const snapshot = JSON.parse(readFileSync(join(root, 'test/fixtures/mcp-contract.
 manifest.version = pkg.version;
 manifest.tools = snapshot.tools.map(tool => ({ name: tool.name, description: firstSentence(tool.description ?? '') }));
 writeFileSync(join(stage, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+
+// 打包前从暂存目录把服务模块整个加载一遍：少拷了文件会在这里报错，而不是装进客户端之后才起不来。
+run(process.execPath, ['--input-type=module', '-e',
+  `const { toolDefinitions } = await import(${JSON.stringify(new URL(`file://${join(stage, 'dist/src/server.js')}`).href)});
+   await import(${JSON.stringify(new URL(`file://${join(stage, 'dist/src/service.js')}`).href)});
+   const { offlineToolDefinitions } = await import(${JSON.stringify(new URL(`file://${join(stage, 'dist/src/offline/index.js')}`).href)});
+   const count = toolDefinitions.length + offlineToolDefinitions.length + 1;
+   if (count !== ${snapshot.tools.length}) { console.error('暂存目录里的服务有 ' + count + ' 个工具，接口快照有 ${snapshot.tools.length} 个；先 npm run build'); process.exit(1); }`]);
 
 const out = join(root, `artifacts/protools-mcp-control-${pkg.version}.mcpb`);
 rmSync(out, { force: true });

@@ -12,6 +12,7 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 ## 先在脑子里放好这几件事
 
 - **工程是一个 `.ptx` 加一堆音频文件。** 你的改动都在内存里，Save 之后才落盘。撤销历史是你和用户共用的。
+- **磁盘上的工程文件是上次保存的样子。** `inspect_session_file`、`compare_session_files`、`read_transcripts`、`read_waveform_cache` 读的都是文件，不反映没保存的改动；工程正开着时，现状以 `get_*` 工具为准。
 - **片段列表不是时间线。** 片段列表（Clip List）是素材库，包含没用上的片段；时间线上摆了什么，要用 `get_timeline_clips` 看。
 - **有两个选区。** 时间线选区决定从哪儿播放；编辑选区 = 一段时间 + 若干条轨道，剪切、粘贴、淡变只作用在编辑选区上。界面上高亮的轨道不等于编辑选区里的轨道。
 - **位置用 samples，从工程起点算起。** 工程起始时间码是 `01:00:00:00` 时，sample `0` 就是 `01:00:00:00`。时间码只是标签，会舍入；精确操作一律用 samples。
@@ -85,6 +86,11 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 | 响度、true peak、静音、文件格式 | `qc_audio_files` | 不需要 Pro Tools；需要 ffmpeg |
 | 两版 EDL 对比 | `parse_edl` / `compare_edl` | 只出清单，不动工程 |
 | 交付文件夹清点 | `delivery_manifest` | 文件名规则、缺失、多余、校验和 |
+| 我上次看过之后工程变了什么 | `get_session_changes` | 第一次调用只记基线；默认比走带、选区、轨道、标记、片段列表，加 `sections:["timeline"]` 才比时间线摆放 |
+| 不开 Pro Tools 读一个工程文件 | `inspect_session_file` | 读的是**上次保存**的 `.ptx`，不含未保存的改动；`section`: `summary` / `tracks` / `placements` / `clips` / `media` / `markers` / `io` |
+| 两个工程文件（或备份）差在哪 | `list_session_backups` → `compare_session_files` | 轨道按 ID 配对，能分清改名和增删；不比自动化、插件参数、片段增益 |
+| 哪句台词在哪个素材的什么位置 | `read_transcripts` | 读工程文件夹里的 `AnalysisData.ptadb`；位置是**素材文件内**的 samples，不是时间线位置 |
+| 素材哪里有声音、峰值多大 | `read_waveform_cache` | 读工程文件夹里的 `WaveCache.wfm`；是画波形用的峰值缓存，不是音频本身 |
 | 上面都没有 | `get_capabilities` → `describe_command` → `execute_command` | 不得用通用入口绕过专用实验工具、宿主拒绝或安全阻断 |
 
 每个工具的参数、权限和返回字段见 [工具说明](references/tools.md)。**第一次用某个写工具前，先读它在那份文件里的条目**，不要去翻服务器源码，也不要靠试错猜参数。
@@ -127,7 +133,7 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 ## 参考文件
 
 - [Pro Tools 的逻辑](references/protools-logic.md)：工程、轨道、信号、片段、选区、编辑模式、时间、编组、自动化，以及中英文术语对照。不熟 Pro Tools 时先读。
-- [工具说明](references/tools.md)：75 个工具，逐项说明参数、权限和返回值。
+- [工具说明](references/tools.md)：81 个工具，逐项说明参数、权限和返回值。
 - [配方](references/recipes.md)：整套调用顺序和可以直接抄的参数。
 - [界面与限制](references/ui-and-limits.md)：`ui_*`、`hui_*`、当前需界面处理或后续验证的能力、主机限制。
 - [报错对照](references/errors.md)：看到报错先查这里。

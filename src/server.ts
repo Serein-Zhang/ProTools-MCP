@@ -20,6 +20,7 @@ import { SERVER_VERSION } from './version.js';
 import { experimentalFailure, experimentalToolDefinitions, isExperimentalTool } from './experimental-contract.js';
 import { ExperimentalError } from './experimental-ptsl.js';
 import { addNativeActions, describeNativeActions } from './ptsl-native-actions.js';
+import { changeSections } from './change-tools.js';
 
 export interface ToolService {
   execute(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>>;
@@ -105,6 +106,10 @@ const baseToolDefinitions = [
   { name: 'get_timeline_selection', description: 'Read the current timeline selection without moving it, as timecode and as samples.', schema: z.strictObject({}), read: true },
   { name: 'get_markers', description: 'Read session memory locations with pagination and optional name filter. Positions are samples plus start_timecode/end_timecode. Rows are large; pass fields such as ["number","name","start_time","start_timecode"].', schema: z.strictObject(search), read: true },
   { name: 'get_transport_state', description: 'Read playback/record state without changing it.', schema: z.strictObject({}), read: true },
+  { name: 'get_session_changes', description: 'Report what changed in the open session since the previous call: transport state, timeline selection, tracks added, removed, renamed, reordered or with changed state (mute, solo, record, selection, visibility), memory locations, the clip list and, with section "timeline", clips placed, removed, moved or muted on audio tracks. The first call, and the first call after another session is opened, records a baseline and compares nothing. Use it to see what the user did by hand or to confirm that a write changed only what was intended; Pro Tools does not deliver change events, so this compares two reads. Read-only.',
+    schema: z.strictObject({ sections: z.array(z.enum(changeSections)).min(1).max(changeSections.length).optional().describe('Default transport, selection, tracks, markers, clips. timeline runs a session text export.'),
+      reset: z.boolean().optional().describe('Record a new baseline now and compare nothing.'), keep_baseline: z.boolean().optional().describe('Compare without moving the baseline, so the next call compares against the same moment.'),
+      limit: z.number().int().min(1).max(500).optional().describe('Most rows per list; default 50. Totals are always exact.') }), read: true },
   { name: 'set_timeline_selection', description: 'Set the timeline selection, then read back. Give start_time/end_time in session timecode, or start_sample/end_sample in samples (exact; keeps roll settings; needs stopped transport). Requires navigation permission and exact session path.', schema: z.strictObject({ ...guard, start_time: tc.optional(), end_time: tc.optional(), start_sample: samples.optional(), end_sample: samples.optional() }), read: false },
   { name: 'create_marker', description: 'Create one main-ruler point marker in an unused number, then verify it. Requires markers permission and exact session path. Does not save the session.', schema: z.strictObject({ ...guard, number: markerNumber, name: z.string().min(1).max(256), start_time: tc, comments: z.string().max(999).optional() }), read: false },
   { name: 'edit_marker', description: 'Edit a main-ruler point marker, preserving unspecified fields, then verify it. Requires markers permission and exact session path.', schema: z.strictObject({ ...guard, number: markerNumber, name: z.string().min(1).max(256).optional(), start_time: tc.optional(), comments: z.string().max(999).optional() }), read: false },

@@ -27,6 +27,9 @@
 - [AudioSuite 和 RX](#audiosuite-和-rx)
 - [EDL 对版](#edl-对版)
 - [交付质检](#交付质检)
+- [看工程变了什么](#看工程变了什么)
+- [查存档历史、比两个版本](#查存档历史比两个版本)
+- [找台词、找有声段](#找台词找有声段)
 - [把单声道拼成多声道轨](#把单声道拼成多声道轨)
 - [通用入口的例子](#通用入口的例子)
 - [读备选播放列表](#读备选播放列表)
@@ -620,6 +623,91 @@
 - 规格以用户或交付方给的为准。预设只是三个常见的起点。
 - `report_path` 不要放在交付文件夹里面。
 - 把工具自己的限制一起转告：响度不是对白门限的；每个文件单独测；数字不代表听感。
+
+## 看工程变了什么
+
+**实测**（离线测试；在线只读部分走的是已实测的列表读取）。用户说“我刚改了点东西，你看看”，或者你做完一批写操作想确认没碰别的。
+
+开工时先记一次基线：
+
+<!-- call:get_session_changes -->
+```json
+{}
+```
+
+第一次返回 `baseline:"first_call"`，什么都不比。之后再调：
+
+<!-- call:get_session_changes -->
+```json
+{ "sections": ["tracks", "markers", "timeline"], "limit": 100 }
+```
+
+- `timeline` 要跑一次工程文本导出，轨道多的工程会慢一些；不关心片段摆放就不加。
+- 做一批写操作前后各调一次，`changes` 里出现了你没打算改的东西，就停下来查。
+- 想反复对着同一个起点比（比如看用户一下午总共改了什么），带 `"keep_baseline": true`。
+- 看到的是两次读取之间的净变化；这不是事件记录，改了又改回去的不会出现。
+
+## 查存档历史、比两个版本
+
+**实测**（真实工程的 57 份备份全部能解码；轨道、片段、摆放、标记与同一文件的宿主读回一致）。不需要 Pro Tools 开着。用户问“昨天下午的版本和现在差在哪”“那条轨是什么时候没的”。
+
+<!-- call:list_session_backups -->
+```json
+{ "session_path": "/path/to/MyFilm/MyFilm.ptx", "summarize": true, "limit": 60 }
+```
+
+从返回里找 `counts_changed_from_older:true` 的行，那就是数量发生变化的存档点。挑两份比：
+
+<!-- call:compare_session_files -->
+```json
+{
+  "old_path": "/path/to/MyFilm/Session File Backups/MyFilm.bak.012.ptx",
+  "new_path": "/path/to/MyFilm/MyFilm.ptx",
+  "sections": ["tracks", "placements", "markers"]
+}
+```
+
+要看某个版本里某条轨上具体有什么：
+
+<!-- call:inspect_session_file -->
+```json
+{ "file_path": "/path/to/MyFilm/Session File Backups/MyFilm.bak.012.ptx", "section": "placements", "track": "DX_Boom", "limit": 200 }
+```
+
+- 这些都是存盘时的内容。工程正开着、用户还没保存时，文件比现状旧；现状用 `get_timeline_clips`、`get_track_list`。
+- `backups_newer_than_session` 大于 0 时提醒用户：最后一次保存之后还有自动备份，里面可能有主文件没有的东西。
+- 比较结果只说“哪里不一样”。数量没变不代表没改过：自动化、插件参数、片段增益不在比较范围内。
+- 要恢复旧版本，让用户在 Pro Tools 里打开那份备份另存，或用 `media_command import_data` 把需要的轨道导进来。**不要复制、覆盖或改写这些文件。**
+
+## 找台词、找有声段
+
+**实测**（真实工程：159 个素材、6,464 个词；824 条波形记录全部解码，抽查的 13 万个峰值格与参考实现一致）。不需要 Pro Tools 开着。前提是用户在 Pro Tools 里对素材做过转写。
+
+<!-- call:read_transcripts -->
+```json
+{ "file_path": "/path/to/MyFilm/AnalysisData.ptadb", "query": "开始", "context_words": 8 }
+```
+
+`matches` 里的 `start_sample` 是素材文件内的位置。落到时间线上要再查这个素材被哪个片段用了：
+
+<!-- call:inspect_session_file -->
+```json
+{ "file_path": "/path/to/MyFilm/MyFilm.ptx", "section": "clips", "query": "Boom_01" }
+```
+
+片段的 `source_offset` 是它在素材里的起点，`duration` 是长度；命中的 `start_sample` 落在 `source_offset` 到 `source_offset + duration` 之间，这个片段才包含这句话。时间线位置 = 该片段在 `placements` 里的 `position` + `start_sample` − `source_offset`。
+
+找素材里哪里有声音：
+
+<!-- call:read_waveform_cache -->
+```json
+{ "file_path": "/path/to/MyFilm/WaveCache.wfm", "filename": "Boom_01.wav", "active_above_dbfs": -50, "min_gap_samples": 24000 }
+```
+
+- `filename` 报“多条同名”时，先不带选择器列一次清单，用 `index` 或 `media_id`。
+- 转写文字是机器识别的，会错；`min_score` 低的命中先让用户确认。
+- 波形缓存给的是峰值，判断“有没有声音”够用，判断响度不够。
+- 算出来的时间线位置，第一次用之前让用户在那个位置听一下，确认没算偏。
 
 ## 把单声道拼成多声道轨
 

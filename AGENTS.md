@@ -14,6 +14,8 @@
 | 工具清单与参数 | `src/server.ts`；调用方关心的变化记在 `INTERFACE_CHANGES.md` |
 | 命令归类与权限 | `src/capabilities.ts`、`src/policy.ts` |
 | PTSL 连接 | `src/ptsl.ts`、`src/config.ts`，参数以 `contract/ptsl-contract.json` 为准 |
+| 离线读工程文件与缓存（`.ptx`、备份、`WaveCache.wfm`、`AnalysisData.ptadb`） | `src/offline/ptx.ts`（解码）、`session-file.ts`（三个工具）、`avid-cache.ts`、`transcripts.ts`、`waveform-cache.ts`；测试用的合成文件在 `test/fixtures/session-fixtures.ts`，仓库里不放真实工程。格式依据在研究仓库 `PIP_CODEX_TEST/docs/session-files/` |
+| 会话变化跟踪 | `src/change-tools.ts`（`get_session_changes`，基线存在服务进程内） |
 | 界面桥 / 虚拟 HUI | `src/ui-*.ts`、`src/hui-tools.ts`；原生组件 `native/build.sh` |
 | 验证记录、能力表 | `docs/validation.md`、`docs/capabilities.md` |
 | 没有工具能做、要走 Pro Tools 界面的事（轨道移进文件夹、杜比全景声 Object、多声道导入） | `docs/ui-workflows.md`，动手前先读；I/O 窗口里别按 Esc |

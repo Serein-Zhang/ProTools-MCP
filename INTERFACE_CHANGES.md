@@ -10,6 +10,9 @@
 
 ## 记录
 
+- 2026-12-04 `main` [新增] 六个只读工具，工具总数 75→81，既有工具的名称、参数和权限都没有变。五个离线工具不连 Pro Tools、不需要权限：`inspect_session_file`（读已保存的 `.ptx` 与备份：`section` 为 `summary`/`tracks`/`placements`/`clips`/`media`/`markers`/`io`）、`compare_session_files`（`old_path`、`new_path`，轨道按 ID 配对）、`list_session_backups`（`session_path`，可选 `summarize`）、`read_transcripts`（`AnalysisData.ptadb`，可选 `query` 检索）、`read_waveform_cache`（`WaveCache.wfm`，按 `index`/`media_id`/`filename` 取峰值，可选 `active_above_dbfs`）。
+  它们读到的是文件上次落盘的内容，不含未保存的改动；工程开着时现状仍以 `get_*` 工具为准。`inspect_session_file` 返回的轨道 `id` 与 `get_track_list` 的 ID 相同。转写里的 `start_sample` 是素材文件内的位置，不是时间线位置。
+- 2026-12-04 `main` [新增/流程] `get_session_changes`（只读，无需权限）：报告打开的工程从上一次调用到现在的变化。第一次调用、换工程后的第一次调用和 `reset:true` 只记基线。默认比较 `transport`、`selection`、`tracks`、`markers`、`clips`；`timeline` 需显式列出（会跑一次工程文本导出，只含音频轨）。因 26.11.1 不投递事件，需要“变了什么”时用它，不要依赖 `event_command`。基线存在服务进程里，重启后重记。
 - 2026-12-04 `main` [流程] `create_marker` 读回只比较调用方指定的字段；`edit_marker`、`delete_marker` 支持命名标尺标记，轨道标记仍明确拒绝。
 - 2026-12-04 `main` [改参数] `PollEvents` 的 `params.timeout_ms` 可选，范围为 100–60000 毫秒；到期返回 `events: []`、`timed_out: true`、`timeout_source: "client_deadline"` 和 `waited_ms`。
 - 2026-12-04 `main` [改参数/流程] `SubscribeToEvents` 的 `events` 必须非空，每项需有 `event_id`；轨道事件可传 `track_id`（编码进 `event_data_json`）。26.11.1 实机确认宿主接受 11 种事件订阅，但未观察到事件投递。
