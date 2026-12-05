@@ -65,8 +65,17 @@ const trackSchema = z.union([
   z.strictObject({ ...trackBase, action: z.literal('reorder'), anchor_track_id: text, position: z.enum(['before', 'after']) })
     .refine(value => !value.track_ids.includes(value.anchor_track_id)),
 ]);
-const atmosSchema = z.strictObject({ ...guard, action: z.literal('create_map_and_assign'), track_id: text, output_name: text,
-  object_name: text, renderer_id: z.number().int().min(1).max(128), object_group: text.optional(), acknowledge_track_is_not_lfe: z.literal(true) });
+const atmosSchema = z.union([
+  z.strictObject({ ...guard, action: z.literal('create_map_and_assign'), track_id: text, output_name: text,
+    object_name: text, renderer_id: z.number().int().min(1).max(128), object_group: text.optional(), acknowledge_track_is_not_lfe: z.literal(true) }),
+  // 渲染器里已经建好并映射的对象：只在轨道上选对象并切到对象模式。
+  z.strictObject({ ...guard, action: z.literal('assign_object'), track_id: text, object_name: text, acknowledge_track_is_not_lfe: z.literal(true) }),
+]);
+const atmosPublished = z.strictObject({ ...guard,
+  action: z.enum(['create_map_and_assign', 'assign_object'])
+    .describe('assign_object needs only track_id, object_name and the LFE acknowledgement and uses an Object already defined and mapped on the I/O Renderer page; create_map_and_assign also needs output_name and renderer_id.'),
+  track_id: text, object_name: text, output_name: text.optional(), renderer_id: z.number().int().min(1).max(128).optional(),
+  object_group: text.optional(), acknowledge_track_is_not_lfe: z.literal(true) });
 // MCP 的工具清单要求顶层是 object；上面四个按 action 分支的联合类型直接发布会变成空参数表，
 // 客户端就没法传对象和数组。这里给清单用一份摊平的定义，真正的校验仍由上面的联合类型在调用时完成。
 const clipPublished = z.strictObject({ ...clipBase,
@@ -94,7 +103,7 @@ export const experimentalToolDefinitions = [
   { name: 'ui_send_experimental', description: 'Experimental foreground Send assignment or static level on the selected track and slot. Requires routing permission.', schema: sendSchema, published: sendPublished, read: false, destructive: true },
   { name: 'ui_plugin_experimental', description: 'Experimental foreground insert or parameter operation bound to the selected track, insert slot and plugin. Requires mix permission.', schema: pluginSchema, published: pluginPublished, read: false, destructive: true },
   { name: 'ui_track_structure_experimental', description: 'Experimental foreground move to folder or reorder. Requires tracks and navigation permissions; routing permission is additionally required for routing folder assignment.', schema: trackSchema, published: trackPublished, read: false },
-  { name: 'ui_atmos_object_experimental', description: 'Experimental foreground external Renderer output mapping and Object assignment. Requires routing and navigation permissions and verification that the track is not LFE.', schema: atmosSchema, read: false },
+  { name: 'ui_atmos_object_experimental', description: 'Experimental foreground external Renderer output mapping and Object assignment. Requires routing and navigation permissions and verification that the track is not LFE.', schema: atmosSchema, published: atmosPublished, read: false },
 ] as const;
 export const experimentalToolNames: readonly string[] = experimentalToolDefinitions.map(definition => definition.name);
 export const isExperimentalTool = (name: string): boolean => experimentalToolNames.includes(name);

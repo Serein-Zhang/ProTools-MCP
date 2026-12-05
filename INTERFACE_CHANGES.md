@@ -10,6 +10,7 @@
 
 ## 记录
 
+- 2026-12-05 `main` [新增] `ui_atmos_object_experimental` 新增动作 `assign_object`（`track_id`、`object_name`、`acknowledge_track_is_not_lfe`）：把单声道轨接到 I/O 渲染器页已建好的对象并切到对象模式，读回路径与模式。26.11.2 实机跑通。轨道头没有 Object 列时报 `object_column_not_visible`。
 - 2026-12-05 `main` [流程] `hui_set_fader` 的核对容差从 32 放宽到 64：Pro Tools 回显的推子位置只有 512 级（32 的整数倍），与请求值最多差 48。`hui_get_state` 未连接时的说明补上“接收列表里没有端口就先在 MIDI 输入设备里启用”和“多个 HUI 各管 8 条”。
 - 2026-12-05 `main` [流程] `session_command create` 没给 `is_cloud_project` 时自动补 `false`（26.11.2 缺这个字段只回“UnknownError: is_cloud_project”），结果带 `defaulted`；新建后工程名与 `<位置>/<名称>/<名称>.ptx` 一致且文件在盘上才 `verified:true`；`close` 之后确认没有工程打开即 `verified:true`。
 - 2026-12-05 `main` [流程] `ui_send_experimental` 与 `ui_plugin_experimental` 已在 26.11.2 中文界面实机跑通（发送：assign 总线/输出、`new_aux`、`read_level`、`set_level`；插件：insert、remove、open、read_parameter、set_parameter）。前提：编辑窗口显示发送栏。新错误码 `send_slot_not_visible`、`insert_slot_not_visible`（轨道太矮，调高后重试）。`set_level` 的 `db` 写入按 0.1 dB 原始格逐步逼近，不在格上的值落到最近一格并报 `readback_mismatch`。`new_aux` 读回新增 `new_aux_track`，与 `slot_assignment` 都 matched 才 `verified`。`plugin_name` 可写不带格式后缀的名字，同名多格式时写完整菜单项文字。

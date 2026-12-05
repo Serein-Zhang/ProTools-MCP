@@ -158,6 +158,10 @@ struct WorkflowRequest {
                 if action == "reorder" && !["before", "after"].contains(arguments["position"] as? String ?? "") { throw WorkflowIssue("invalid_request") }
             default: throw WorkflowIssue("invalid_request")
             }
+        } else if action == "assign_object" {
+            guard workflowKeys(arguments, ["action", "track_id", "object_name", "acknowledge_track_is_not_lfe"]),
+                  arguments["track_id"] as? String == ids[0], workflowText(arguments["object_name"]) != nil,
+                  workflowBool(arguments["acknowledge_track_is_not_lfe"]) == true, evidence.count == 2 else { throw WorkflowIssue("invalid_request") }
         } else {
             guard action == "create_map_and_assign", workflowKeys(arguments, ["action", "track_id", "output_name", "object_name", "renderer_id", "acknowledge_track_is_not_lfe"], ["object_group"]),
                   arguments["track_id"] as? String == ids[0], workflowText(arguments["output_name"]) != nil, workflowText(arguments["object_name"]) != nil,

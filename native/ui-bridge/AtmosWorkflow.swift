@@ -6,6 +6,7 @@ func runAtmosWorkflow(_ run: WorkflowRun) throws -> WorkflowRecord {
               values.allSatisfy({ $0.doubleValue.isFinite && $0.doubleValue.rounded() == $0.doubleValue && $0.intValue >= 1 && $0.intValue <= 128 }) else { return nil }
         return values
     }
+    if run.request.arguments["action"] as? String == "assign_object" { return try runAssignObject(run) }
     let args = run.request.arguments, outputName = args["output_name"] as! String, objectName = args["object_name"] as! String
     let rendererID = args["renderer_id"]!
     run.details = ["track_id": args["track_id"]!, "output_name": outputName, "object_name": objectName, "renderer_id": rendererID]
@@ -153,4 +154,56 @@ func runAtmosWorkflow(_ run: WorkflowRun) throws -> WorkflowRecord {
     run.mark("renderer_mapping", "matched", ["object_name": objectName, "renderer_id": rendererID, "output_name": outputName])
     run.mark("track_main_outputs", "unavailable")
     return run.finish(required: ["output_path", "renderer_mapping", "track_object_path", "track_object_mode"])
+}
+
+/// 26.11.2 中文界面实测：轨道头的 Object 组里，“对象输出路径选择”（obna）的值是对象名或“无对象”，菜单项是“对象名 (单声道)”；
+/// “总线/对象切换”（obbt）在对象模式下值为 "object selected"，总线模式下为空。对象本身要已在 I/O ▸ 渲染器页建好并映射。
+func runAssignObject(_ run: WorkflowRun) throws -> WorkflowRecord {
+    let objectName = run.request.arguments["object_name"] as! String
+    run.details = ["track_id": run.request.arguments["track_id"]!, "object_name": objectName]
+    guard let selector = try run.optional(WorkflowQuery("track_popup", ["AXPopUpButton"], ["obna", "Object Output Path", "对象输出路径选择"])),
+          let toggle = try run.optional(WorkflowQuery("track", ["AXButton", "AXCheckBox"], ["obbt", "Bus/Object", "总线/对象切换"])) else { throw WorkflowIssue("object_column_not_visible") }
+    func objectMode(_ value: Any?) -> Bool? {
+        if let flag = value as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() { return flag.boolValue }
+        guard let text = value as? String else { return nil }
+        return text.lowercased().contains("object")
+    }
+    let before = try run.observe(selector) as? String
+    run.details["object_before"] = before ?? NSNull()
+    var changed = false
+    if before != objectName {
+        changed = true
+        try run.press(selector, phase: "open_window", effect: "navigation", key: "open-object-menu")
+        do {
+            // 实测对象菜单要过一会儿才出现，最多等 1.5 秒。
+            let query = WorkflowQuery("destination_item", ["AXMenuItem"], [objectName], parent: selector.id)
+            let until = Date().addingTimeInterval(1.5)
+            var found = try run.optional(query)
+            while found == nil && Date() < until { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05)); found = try run.optional(query) }
+            guard let item = found else { throw WorkflowIssue("target_not_found") }
+            try run.press(item, phase: "assign_object", effect: "target", key: "object-path")
+        } catch {
+            // 菜单已经展开但没有这个对象：重选原值把菜单收起来（等于什么都没改）。
+            if let original = before, let same = try? run.optional(WorkflowQuery("destination_item", ["AXMenuItem"], [original], parent: selector.id)) {
+                try? run.press(same, phase: "close_popup", effect: "navigation", key: "object-path:restore")
+            } else { run.dismissMenus() }
+            throw error
+        }
+        let until = Date().addingTimeInterval(2.0)
+        while (try run.observeAfterSelectionChange(selector) as? String) != objectName && Date() < until { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) }
+    }
+    // 选对象、切模式后 Pro Tools 会重建轨道头，读回按源轨名找回控件，读不到就限时重读。
+    guard let path = try run.observeAfterSelectionChange(selector) as? String else { run.mark("track_object_path", "unavailable"); throw WorkflowIssue("readback_unavailable") }
+    guard path == objectName else { run.mark("track_object_path", "mismatch", ["value": path]); throw WorkflowIssue("readback_mismatch") }
+    run.mark("track_object_path", "matched", ["object_name": path])
+    if objectMode(try run.observe(toggle)) != true {
+        changed = true
+        try run.press(toggle, phase: "switch_object_mode", effect: "target", key: "object-mode")
+        let until = Date().addingTimeInterval(2.0)
+        while objectMode(try run.observeAfterSelectionChange(toggle)) != true && Date() < until { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) }
+    }
+    guard let mode = objectMode(try run.observeAfterSelectionChange(toggle)) else { run.mark("track_object_mode", "unavailable"); throw WorkflowIssue("readback_unavailable") }
+    guard mode else { run.mark("track_object_mode", "mismatch"); throw WorkflowIssue("readback_mismatch") }
+    run.mark("track_object_mode", "matched", ["mode": "object"])
+    return run.finish(already: !changed, required: ["track_object_path", "track_object_mode"])
 }

@@ -1,6 +1,6 @@
 # Pro Tools 界面工作流与历史手工路线
 
-五个 `ui_*_experimental` 工作流尝试片段增益、发送、插件、轨道结构和外部 Renderer Object。其中发送、插件、轨道结构已在 26.11.2 中文界面实机跑通；片段增益（片段不在辅助功能树里）和 Renderer Object 还没有。按用户已交代的任务直接做；前台切换和实际结果在完成后汇报。仍要求精确工程路径、走带停止且未录音待命。原生请求期间持操作锁、每次只发送一次并尝试读回；结果未知或超时不要重发。辅助功能结构不足时拒绝，不能通过任意坐标或脚本绕过。`acknowledge_foreground_control`、`acknowledge_unverified_write_semantics`、`acknowledge_host_limitations` 可省略，传入时必须为 `true`；`confirm_audio_processing` 省略默认同意，明确 `false` 会拒绝；`acknowledge_track_is_not_lfe` 保留用于核实轨道是否为 LFE 的事实性输入。这些流程尚未实机验证。下文保留 26.11 的手工路线。
+五个 `ui_*_experimental` 工作流尝试片段增益、发送、插件、轨道结构和外部 Renderer Object。其中发送、插件、轨道结构，以及 Renderer Object 的 `assign_object`（轨道接已有对象）已在 26.11.2 中文界面实机跑通；片段增益（片段不在辅助功能树里）和 `create_map_and_assign`（在 I/O 里新建对象与映射）还没有。按用户已交代的任务直接做；前台切换和实际结果在完成后汇报。仍要求精确工程路径、走带停止且未录音待命。原生请求期间持操作锁、每次只发送一次并尝试读回；结果未知或超时不要重发。辅助功能结构不足时拒绝，不能通过任意坐标或脚本绕过。`acknowledge_foreground_control`、`acknowledge_unverified_write_semantics`、`acknowledge_host_limitations` 可省略，传入时必须为 `true`；`confirm_audio_processing` 省略默认同意，明确 `false` 会拒绝；`acknowledge_track_is_not_lfe` 保留用于核实轨道是否为 LFE 的事实性输入。这些流程尚未实机验证。下文保留 26.11 的手工路线。
 
 来源：2026-11-26 在 Pro Tools 26.11 上实测（外部 Dolby Atmos Renderer，经 Dolby Audio Bridge 连接），以及 2026-11-28 一次 GPT 会话里踩到的坑。界面标签是中文版 Pro Tools 的原文。
 

@@ -61,7 +61,7 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 | 发送与静态电平（实验） | `ui_send_experimental` | `routing`；源轨必须已经是唯一选中轨，编辑窗口要显示发送栏。分配总线/输出、新建辅助轨、读写电平已在 26.11.2 实机跑通 |
 | 插入与插件参数（实验） | `ui_plugin_experimental` | `mix`；源轨必须已经是唯一选中轨。插入、移除、打开窗口、读写参数已在 26.11.2 实机跑通；参数是滑块原始值，不是物理单位 |
 | 移动或重排已有轨道（实验） | `ui_track_structure_experimental` | `tracks` 与 `navigation`，路由分配另需 `routing`；无法证明多轨拖动时拒绝 |
-| 外部 Renderer Object（实验） | `ui_atmos_object_experimental` | `routing` 与 `navigation`；`acknowledge_track_is_not_lfe:true` 是核实轨道非 LFE 的事实性输入，独立检查外部 Renderer |
+| 外部 Renderer Object（实验） | `ui_atmos_object_experimental` | `routing` 与 `navigation`；`acknowledge_track_is_not_lfe:true` 是核实轨道非 LFE 的事实性输入。对象已在 I/O ▸ 渲染器页建好并映射时用 `assign_object`（26.11.2 实机跑通）；还要新建对象和映射时用 `create_map_and_assign`（未实机验证） |
 | 查主输出、查总线使用 | `get_track_outputs`（多条用 `track_ids`）/ `get_signal_paths` | 输出是 ID，不是名字；两者只能并排对照 |
 | 改主输出 | `set_track_outputs` / `clear_track_outputs` | 未激活的轨要 `activate_temporarily:true`；建不了总线 |
 | 选轨道 | `select_tracks` | `mode`: `replace` / `add` / `subtract` |
@@ -99,7 +99,7 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 | 把已有轨道移进文件夹、移出文件夹、给已有轨道排序 | `ui_track_structure_experimental`：`move_to_new_folder`、`move_to_folder`、`move_to_top_level` 已实机跑通（26.11.2 中文界面，后两者走轨道右键菜单，可一次移多条）；轨道在折叠的文件夹里时先用 `set_track_state` 的 `open` 展开。`reorder` 做不到，发送前以 `reorder_unavailable` 拒绝：请用户在轨道列表里手动拖 |
 | 新建轨道并指定位置 | `create_tracks` 支持 `TIPoint_Before` / `After` / `First` / `Last`；四种位置在 26.11.2 上都实机建过并读回一致（根层级的音频轨和基础文件夹）；锚点在文件夹里的 `Before` 没单独测 |
 | 建总线、建发送、调发送电平 | 原生建总线（`create_signal_path_experimental`）在 26.11 返回未实现；用 `ui_send_experimental` 的 `new_aux` 一步建辅助轨、总线和发送。发送电平按 0.1 dB 原始格逼近，不在格上的值会落到最近一格并报不符 |
-| 杜比全景声完整 Object / Bed 路由 | `ui_atmos_object_experimental` 是未实机验证的外部 Renderer Object 流程，不修改外部 Renderer 输入表，也不证明实际音频通断 |
+| 杜比全景声完整 Object / Bed 路由 | 轨道接已有对象用 `assign_object`（已实测）；新建对象与映射的 `create_map_and_assign` 未实机验证。都不修改外部 Renderer 自身的输入表，也不证明实际音频通断 |
 | 挂插件、调插件参数 | `ui_plugin_experimental` 只处理准确轨/槽和可辨识的参数控件；参数值是插件界面滑块的原始步进值，换算成 dB/Hz 做不到；`get_session_report` 仍可读插件名称 |
 | 读轨道自动化曲线 | 做不到：读断点的 PTSL 命令要 Avid Private API，普通 Pro Tools 不开放；`hui_get_state` 只能读当前推子位置，不是按时间的曲线 |
 | 写轨道自动化曲线 | 只有 `hui_write_fader_ramp` 实时写音量（Touch / Latch + 播放）；写断点的 PTSL 命令要 Avid Private API，已不提供 |

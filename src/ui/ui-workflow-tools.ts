@@ -34,7 +34,7 @@ function requiredAxes(tool: string, action: unknown): string[] {
   if (tool === 'ui_plugin_experimental') return action === 'insert' || action === 'remove' ? ['insert_slot']
     : action === 'open' ? ['insert_slot', 'plugin_window'] : ['insert_slot', 'plugin_window', 'parameter'];
   if (tool === 'ui_track_structure_experimental') return action === 'reorder' ? ['track_parent', 'track_order'] : ['track_parent'];
-  return ['output_path', 'renderer_mapping', 'track_object_path', 'track_object_mode'];
+  return action === 'assign_object' ? ['track_object_path', 'track_object_mode'] : ['output_path', 'renderer_mapping', 'track_object_path', 'track_object_mode'];
 }
 const axis = (status: string, evidence?: Row): Row => evidence ? { status, evidence } : { status };
 const selected = (track: Row): boolean => explicit(rec(track.track_attributes).is_selected);

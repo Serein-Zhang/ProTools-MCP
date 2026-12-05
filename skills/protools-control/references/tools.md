@@ -68,7 +68,11 @@
 
 ### `ui_atmos_object_experimental`
 
-需 `routing`、`navigation`、前台确认，动作 `create_map_and_assign` 给 `track_id`、`output_name`、`object_name`、1–128 的 `renderer_id`、可选 `object_group` 和 `acknowledge_track_is_not_lfe:true`。仅针对可辨识的单声道轨和外部 Renderer；不会更改 Renderer 自身输入表，不证明声道通断或响度。
+需 `routing`、`navigation`、前台确认。
+
+`assign_object` 给 `track_id`、`object_name`、`acknowledge_track_is_not_lfe:true`：在轨道头 Object 列的“对象输出路径选择”里选这个对象，再按“总线/对象切换”切到对象模式，读回路径与模式（对象模式下按钮值为 `object selected`）。前提：对象已在 I/O ▸ 渲染器页建好并映射到输出，编辑窗口显示 Object 列（查看 ▸ 编辑窗口视图 ▸ 对象）。2026-12-05 在 26.11.2 中文界面、外部渲染器已连接时实测：重复分配、改分配到另一个对象、总线模式轨新分配，均 `verified`。菜单项带格式后缀（如“OBJ_FX_4 (单声道)”），`object_name` 写不带后缀的名字即可。没有“取消对象”的动作。
+
+`create_map_and_assign` 给 `track_id`、`output_name`、`object_name`、1–128 的 `renderer_id`、可选 `object_group` 和 `acknowledge_track_is_not_lfe:true`。仅针对可辨识的单声道轨和外部 Renderer；不会更改 Renderer 自身输入表，不证明声道通断或响度。
 
 ## 通用约定
 
