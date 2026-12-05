@@ -152,6 +152,7 @@
 
 | 现象 | 原因 | 怎么办 |
 | --- | --- | --- |
+| `Request refused. Use the RegisterConnection command first.` | Pro Tools 重启过或重开了工程，原来的连接登记失效 | 这一次调用失败后连接会自动重新登记；读操作再调一次即可，写操作先 `get_session_info` 确认状态再决定 |
 | `RegisterConnection: deadline exceeded` | Pro Tools 没开、还在启动、正卡在对话框上、或正忙着加载工程 | 问用户 Pro Tools 的状态。不是工具坏了 |
 | `ECONNREFUSED` / `UNAVAILABLE` | PTSL 端口没人听：Pro Tools 没运行 | 请用户打开 Pro Tools |
 | `get_server_status` 正常，`get_session_info` 失败 | 服务活着，Pro Tools 没连上 | 同上 |

@@ -247,7 +247,8 @@ private let specs: [Spec] = [
     Spec("trim_end", [["Edit", "Trim", "End to Insertion"], ["编辑", "修整", "末端到插入点"], ["编辑", "修整片段", "末端到插入点"]]),
     Spec("fade_start", [["Edit", "Fades", "Fade to Start"], ["编辑", "淡变", "淡变到始端"]]),
     Spec("fade_end", [["Edit", "Fades", "Fade to End"], ["编辑", "淡变", "淡变到末端"]]),
-    Spec("clip_mute", [["Edit", "Mute"], ["Edit", "Unmute"], ["编辑", "静音"], ["编辑", "取消静音"]]),
+    // 26.11.2 中文界面实机：菜单项叫“静音片段”，已静音时变成“对片段取消静音”。
+    Spec("clip_mute", [["Edit", "Mute Clips"], ["Edit", "Unmute Clips"], ["Edit", "Mute"], ["Edit", "Unmute"], ["编辑", "静音片段"], ["编辑", "对片段取消静音"], ["编辑", "取消静音片段"], ["编辑", "静音"], ["编辑", "取消静音"]]),
     Spec("clip_gain_line", [["View", "Clip", "Clip Gain Line"], ["查看", "片段", "片段增益线"]], toggle: true),
     Spec("clip_gain_info", [["View", "Clip", "Clip Gain Info"], ["查看", "片段", "片段增益信息"]], toggle: true),
     Spec("clip_gain_bypass", [["Clip", "Clip Gain", "Bypass"], ["片段", "片段增益", "忽略"], ["片段", "片段增益", "旁通"], ["片段", "片段增益", "直通"]], toggle: true),
@@ -311,7 +312,7 @@ private let specs: [Spec] = [
     Spec("import_video", [["File", "Import", "Video..."], ["文件", "导入", "视频..."]]),
     Spec("export_aaf", [["File", "Export", "Selected Tracks as AAF/OMF..."], ["File", "Export", "Selected Tracks as New AAF/OMF..."], ["文件", "导出", "所选轨道为新的AAF/OMF..."]]),
     Spec("export_tracks", [["File", "Export", "Selected Tracks as New Session..."], ["文件", "导出", "所选轨道为新的工程..."]]),
-    Spec("save_copy", [["File", "Save Copy In..."], ["文件", "储存副本到..."], ["文件", "保存副本于..."]]),
+    Spec("save_copy", [["File", "Save Copy In..."], ["文件", "工程副本保存位置..."], ["文件", "储存副本到..."], ["文件", "保存副本于..."]]),
     Spec("rename_clip", [["Clip", "Rename..."], ["片段", "重命名..."]]),
     Spec("scroll_track", [["Track", "Scroll to Track..."], ["轨道", "滚屏到轨道..."], ["轨道", "滚动到轨道..."]]),
     Spec("session_setup", [["Setup", "Session..."], ["设置", "工程..."]]),

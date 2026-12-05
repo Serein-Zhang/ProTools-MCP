@@ -79,7 +79,7 @@ node scripts/launch.mjs
 | `get_transport_state` | 播放状态和录音待命状态 | 只读 |
 | `set_timeline_selection` | 设置选区并读回检查 | `navigation` |
 | `create_marker` / `edit_marker` / `delete_marker` | 单个主标尺点标记操作并读回检查 | `markers` |
-| `play` / `stop` | 按当前状态播放或停止；拒绝录音待命/录音状态 | `transport` |
+| `play` / `stop` | 按当前状态播放或停止；`play` 在录音待命/录音状态下拒绝，`stop` 从任何状态停下走带（包括结束正在进行的录音，已录内容保留） | `transport` |
 | `rename_clip` | 从新鲜 Clip List ID 定位唯一预期名称、改名并读回；不重命名源文件 | `editing` |
 | `edit_timeline` | 将剪切/复制/粘贴/清除/trim/repeat 等操作绑定到预期样本选区和编辑轨道 IDs | `editing` |
 | `spot_clips` | 将已知 Clip List IDs 放置到指定音轨 ID 的样本位置；结果需另查时间线 | `editing` |

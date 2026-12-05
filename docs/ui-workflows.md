@@ -13,7 +13,7 @@
 
 ## 把已有轨道放进文件夹
 
-- PTSL 没有“把轨道移进文件夹”的命令。`create_tracks` 能建 `TType_RoutingFolder` / `TType_BasicFolder`，但不能把已有轨道移进去；直接建在文件夹里的轨道也不会自动接到文件夹总线上。`ui_invoke` 没有这条固定命令，`ui_track_structure_experimental` 可在结构可辨识时尝试，尚未实机验证。
+- PTSL 没有“把轨道移进文件夹”的命令。`create_tracks` 能建 `TType_RoutingFolder` / `TType_BasicFolder`，但不能把已有轨道移进去；直接建在文件夹里的轨道也不会自动接到文件夹总线上。`ui_invoke` 没有这条固定命令，`ui_track_structure_experimental` 的 `move_to_new_folder` 已在 26.11.2 中文界面实机跑通（基本文件夹、立体声路由文件夹、多轨）；`move_to_folder` 走轨道右键菜单的“移动...”子菜单，也已实机跑通（单轨、多轨进已有基本文件夹）；重排仍靠拖拽，轨道行不可见时拒绝。
 - 界面路线：先用 `select_tracks` 选中这些轨道，然后点轨道菜单里的“移动至新文件夹...”，在弹出的“移动到新文件夹”对话框里选路由文件夹和格式（勾着“将轨道分配至新文件夹”），再确认。
 - 这个对话框收不到后台输入（2026-11-28 实测），手工路线只能在前台操作。
 - 在界面里改完路由后，`get_track_outputs` 头几秒可能还是旧值，过一会儿再读一次。

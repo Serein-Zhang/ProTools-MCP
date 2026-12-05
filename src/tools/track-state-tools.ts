@@ -152,7 +152,10 @@ export class TrackStateTools {
     const actual = this.findTrack(after, id);
     if (actual.name !== target.name || this.effectiveTrackState(actual, state.attribute) !== args.enabled) throw new Error('Track state readback did not match; inspect Pro Tools before retrying');
     const otherBefore = { ...rec(target.track_attributes) }; const otherAfter = { ...rec(actual.track_attributes) };
-    for (const key of [state.attribute, ...(folderToggle ? selection : [])]) { delete otherBefore[key]; delete otherAfter[key]; }
+    // 26.11.2 实机：轨道待录会让 Pro Tools 自己把输入监听置为 TAState_SetImplicitly，取消待录时再清掉。
+    // 这是待录本身的一部分，不算连带改动。
+    const recordImplied = state.attribute === 'is_record_enabled' ? ['is_input_monitoring_on'] : [];
+    for (const key of [state.attribute, ...(folderToggle ? selection : []), ...recordImplied]) { delete otherBefore[key]; delete otherAfter[key]; }
     if (!isDeepStrictEqual(otherBefore, otherAfter)) throw new Error(`Collateral changes detected in other attributes of track ID ${id}. No automatic rollback was attempted.`);
     if (folderToggle && selection.some(k => !isDeepStrictEqual(rec(target.track_attributes)[k], rec(actual.track_attributes)[k]))) {
       this.context.pushWarning({ code: 'FOLDER_SELECTION_CHANGED', message: 'Opening or closing the folder changed its own selection state', track_ids: [id] });

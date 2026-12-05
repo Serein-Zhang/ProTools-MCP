@@ -188,6 +188,8 @@ protocol WorkflowHost {
     func prepareSet(_ request: WorkflowRequest, _ node: WorkflowNode, _ value: Any) throws -> () throws -> Void
     func prepareDrag(_ request: WorkflowRequest, _ source: WorkflowNode, _ destination: WorkflowNode, _ position: String) throws -> () throws -> Void
     func checkPoint(_ request: WorkflowRequest, _ clip: WorkflowNode, _ point: WorkflowNode, _ sample: String) throws
+    // Best effort: close a popup menu this workflow left open. Must never act while any dialog is open.
+    func dismissMenus(_ request: WorkflowRequest)
 }
 final class WorkflowRun {
     let request: WorkflowRequest
@@ -211,6 +213,18 @@ final class WorkflowRun {
             foregroundEffect = changed
             stages.append(["phase": "activate", "effect": "foreground", "status": changed ? "acknowledged" : "not_needed"])
         } catch { foregroundEffect = NSNull(); stages.append(["phase": "activate", "effect": "foreground", "status": "uncertain"]); throw WorkflowIssue("context_not_safe", uncertain: true) }
+        // 26.11.2 实机：刚切到前台的一小段时间里菜单状态还没稳定，会话令牌会短暂读不到。
+        // 只在确实切过前台时等一等，且只容忍“会话读不到”和“焦点还没落定”这两种情况；这时还没有发出任何操作。
+        if foregroundEffect as? Bool == true {
+            let until = Date().addingTimeInterval(1.2)
+            while true {
+                do { try guardContext(); break }
+                catch let issue as WorkflowIssue where (issue.code == "session_changed" || issue.code == "context_not_safe") && Date() < until {
+                    RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+                }
+            }
+            return
+        }
         try guardContext()
     }
     func locate(_ query: WorkflowQuery) throws -> WorkflowNode {
@@ -243,6 +257,7 @@ final class WorkflowRun {
         try guardContext()
         return dialog
     }
+    func dismissMenus() { host.dismissMenus(request) }
     func own(_ node: WorkflowNode) { owned = node.id }
     func releaseOwned() { owned = nil }
     func mark(_ axis: String, _ status: String, _ evidence: WorkflowRecord? = nil) {
@@ -260,6 +275,12 @@ final class WorkflowRun {
             else { dispatch = try host.preparePress(request, node) }
             try host.requireStoppedUnarmed(request)
             try dispatch()
+            if value != nil {
+                // 26.11.2 实机：往文本框里输入（尤其是中文）之后，键盘焦点会短暂读不到。等它落定再继续；
+                // 这里不抛错，落不定的话下一步自己的上下文检查会拒绝。
+                let until = Date().addingTimeInterval(0.8)
+                while (try? guardContext()) == nil && Date() < until { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05)) }
+            }
             if effect == "target" { targetConfirmed += 1 }
             if phase == "open_window" || phase == "open_dialog" { foregroundEffect = true }
             stages.append(["phase": phase, "effect": effect, "status": "acknowledged"])
@@ -334,10 +355,23 @@ func workflowChoose(_ run: WorkflowRun, _ node: WorkflowNode, labels: [String], 
     if labels.contains(before) { return false }
     guard node.role == "AXPopUpButton" else { throw WorkflowIssue("unsupported_ui_structure") }
     try run.press(node, phase: "open_window", effect: "navigation", key: key + ":open")
-    let item = try run.locate(WorkflowQuery("popup_leaf", ["AXMenuItem"], labels, parent: node.id))
+    let item: WorkflowNode
+    do { item = try run.locate(WorkflowQuery("popup_leaf", ["AXMenuItem"], labels, parent: node.id)) }
+    catch {
+        // 菜单已经展开但没有要的那一项：重选原来的值把菜单收起来（等于什么都没改），不把展开的菜单留在屏幕上。
+        if let same = try? run.optional(WorkflowQuery("popup_leaf", ["AXMenuItem"], [before], parent: node.id)) {
+            try? run.press(same, phase: "close_popup", effect: "navigation", key: key + ":restore")
+        }
+        throw error
+    }
     try run.press(item, phase: phase, effect: effect, key: key + ":select")
-    guard let after = try run.observe(node) as? String, labels.contains(after) else { throw WorkflowIssue("readback_mismatch") }
-    return true
+    // 选完后菜单收起、按钮换值需要一点时间。
+    let until = Date().addingTimeInterval(0.8)
+    while true {
+        if let after = try run.observe(node) as? String, labels.contains(after) { return true }
+        guard Date() < until else { throw WorkflowIssue("readback_mismatch") }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+    }
 }
 
 /// 走带按钮是否点亮。布尔值按原样；字符串里带 "selected" 一词算点亮（26.11.2 播放键实测），

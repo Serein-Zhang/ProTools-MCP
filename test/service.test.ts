@@ -818,6 +818,24 @@ test('track state tools enforce permission by requested property before RPC', as
   assert.equal(f.calls.length, 0);
 });
 
+test('record-enabling a track accepts the input monitoring Pro Tools switches on with it', async () => {
+  // 26.11.2 实机：轨道待录时 Pro Tools 自己把 is_input_monitoring_on 置为 TAState_SetImplicitly。
+  const f = new Fixture();
+  const catalog: CatalogAccess = { ...catalogFixture(), getCommand: () => ({ id: 98, name: 'SetTrackRecordEnableState', aliases: [], evidence: 'descriptor-only' as const }), validateRequest: (_name: string, body: Row) => body };
+  const s = new ProToolsService(f, { catalog, permissions: ['recording', 'mix'] });
+  const attributes = f.tracks[0]!.track_attributes as Row;
+  attributes.is_record_enabled = false; attributes.is_input_monitoring_on = 'TAState_None';
+  f.genericHook = command => {
+    if (command.name === 'SetTrackRecordEnableState') { attributes.is_record_enabled = true; attributes.is_input_monitoring_on = 'TAState_SetImplicitly'; }
+  };
+  const args = { expected_session_path: sessionPath, track_id: '1', state: 'record_enabled', enabled: true };
+  assert.equal((await s.execute('set_track_state', args)).verified, true);
+  // 其他状态不享受这个豁免：静音时输入监听跟着变仍然算连带改动。
+  attributes.is_input_monitoring_on = 'TAState_None';
+  f.hook = command => { if (command === 'SetTrackMuteState') attributes.is_input_monitoring_on = 'TAState_SetImplicitly'; };
+  await assert.rejects(s.execute('set_track_state', { ...args, state: 'mute' }), /Collateral changes detected in other attributes/);
+});
+
 test('all added mutation families reject missing permissions before RPC', async () => {
   const f = new Fixture(), s = new ProToolsService(f);
   for (const [name, args] of [

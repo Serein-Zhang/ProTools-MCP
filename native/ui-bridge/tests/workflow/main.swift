@@ -54,6 +54,7 @@ final class FakeHost: WorkflowHost {
             if changeAfterWrite { blocked = true }
         }
     }
+    func dismissMenus(_ request: WorkflowRequest) {}
     func prepareDrag(_ request: WorkflowRequest, _ source: WorkflowNode, _ destination: WorkflowNode, _ position: String) throws -> () throws -> Void {
         return { [self] in writes.append("drag") }
     }
@@ -259,6 +260,7 @@ final class AtmosFixtureHost: WorkflowHost {
             values[node.id] = value
         }
     }
+    func dismissMenus(_ request: WorkflowRequest) {}
     func prepareDrag(_ request: WorkflowRequest, _ source: WorkflowNode, _ destination: WorkflowNode, _ position: String) throws -> () throws -> Void {
         return { [self] in writes.append("drag") }
     }
@@ -307,6 +309,7 @@ final class PluginFixtureHost: WorkflowHost {
             writes.append(node.id); targetWrites.append(node.id)
         }
     }
+    func dismissMenus(_ request: WorkflowRequest) {}
     func prepareDrag(_ request: WorkflowRequest, _ source: WorkflowNode, _ destination: WorkflowNode, _ position: String) throws -> () throws -> Void {
         return { [self] in writes.append("drag") }
     }

@@ -160,6 +160,15 @@ export class WorkflowTools {
       const audioProblems = importAudioProblems(params);
       if (audioProblems.length) throw new Error(`Audio import is incomplete; nothing was sent:\n- ${audioProblems.join('\n- ')}`);
     }
+    // 26.11.2 实机：这两条命令的目录参数不带结尾的斜杠时，Pro Tools 直接报内部断言
+    // （Sys_FileLocMacOS.cpp line 127）而不是参数错误。发送前补上。
+    const directoryFields = command === 'ExportSelectedTracksAsAAFOMF'
+      ? ['container_file_location', 'asset_file_location', 'containerFileLocation', 'assetFileLocation']
+      : command === 'ExportClipsAsFiles' ? ['file_path', 'filePath'] : [];
+    for (const field of directoryFields) {
+      const value = (params as Row)[field];
+      if (typeof value === 'string' && value.length && !value.endsWith('/')) (params as Row)[field] = `${value}/`;
+    }
     const importNotes = command === 'Import' ? await importAudioNotes(params) : [];
     // Creation/opening can operate from an explicitly confirmed no-session state.
     if (args.expected_session_path !== null) { validPath(args.expected_session_path); await this.context.requireStopped(); }

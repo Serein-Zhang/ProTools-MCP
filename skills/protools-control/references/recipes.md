@@ -416,7 +416,36 @@
 
 ### 导出 AAF、导出片段
 
-**结构。** 两者都作用在“当前选中的轨 / 选中的片段”上，没有按 ID 指定的参数：先 `select_tracks`（或在界面里选好片段），再调用，再检查磁盘上的文件。参数用 `describe_command` 查 `ExportSelectedTracksAsAAFOMF` 和 `ExportClipsAsFiles`。
+**实测。** 两者都作用在“当前选中的轨 / 选中的片段”上，没有按 ID 指定的参数：先 `select_tracks` 和 `set_timeline_selection`，再调用，再检查磁盘上的文件。目录要先存在。
+
+<!-- call:media_command -->
+```json
+{
+  "expected_session_path": "/path/to/MyFilm/MyFilm.ptx",
+  "action": "export_aaf_omf",
+  "wait_seconds": 300,
+  "params": {
+    "file_type": "EAAFFType_WAV", "bit_depth": "AAFFBDepth_Bit24", "copy_option": "COption_CopyFromSourceMedia",
+    "enforce_media_composer_compatibility": false, "quantize_edits_to_frame_boundaries": true, "export_stereo_as_multichannel": false,
+    "container_file_name": "MyFilm_DX", "container_file_location": "/path/to/out/aaf/", "asset_file_location": "/path/to/out/aaf/media/",
+    "comments": "", "sequence_name": "MyFilm_DX"
+  }
+}
+```
+
+<!-- call:media_command -->
+```json
+{
+  "expected_session_path": "/path/to/MyFilm/MyFilm.ptx",
+  "action": "export_clips",
+  "wait_seconds": 300,
+  "params": { "file_path": "/path/to/out/clips/", "format": "EFormat_MultipleMono", "file_type": "EFType_WAV", "bit_depth": "BDepth_24", "duplicate_names": "RDNBy_AutoRenaming", "enforce_avid_compatibility": false }
+}
+```
+
+- 目录参数要以 `/` 结尾（工具会补）；不带时 Pro Tools 报的是内部断言而不是参数错误。
+- `export_clips` 的 `format`：单声道片段也用 `EFormat_MultipleMono`，`EFormat_Mono` 会被主机拒绝。
+- 其余取值用 `describe_command` 查 `ExportSelectedTracksAsAAFOMF` 和 `ExportClipsAsFiles`。
 
 ## 工程文件
 

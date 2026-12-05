@@ -188,7 +188,12 @@ export class UiTools {
       fields.expectedWindowVisible = live.state;
       if (command.id === 'window_mix' && live.state) fields.expectedWindowId = live.targetWindowId;
     }
-    if (AUTOMATION_MODES.has(command.id)) Object.assign(fields, await this.transportEvidence(context, false));
+    if (AUTOMATION_MODES.has(command.id)) {
+      // 界面桥要用这个令牌确认“当前选中的还是同一条轨”，缺了它会一律以 selected_automation_context_unavailable 拒绝。
+      if (typeof state.selectedTrackToken !== 'string') throw new Error('Exactly one visible track must be selected to change its automation mode');
+      fields.expectedSelectedTrackToken = state.selectedTrackToken;
+      Object.assign(fields, await this.transportEvidence(context, false));
+    }
     context.beginWrite?.();
     const response = await this.ui.request('invoke', { ...fields, deadline: Date.now() + 8000, requestSentAt: Date.now() }, 9000);
     return this.outcome(response, { command: command.id, label: command.label, state_before: live.state ?? null,

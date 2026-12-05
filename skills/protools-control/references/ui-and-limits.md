@@ -156,7 +156,7 @@ PTSL 看不到编组，也挂不起编组。编组启用时，对一条轨的静
 
 ### 把已有轨道放进文件夹
 
-`ui_track_structure_experimental` 是未实机验证的有限界面入口；若控件或选择不可证明会拒绝。移动到新文件夹的历史手工流程是：
+`ui_track_structure_experimental` 的 `move_to_new_folder` 已在 26.11.2 中文界面实机跑通：它会把 Pro Tools 切到前台、打开“移到新文件夹”对话框、用键盘输入名称并按“创建”，期间不要动鼠标键盘；失败时它会自己取消对话框。移动到新文件夹的历史手工流程是：
 
 1. `select_tracks` 选中这些轨道。
 2. 界面：轨道菜单 → “移动至新文件夹...”（Track → Move to New Folder…）。
@@ -164,7 +164,7 @@ PTSL 看不到编组，也挂不起编组。编组启用时，对一条轨的静
 4. 这个对话框不接收后台输入，Pro Tools 必须在前台；切到前台时在汇报里说明。
 5. 做完读回 `get_track_list` 的 `parent_folder_name`，并用 `get_track_outputs` 核对成员输出 ID。界面改路由后头几秒可能读到旧值，再读一次。
 
-移动进**已有**文件夹与同级重排可尝试 `ui_track_structure_experimental`；无法证明多轨拖拽保留选择时会在拖动前拒绝。
+移动进**已有**文件夹用 `move_to_folder`，它走轨道右键菜单的“移动...”子菜单，已实机跑通，可一次移多条；目标文件夹重名时会以 `target_ambiguous` 拒绝。同级重排仍靠拖拽，轨道行不在轨道列表可见区域时以 `unsupported_ui_structure` 拒绝。
 
 新建轨道则可用 `create_tracks` 的显式插入参数，不等于移动已有轨道。2026-11 历史原生验证只覆盖 `After`：锚定已有文件夹成员会进入非空文件夹，锚定文件夹自身会并排。新高层封装和其他位置尚未实机验证，见 [配方](recipes.md#通用入口的例子)。
 
@@ -259,11 +259,11 @@ PTSL 看不到编组，也挂不起编组。编组启用时，对一条轨的静
 | --- | --- | --- |
 | 写轨道自动化断点 | `set_track_automation_curve_experimental` 允许明确确认后尝试；替换/合并、范围端点、空数组和角色语义未知 | 宿主接受不等于核对成功；不走原始 `execute_command` 绕过 |
 | 读 `get_playlist_elements` | 专用工具已注册，但依赖 Avid Private API entitlement；26.11.1 原生调用曾被精确拒绝 | 按 [配方](recipes.md#读备选播放列表) 调用一次；遇到 `private_api_not_enabled` 即停止，不用通用入口绕过 |
-| 读片段增益绝对值 | `ui_clip_gain_experimental` 要求准确片段及带 dB 单位的可读控件 | 控件不可辨识时拒绝，`ui_adjust` 仍只是相对步进 |
+| 读片段增益绝对值 | 26.11.2 的辅助功能树里没有时间线片段，`ui_clip_gain_experimental` 定位不到 | 报 `unsupported_ui_structure`；`ui_adjust` 仍只是相对步进 |
 | 读推子电平、声像、发送电平 | 发送电平可尝试 `ui_send_experimental`；HUI 原始推子值不是 dB | 需要同一发送窗口的可读控件 |
 | 插件参数读写 | `ui_plugin_experimental` 只接受可辨识的准确轨/槽、插件和参数 | 不把打开窗口当成参数已验证 |
 | 建总线、建输出、发送与输入设置 | 26.11 原生 Bus 曾不实现；`create_signal_path_experimental` 和 `ui_send_experimental` 为未实机验证的尝试 | 核对每项结果；普通轨道输入修改不由这些工具提供 |
-| 移动/排序已有轨道 | `ui_track_structure_experimental` 为未实机验证的界面流程 | 多轨拖拽不可证明时拒绝 |
+| 移动/排序已有轨道 | `move_to_new_folder`、`move_to_folder` 已实机跑通；`reorder` 靠拖拽 | 重排在轨道行不可见时拒绝 |
 | 完整 Dolby Atmos Object / Bed 工作流 | `ui_atmos_object_experimental` 仅覆盖指定的外部 Renderer Object 路线 | 不涵盖外部 Renderer 设置、Bed 完整路由或音频验收 |
 | 读取自动化曲线 | `get_track_automation_curve` 需 Avid Private API entitlement；HUI 没有可靠的按时间读回 | entitlement 拒绝时停止，不尝试激活或绕过；HUI 写入不是读取替代。已保存工程文件里的自动化块暂不解码 |
 | 工程变化的实时通知 | Pro Tools 接受事件订阅，但 26.11.1 上实测不投递事件 | `get_session_changes` 比较两次读取；改了又改回去的看不到 |

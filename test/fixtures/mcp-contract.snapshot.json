@@ -4102,7 +4102,7 @@
     },
     {
       "name": "stop",
-      "description": "Stop playback if playing; refuse to interfere with recording. Requires transport permission and exact session path.",
+      "description": "Stop the transport from any active state. This also ends a recording in progress and keeps what was recorded; it is the only way this server stops one. Requires transport permission and exact session path.",
       "inputSchema": {
         "type": "object",
         "properties": {

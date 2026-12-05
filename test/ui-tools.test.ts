@@ -85,6 +85,8 @@ test('an invoke binds to the observed process, document and window state and is 
   assert.deepEqual([ui.actions[2]!.fields.expectedWindowVisible, ui.actions[2]!.fields.expectedWindowId], [true, 77]);
   await tools.execute('ui_invoke', { command: 'automation_touch' }, c);
   assert.deepEqual([ui.actions[3]!.fields.transportState, ui.actions[3]!.fields.recordArmed, ui.actions[3]!.fields.transportStopped], ['TransportPlaying', false, false]);
+  // 自动化模式命令必须带上选中轨令牌，否则界面桥一律拒绝（26.11.2 实机发现）。
+  assert.equal(ui.actions[3]!.fields.expectedSelectedTrackToken, trackToken);
   assert.equal(ui.actions.length, 4);
   ui.reply = { ok: true, delivered: true, verified: false, displayObservation: { visible: true, targetWindowId: 9, originSessionToken: token } };
   const shown = await tools.execute('ui_invoke', { command: 'clip_mute' }, c);

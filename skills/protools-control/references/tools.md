@@ -45,19 +45,19 @@
 
 ### `ui_clip_gain_experimental`
 
-需 `editing` 和 `expected_clip:{track_id,name,start_sample,end_sample}`；`acknowledge_foreground_control` 可省略，传入时须为 `true`。`action` 可为 `read`、`set_absolute`（`gain_db`）、`set_display`（`view`、`visible`）、`set_bypass`（`bypassed`）、`clear_envelope` 或 `set_envelope_points`（最多 16 个升序 `{sample,gain_db}`）。样本为非负 int64 十进制文本；点须在片段内。插入或更新要求精确样本控件、带 dB 单位的增益、可见标尺锚点和命中检测；不能从轨道推子估计。
+需 `editing` 和 `expected_clip:{track_id,name,start_sample,end_sample}`；`acknowledge_foreground_control` 可省略，传入时须为 `true`。`action` 可为 `read`、`set_absolute`（`gain_db`）、`set_display`（`view`、`visible`）、`set_bypass`（`bypassed`）、`clear_envelope` 或 `set_envelope_points`（最多 16 个升序 `{sample,gain_db}`）。样本为非负 int64 十进制文本；点须在片段内。插入或更新要求精确样本控件、带 dB 单位的增益、可见标尺锚点和命中检测；不能从轨道推子估计。实机状态：26.11.2 的辅助功能树里没有时间线片段，所有动作都会在定位片段时报 `unsupported_ui_structure`。
 
 ### `ui_send_experimental`
 
-需 `routing`、前台确认以及唯一当前选中 `track_id`；`slot` 为 A–J。`assign` 指定 `{kind:\"bus\"|\"output\",name}` 或 `{kind:\"new_aux\",name,format:\"mono\"|\"stereo\"}`；`read_level` 读取静态电平；`set_level` 给出有限 `value` 与 `value_unit:\"db\"|\"ax_value\"`。电平只能来自绑定到同一轨/槽的发送窗口，主推子不是替代品。
+需 `routing`、前台确认以及唯一当前选中 `track_id`；`slot` 为 A–J。`assign` 指定 `{kind:\"bus\"|\"output\",name}` 或 `{kind:\"new_aux\",name,format:\"mono\"|\"stereo\"}`；`read_level` 读取静态电平；`set_level` 给出有限 `value` 与 `value_unit:\"db\"|\"ax_value\"`。电平只能来自绑定到同一轨/槽的发送窗口，主推子不是替代品。实机状态：尚未走通，槽位标签与 26.11.2 实机不符，且要求编辑窗口显示发送栏。
 
 ### `ui_plugin_experimental`
 
-需 `mix`、前台确认、唯一当前选中 `track_id`、`slot` A–J 和精确 `plugin_name`。动作是 `insert`、`remove`、`open`、`read_parameter` 或 `set_parameter`；参数操作需精确 `parameter_label`，设置再提供与 AX 原值同类型的 `value`。非空槽不能直接替换。
+需 `mix`、前台确认、唯一当前选中 `track_id`、`slot` A–J 和精确 `plugin_name`。动作是 `insert`、`remove`、`open`、`read_parameter` 或 `set_parameter`；参数操作需精确 `parameter_label`，设置再提供与 AX 原值同类型的 `value`。非空槽不能直接替换。实机状态：尚未走通，槽位标签与 26.11.2 实机不符。
 
 ### `ui_track_structure_experimental`
 
-需 `tracks` 与 `navigation`、前台确认、1–16 个不重复 `track_ids`。`move_to_new_folder` 给 `folder_name` 和 `folder_type`；routing 文件夹另给 `folder_format`、`assign_tracks_to_folder`，选择分配时还需 `routing`。`move_to_folder` 给 `folder_id`；`reorder` 给同父级的 `anchor_track_id` 与 `position:\"before\"|\"after\"`。当前无法证明多轨拖拽会保留选择时拒绝，不拆成多次。
+需 `tracks` 与 `navigation`、前台确认、1–16 个不重复 `track_ids`。`move_to_new_folder` 给 `folder_name` 和 `folder_type`；routing 文件夹另给 `folder_format`、`assign_tracks_to_folder`，选择分配时还需 `routing`。`move_to_folder` 给 `folder_id`；`reorder` 给同父级的 `anchor_track_id` 与 `position:\"before\"|\"after\"`。`reorder` 只接受一条轨，不拆成多次。实机状态（26.11.2 中文界面）：`move_to_new_folder` 已跑通，单轨、多轨、基本与路由文件夹（立体声、5.1）、中文名、不分配都读回一致；它会切前台、开对话框、用键盘输入名称，期间不要动鼠标键盘，失败时自己取消对话框。`move_to_folder` 走轨道右键菜单的“移动...”子菜单，单轨、多轨进已有基本文件夹、进路由文件夹、进嵌套文件夹、把文件夹移进文件夹都已跑通，目标文件夹重名时报 `target_ambiguous`。`reorder` 仍靠拖拽，轨道行不在可见区域时以 `unsupported_ui_structure` 拒绝。
 
 ### `ui_atmos_object_experimental`
 
@@ -344,7 +344,7 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 
 - **`mute`/`solo` 在编组启用时会连带整组。** 调用前先确认没有启用的编组，见 [界面与限制](ui-and-limits.md#编组)。连带发生后工具报 `Collateral changes detected`，改动已经在了，不要再发相反的指令去“恢复”。
 - `open` 开关文件夹时成员的选中状态会变，记在 `warnings`（`FOLDER_SELECTION_CHANGED`），正常。
-- `frozen` 会渲染文件；`record_enabled` 会让轨道待录。没被明确要求不要用。
+- `frozen` 会渲染文件；`record_enabled` 会让轨道待录（Pro Tools 同时把输入监听置为隐式开启，属于正常现象）。没被明确要求不要用。
 
 ## 路由
 
@@ -454,7 +454,7 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 权限 `transport`。`play` 和 `stop` 只带 `expected_session_path`。
 
 - `play`：只在停止且未待录时启动播放，从时间线选区的播放起点开始。发出后最多等 2.5 秒读到播放状态。选区极短（零点几秒）且不循环时，播放可能在读回之前就结束，这时报“已发送、未确认”，不要重发。
-- `stop`：停止播放。正在录音时拒绝，不干预录音。
+- `stop`：从任何状态停下走带。正在录音时也会停下并保留已录内容，这是本服务结束录音的唯一办法。
 - 播放是给用户听的。播放期间别发别的写操作。
 
 ## 设置
@@ -464,7 +464,7 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 | 工具 | 权限 | `setting` |
 | --- | --- | --- |
 | `get_editor_settings` / `set_editor_settings` | `navigation` | `edit_mode`、`edit_tool`、`main_counter`、`sub_counter`、`edit_mode_options` |
-| `get_session_settings` / `set_session_settings` | `session` | `audio_format`、`bit_depth`、`interleaved`、`timecode_rate`、`feetframes_rate`、`audio_pull`、`video_pull`、`start_time`、`length`、`tempo_mode` |
+| `get_session_settings` / `set_session_settings` | `session` | `audio_format`、`bit_depth`、`interleaved`、`timecode_rate`、`feetframes_rate`、`audio_pull`、`video_pull`、`start_time`、`length`、`tempo_mode`（除 `tempo_mode` 外的写入都已实机读回；`tempo_mode` 只能读，写入在发送前就被拒，因为本机描述文件里没有它的请求体） |
 | `get_transport_modes` / `set_transport_modes` | `transport` / `recording` | `playback_mode`、`record_mode` |
 
 新增动作：`set_editor_settings` 的 `recall_zoom_preset`、`show_renderer_window`；`get_editor_settings` 的 `get_color_palette`。
@@ -738,7 +738,7 @@ npm run call -- read_waveform_cache '{"file_path":"/Volumes/Work/Show/WaveCache.
 - 媒体：`get_media_info`（action `get_file_location`、`get_media_file_info`），只读。
 - 信号路径：`delete_signal_paths`（action `delete`），破坏性，批量删除需 `confirm:true`，带 `expected_session_path`。
 - 26.11.1 实测：删除不存在的路径名返回 `CEType_PT_CannotBeDone`，并带 `CEType_PT_InvalidParameter` 警告。重读 `get_signal_paths` 确认准确名称后再决定是否删除。
-- 走带：`transport_command`（`play_half_speed`、`toggle_record_enable`、`record_half_speed`、`begin_scrub`、`continue_scrub`、`end_scrub`）。录音相关动作需 `confirm:true`；scrub 按 begin → continue → end 收尾。26.11.1 上 `BeginScrub` 因 Avid Private API 未启用而返回 `CEType_PT_CannotBeDone`，停止调用，不尝试启用或绕过；`ContinueScrub` / `EndScrub` 未能实测。
+- 走带：`transport_command`（`play_half_speed`、`toggle_record_enable`、`record_half_speed`、`begin_scrub`、`continue_scrub`、`end_scrub`）。录音相关动作需 `confirm:true`；实机走通的录音顺序是：`set_track_state record_enabled` → `toggle_record_enable`（读回 `record_armed:true`）→ `record_half_speed` → `stop`（结束录音并保留已录内容）。走带待录之后不能再改选区，范围要在待录之前设好；scrub 按 begin → continue → end 收尾。26.11.1 上 `BeginScrub` 因 Avid Private API 未启用而返回 `CEType_PT_CannotBeDone`，停止调用，不尝试启用或绕过；`ContinueScrub` / `EndScrub` 未能实测。
 - 事件：`event_command`（`subscribe`、`poll`、`unsubscribe`、`install_menu_handler`、`uninstall_menu_handler`）。`subscribe` / `unsubscribe` 的 `events` 必须是非空数组，每项包含 `event_id`，可选 `event_data_json`。实测接受的 11 种 ID 为 `EId_SessionOpened`、`EId_SessionCreated`、`EId_SessionClosed`、`EId_MenuItemSelected`，以及七个轨道事件（`EId_TrackRecordEnabledStateChanged`、`EId_TrackInputMonitorStateChanged`、`EId_TrackSoloStateChanged`、`EId_TrackMuteStateChanged`、`EId_TrackNameChanged`、`EId_TrackMainOutChanged`、`EId_TrackDeleted`）。`EId_BatchJobStatusChanged` 保留在参数枚举中，但尚未验证；`EId_Unknown` 不支持。
 - 轨道事件必须带 `track_id` 过滤，可直接传 `{ "event_id": "EId_TrackNameChanged", "track_id": "<轨道 ID>" }`，工具会编码为 `event_data_json:"{\"track_id\":\"<轨道 ID>\"}"`；也可直接传该编码 JSON 字符串。二者不能同时给。
 - 在线实测：有效轨道过滤下 `subscribe` / `unsubscribe` 均成功。26.11.1 上订阅被接受，但对已订阅轨道的改名、删除操作，`PollEvents` 和流式通道都没有收到事件；事件投递尚未观察到，不要依赖事件通知，改用相应只读工具核对当前状态。

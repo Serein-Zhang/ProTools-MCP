@@ -19,6 +19,8 @@ export interface UiWorkflowContext {
   holdPending(settled: Promise<void>): void;
   hasPermission(permission: 'routing'): boolean;
   acquireLock?: () => Promise<() => Promise<void>>;
+  /** Delay between track-structure readback attempts; tests set 0. */
+  structureSettleMs?: number;
 }
 const rec = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 function sampleText(value: unknown): value is string {
@@ -276,7 +278,15 @@ export async function runUiWorkflow(tool: string, args: Row, context: UiWorkflow
         }
       }
       if (tool === 'ui_track_structure_experimental' && response.delivered === true) {
-        const structural = structureReadback(args, before, after, targets, anchor);
+        let structural = structureReadback(args, before, after, targets, anchor);
+        // 26.11.2 实机：动作发出后，PTSL 轨道列表要过一会儿才反映新的父文件夹（进路由文件夹时尤其慢），
+        // 第一次读到的还是旧结构。读不符时再读几次，等它稳定；始终不符才算不符。
+        const settleMs = context.structureSettleMs ?? 400;
+        for (let attempt = 0; attempt < 6 && Object.values(structural).some(value => rec(value).status === 'mismatch'); attempt += 1) {
+          await new Promise(resolve => setTimeout(resolve, settleMs));
+          await context.assertSession();
+          structural = structureReadback(args, before, await context.tracks(), targets, anchor);
+        }
         result.readback = { ...rec(result.readback), ...structural };
         const mismatch = Object.values(structural).some(value => rec(value).status === 'mismatch');
         if (mismatch) { result.ok = false; result.verified = false; result.outcome = 'outcome_unknown'; result.error_code = 'readback_mismatch'; result.error = 'Track structure readback did not match.'; }

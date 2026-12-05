@@ -2,6 +2,25 @@
 
 ## 未发布
 
+### 2026-12-05 · 可丢弃工程上的补测与修复
+
+- `ui_invoke` 的六个自动化模式命令（`automation_read` 等）此前一律被界面桥以 `selected_automation_context_unavailable` 拒绝：服务端没有把选中轨令牌传过去。现在传，并要求恰好选中一条可见轨。（单元测试已覆盖，实机复验要等重启客户端。）
+- `set_track_state` 的 `record_enabled`：轨道待录时 Pro Tools 自己会把输入监听置为 `TAState_SetImplicitly`，此前被当成连带改动报错（待录其实已生效）。现在只对待录这一项放行这个变化。
+- `media_command` 的 `export_aaf_omf`、`export_clips`：目录参数不带结尾斜杠时 Pro Tools 报内部断言（`Sys_FileLocMacOS.cpp line 127`）。发送前自动补上。
+- `stop` 的说明改对：它从任何状态停下走带，包括结束正在进行的录音（实机确认，已录内容保留）；此前说明写的是“拒绝干预录音”，与实现不符。
+- `ui_track_structure_experimental`：读回父文件夹不符时等轨道列表稳定后再读（最多 6 次、每次 400 ms）。实机上动作已生效但第一次读到旧结构，被报成 `readback_mismatch`。
+- 界面桥：`clip_mute` 按实机菜单名“静音片段”/“对片段取消静音”识别；`save_copy` 补上“工程副本保存位置...”；往文本框输入后等键盘焦点落定（中文名输入后焦点会短暂读不到）；“将轨道分配至新文件夹”勾选框不可写值，改为按一下切换并读回。
+- 验证：`npm run check` 437/437，`native/build.sh --test` 通过；实机情况见 `docs/validation.md`。界面桥这次改了 `PTDirectBridge.swift`（两条菜单路径），ProTools-Deck 那边要重编。
+
+### 2026-12-05 · 轨道进文件夹的两条界面工作流实机跑通
+
+- `ui_track_structure_experimental` 的 `move_to_new_folder` 在 Pro Tools 26.11.2 中文界面上第一次走到写入并读回一致：单轨进基本文件夹、单轨进立体声路由文件夹、两条轨一起进基本文件夹。
+- 界面桥按实机结构改了五处：模态对话框或弹出菜单打开期间“关闭工程”菜单项读不到，会话身份改按编辑/混音窗口的文档与窗口编号核对（此前一开对话框就报 `session_changed`，并把对话框留在屏幕上）；刚切到前台时最多等 1.2 秒让会话令牌稳定（此前首次调用必报 `session_changed`）；对话框文本框不允许写 `AXValue` 时，仅在该文本框持有键盘焦点的情况下只向 Pro Tools 进程发“全选 + 逐字输入”并读回核对；认识 Pro Tools 的弹出菜单（独立的无标题窗口，子项全是 `AXMenuItem`），它不再被当成未认领的对话框，按弹出按钮和菜单项时容忍菜单跟踪期间的 `cannotComplete`；轨道列表行的中文标签后缀按实机补全（“ - 音频 轨道”等）。
+- “移到新文件夹”对话框按实机标签定位：名称框叫“轨道名称”，类型和格式弹出按钮的标题就是当前值，格式按钮在选了路由文件夹后才出现。按“创建”之前任何一步失败都会按一次“取消”，选菜单失败会重选原值把菜单收起。
+- `move_to_folder` 不再用鼠标拖拽，改走轨道右键菜单的“移动...”子菜单（对轨道列表里的名称按钮做 `AXShowMenu`，再按文件夹名选项），不要求轨道行滚在可见区域内，并且支持一次移多条轨；单轨和两条轨进已有基本文件夹都读回一致。原先的拖拽被拒是因为两条轨道行滚在轨道列表可见区域之外，位置和命中检查都不过。菜单展开后若失败，会在没有任何对话框的前提下向 Pro Tools 发一次 Esc 收起菜单。
+- 仍然拒绝的：`reorder` 仍靠拖拽，轨道行不在可见区域时拒绝；`ui_clip_gain_experimental` 定位不到片段（Pro Tools 的辅助功能树不暴露时间线上的片段）；`ui_send_experimental`、`ui_plugin_experimental` 用的槽位标签与实机不符（实机是“插入选项A”“插入分配 A”这类）。
+- 验证：`npm run check` 436/436，`native/build.sh --test` 通过；实机情况见 `docs/validation.md`。界面桥改了 `WorkflowAX.swift`、`WorkflowCore.swift`、`TrackStructureWorkflow.swift`，都不在 ProTools-Deck 编译的两个文件里，那边不用重编。
+
 ### 2026-12-05 · 实机补测发现的六处修复
 
 - `create_tracks`：基础文件夹读回的 `TFormat_None` / `TTimebase_None` 不再算读回不符（此前轨道已建出却报 `insertion_unverified`）。
