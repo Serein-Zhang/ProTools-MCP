@@ -551,7 +551,7 @@
 
 用户说“对白加点混响”“要点房间感”“给音效加个空间”这类话时。来源：一次真实会话的复盘（2026-12-01）。
 
-`ui_send_experimental` 和 `ui_plugin_experimental` 可在前台确认后尝试对应操作，但尚未实机验证且依赖可辨识的准确轨/槽及控件；26.11 的 `CreateSignalPath` 建总线历史上曾被拒绝。不可识别时交由用户处理，不用通用入口绕过。
+`ui_send_experimental` 和 `ui_plugin_experimental` 在 26.11.2 中文界面实机跑通（**实测**）：分配发送、新建辅助轨、读写发送电平、插入/移除插件、读写插件参数。前提是源轨唯一选中、编辑窗口显示发送栏；26.11 的 `CreateSignalPath` 建总线不实现，建返回轨用 `new_aux`。界面结构认不出时工具会拒绝，交由用户处理，不用通用入口绕过。
 
 1. **找现成的返回轨。** 工程里多半已经有对白、音效各自的混响返回（常见名字 `DX_VERB`、`RVB_DX`、`FX_VERB`，类型是辅助输入）。
 
@@ -571,6 +571,31 @@
 3. **MCP 能做的部分。**
 - 另建辅助轨并插入已有文件夹时，使用高层 `create_tracks` 的 `TIPoint_After`，锚定一个现有文件夹成员；参数见本节“通用入口的例子”之后的 `create_tracks` 示例。该专用工具会读回同级位置和父文件夹，但新封装目前尚未实机验证。历史 26.11 原生 `After` 测试显示成员锚可进入非空文件夹，文件夹自身锚则会并排。
 - 新辅助轨输入、发送与插件参数必须分别核对；实验工作流无法识别控件时交给用户处理。
+- 新建返回轨并接上发送（**实测**）。源轨先唯一选中：
+
+<!-- call:ui_send_experimental -->
+```json
+{ "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "track_id": "<TRACK_ID>", "slot": "A", "action": "assign", "destination": { "kind": "new_aux", "name": "DX_ROOM", "format": "stereo" } }
+```
+
+- 把发送推到起步电平（**实测**；0.5 dB 一格的值才能精确到达）：
+
+<!-- call:ui_send_experimental -->
+```json
+{ "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "track_id": "<TRACK_ID>", "slot": "A", "action": "set_level", "value": -20, "value_unit": "db" }
+```
+
+- 在返回轨上挂插件、读参数（**实测**）。返回轨先唯一选中；参数值是插件界面滑块的原始值，先读再改：
+
+<!-- call:ui_plugin_experimental -->
+```json
+{ "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "track_id": "<TRACK_ID>", "slot": "A", "plugin_name": "EQ3 7-Band", "action": "insert" }
+```
+
+<!-- call:ui_plugin_experimental -->
+```json
+{ "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "track_id": "<TRACK_ID>", "slot": "A", "plugin_name": "EQ3 7-Band", "action": "read_parameter", "parameter_label": "Low Band Gain" }
+```
 
 4. **出待办清单，交给用户。** 逐条写清楚：
    - 哪些对白轨（或哪个对白文件夹）的哪个发送槽（A–J）选哪条总线、推到多少 dB 起步（比如 −20 dB 起，边听边推）。用户要整组一起推，提醒他发送电平也会跟着编组走。

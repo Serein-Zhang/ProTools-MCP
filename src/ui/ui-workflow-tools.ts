@@ -286,13 +286,20 @@ export async function runUiWorkflow(tool: string, args: Row, context: UiWorkflow
       const after = await context.tracks();
       const finalTargets = tracksFor(ids, after);
       if (finalTargets.some((track, index) => track.name !== targets[index]!.name)) throw new ExperimentalError('target_changed', 'A workflow target changed during readback.');
-      if (tool !== 'ui_track_structure_experimental' && !equalSet(after.filter(selected).map(track => String(track.id)), ids)) {
+      // 26.11.2 实机：发送到“新轨道...”时，Pro Tools 会把新建的辅助轨一并选中。只放行这一条新轨。
+      const newAuxDestination = tool === 'ui_send_experimental' && args.action === 'assign' && rec(args.destination).kind === 'new_aux';
+      const createdAux = newAuxDestination ? after.filter(track => !before.some(old => old.id === track.id) && track.name === rec(args.destination).name && track.type === 'TType_Aux')
+        .map(track => String(track.id)) : [];
+      const allowedSelection = [...ids, ...createdAux];
+      const afterSelected = after.filter(selected).map(track => String(track.id));
+      if (tool !== 'ui_track_structure_experimental' && !(equalSet(afterSelected, ids) || (createdAux.length === 1 && equalSet(afterSelected, allowedSelection)))) {
         throw new ExperimentalError('selection_changed', 'The selected track changed during the workflow.');
       }
       const afterSelection = tool === 'ui_clip_gain_experimental' ? await context.editSelection() : undefined;
       if (tool !== 'ui_track_structure_experimental') {
         const afterState = await context.ui.workflowSnapshot();
-        if (afterState.pid !== state.pid || afterState.sessionToken !== state.sessionToken || afterState.selectedTrackToken !== expectedSelectionToken) {
+        const selectionTokenChanged = afterState.selectedTrackToken !== expectedSelectionToken && !(createdAux.length === 1 && equalSet(afterSelected, allowedSelection));
+        if (afterState.pid !== state.pid || afterState.sessionToken !== state.sessionToken || selectionTokenChanged) {
           throw new ExperimentalError('selection_changed', 'The UI process, session or selected-track token changed during readback.');
         }
         if (afterSelection && (afterSelection.in_time !== rec(evidence.editSelection).startSample ||
@@ -306,6 +313,9 @@ export async function runUiWorkflow(tool: string, args: Row, context: UiWorkflow
           track.format === (destination.format === 'mono' ? 'TFormat_Mono' : 'TFormat_Stereo'));
         result.readback = { ...rec(result.readback), new_aux_track: created.length === 1
           ? axis('matched', { track_id: created[0]!.id, name: created[0]!.name }) : axis('unavailable') };
+        // 槽读回的名字只有在确有一条本次新建、同名的辅助轨时才算核对通过。
+        if (created.length !== 1 && result.verified === true) { result.verified = false; result.outcome = 'delivered_unverified'; }
+        else if (created.length === 1 && result.verified === true) result.verification_scope = ['slot_assignment', 'new_aux_track'];
       }
       if (tool === 'ui_atmos_object_experimental') {
         try {
@@ -357,7 +367,7 @@ export async function runUiWorkflow(tool: string, args: Row, context: UiWorkflow
           const folder = rec(rec(structural.track_parent).evidence).folder_id;
           if (typeof folder === 'string') result.folder_id = folder;
         }
-      } else if (response.verified === true) result.verification_scope = Object.entries(rec(response.readback))
+      } else if (result.verified === true) result.verification_scope = Object.entries(rec(result.readback))
         .filter(([key, value]) => key !== 'track_main_outputs' && rec(value).status === 'matched').map(([key]) => key);
       return result;
     } catch (error) {

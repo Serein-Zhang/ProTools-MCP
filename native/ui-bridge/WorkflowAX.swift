@@ -87,11 +87,13 @@ private final class WorkflowAXHost: WorkflowHost {
         if let focused = element(attr(app, kAXFocusedUIElementAttribute)),
            [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, "AXSearchField"].contains(text(focused, kAXRoleAttribute)) {
             guard let owner = node(owned), contains(owner, focused) else { throw WorkflowIssue("context_not_safe") }
-        } else if element(attr(app, kAXFocusedUIElementAttribute)) == nil, popupMenuWindows(app).count != 1 { throw WorkflowIssue("context_not_safe") }
+        } else if element(attr(app, kAXFocusedUIElementAttribute)) == nil, popupMenuWindows(app).count != 1,
+                  !bridge.workflowFloatingWindowWithoutTextFocus(app) { throw WorkflowIssue("context_not_safe") }
         try bridge.workflowSelection(request)
     }
     func requireStoppedUnarmed(_ request: WorkflowRequest) throws {
-        let unavailable = WorkflowIssue("stopped_unarmed_transport_required")
+        // 读不到走带控件和走带确实在动分开报码；前者是界面结构问题，后者才是真的不能操作。
+        let unavailable = WorkflowIssue("transport_state_unreadable")
         guard let app = bridge.workflowApplication(), let openWindows = windows(app) else { throw unavailable }
         func named(_ item: AXUIElement, _ names: [String]) -> Bool {
             [kAXTitleAttribute, kAXDescriptionAttribute, kAXIdentifierAttribute]
@@ -116,7 +118,7 @@ private final class WorkflowAXHost: WorkflowHost {
                     candidates.append(contentsOf: inner.filter(isTransport))
                 }
             }
-            guard candidates.count == 1 else { throw unavailable }
+            guard candidates.count == 1 else { throw WorkflowIssue(candidates.isEmpty ? "transport_surface_not_found" : "transport_surface_ambiguous") }
             surface = candidates[0]
         }
         let buttons = descendants(surface, maximum: 128).filter {
@@ -132,12 +134,12 @@ private final class WorkflowAXHost: WorkflowHost {
         guard let stop = control(["stop", "停止"]),
               let play = control(["play", "播放"]),
               let record = control(["rec", "record", "record enable", "录音", "启用录音", "录音启用", "录音准备"]),
-              !CFEqual(stop, play), !CFEqual(stop, record), !CFEqual(play, record) else { throw unavailable }
+              !CFEqual(stop, play), !CFEqual(stop, record), !CFEqual(play, record) else { throw WorkflowIssue("transport_controls_not_found") }
         try bridge.workflowSelection(request)
         // Pro Tools 26.11.2 实机：这三个按钮的 AXValue 是字符串而不是布尔值。停止键恒为空串，不携带状态；
         // 播放键停止时是 "loop" 之类的模式词，播放时多一个 "selected"。所以只看播放键和录音键是否点亮。
         guard workflowTransportToggleOn(attr(play, kAXValueAttribute)) == false,
-              workflowTransportToggleOn(attr(record, kAXValueAttribute)) == false else { throw unavailable }
+              workflowTransportToggleOn(attr(record, kAXValueAttribute)) == false else { throw WorkflowIssue("stopped_unarmed_transport_required") }
         guard bridge.workflowHasUniqueProcess(request.pid) else { throw WorkflowIssue("target_changed") }
         guard Int64(Date().timeIntervalSince1970 * 1000) < request.deadline else { throw WorkflowIssue("expired_deadline") }
     }
@@ -150,6 +152,37 @@ private final class WorkflowAXHost: WorkflowHost {
               let trackName = selected["name"] as? String, let slot = request.arguments["slot"] as? String else { return nil }
         let title = plugin ? request.arguments["plugin_name"] as? String : "Send \(slot)"
         guard let title else { return nil }
+        if plugin {
+            // 26.11.2 中文界面实测：插件窗口标题是“Plug-in: 插件名”，窗口里“轨道选择器”（Trck）的值是轨道名，
+            // “插入位置选择”（Numb）的值是小写槽号，“插件选择器”（Type）的值是插件名（不带格式后缀）。三者都对上才认。
+            let lower = slot.lowercased()
+            func samePlugin(_ shown: String) -> Bool { shown == title || title.hasPrefix(shown + " (") || shown.hasPrefix(title + " (") }
+            let pluginMatches = windows.filter { window in
+                let windowTitle = text(window, kAXTitleAttribute)
+                guard windowTitle.hasPrefix("Plug-in: ") || windowTitle.hasPrefix("插件: ") || windowTitle == title, let items = workflowChildren(window) else { return false }
+                let track = items.filter { text($0, kAXIdentifierAttribute) == "Trck" && text($0, kAXValueAttribute) == trackName }.count == 1
+                let slotProof = items.filter { text($0, kAXIdentifierAttribute) == "Numb" && text($0, kAXValueAttribute).lowercased() == lower }.count == 1
+                let type = items.filter { text($0, kAXIdentifierAttribute) == "Type" && samePlugin(text($0, kAXValueAttribute)) }.count == 1
+                return track && slotProof && type
+            }
+            if pluginMatches.count > 1 { throw WorkflowIssue("target_ambiguous") }
+            if let window = pluginMatches.first { return window }
+        }
+        if !plugin {
+            // 26.11.2 中文界面实测：发送窗口标题是“轨道名: 发送 d”（槽号小写），窗口里“轨道选择”按钮（trck）的值是轨道名，
+            // “输出视图选择器”（sctn）的值是“发送 d”。两者都对上才认这个窗口。
+            let lower = slot.lowercased()
+            let sendMatches = windows.filter { window in
+                let windowTitle = text(window, kAXTitleAttribute)
+                // 实测发送窗口有时没有标题，此时只凭窗口里的轨道与槽位两个值认。
+                guard ["\(trackName): 发送 \(lower)", "\(trackName): Send \(lower)", ""].contains(windowTitle), let items = workflowChildren(window) else { return false }
+                let track = items.filter { text($0, kAXIdentifierAttribute) == "trck" && text($0, kAXValueAttribute) == trackName }.count == 1
+                let section = items.filter { text($0, kAXIdentifierAttribute) == "sctn" && ["发送 \(lower)", "Send \(lower)"].contains(text($0, kAXValueAttribute)) }.count == 1
+                return track && section
+            }
+            if sendMatches.count > 1 { throw WorkflowIssue("target_ambiguous") }
+            if let window = sendMatches.first { return window }
+        }
         let matches = try windows.filter { window in
             let windowTitle = text(window, kAXTitleAttribute)
             guard windowTitle == title || (!plugin && windowTitle == "发送 \(slot)") else { return false }
@@ -176,8 +209,53 @@ private final class WorkflowAXHost: WorkflowHost {
         var target: AXUIElement?
         switch query.scope {
         case "menu": target = bridge.workflowMenu(query.labels.first ?? "")
-        case "track":
+        case "track", "track_popup":
             if let header = bridge.workflowSelectedHeader(request) { target = try unique(header, query) }
+        case "plugin_menu_item":
+            // 26.11.2 中文界面实测：插入菜单是“插件” ▸ 类别（EQ、Dynamics…）▸ 插件名，插件名带格式后缀，如“EQ3 7-Band (单声道)”。
+            // 子菜单要用 AXShowMenu 展开（AXPress 会把整个菜单收起）。逐个类别展开查找，完全同名优先，否则要求“名字 (”前缀唯一。
+            guard let name = query.labels.first else { break }
+            let menus = popupMenuWindows(app)
+            let plugRoots = menus.flatMap { (workflowChildren($0) ?? []).filter { ["插件", "Plug-In", "plug-in", "Plug-in"].contains(text($0, kAXTitleAttribute)) } }
+            guard plugRoots.count == 1 else { break }
+            _ = AXUIElementPerformAction(plugRoots[0], kAXShowMenuAction as CFString)
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.3))
+            let categories = (workflowChildren(plugRoots[0]) ?? []).flatMap { workflowChildren($0) ?? [] }
+                .filter { text($0, kAXRoleAttribute) == kAXMenuItemRole && !text($0, kAXTitleAttribute).isEmpty }
+            for category in categories {
+                guard Int64(Date().timeIntervalSince1970 * 1000) < request.deadline - 1500 else { break }
+                _ = AXUIElementPerformAction(category, kAXShowMenuAction as CFString)
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+                let items = descendants(category).filter { text($0, kAXRoleAttribute) == kAXMenuItemRole && boolean(attr($0, kAXEnabledAttribute)) != false && !CFEqual($0, category) }
+                let titles = items.map { text($0, kAXTitleAttribute).trimmingCharacters(in: .whitespaces) }
+                let exact = items.indices.filter { titles[$0] == name }
+                let prefixed = items.indices.filter { titles[$0].hasPrefix(name + " (") }
+                if exact.count == 1 { target = items[exact[0]]; break }
+                if exact.count > 1 || (exact.isEmpty && prefixed.count > 1) { throw WorkflowIssue("target_ambiguous") }
+                if prefixed.count == 1 { target = items[prefixed[0]]; break }
+            }
+        case "destination_item":
+            // 发送/输出菜单里的目标项带格式后缀，如“FX_VERB (立体声)”“Bridge_LTC (单声道) -> Bridge_LTC”，子路径前有缩进。
+            // 名字完全相同，或以“名字 (”开头才算命中；多于一项则拒绝。
+            var roots: [AXUIElement] = []
+            if let root = node(query.parent) { roots.append(root) }
+            if let app = bridge.workflowApplication() { roots.append(contentsOf: popupMenuWindows(app)) }
+            if let name = query.labels.first {
+                var hits: [AXUIElement] = []
+                for root in roots {
+                    for item in descendants(root) where text(item, kAXRoleAttribute) == kAXMenuItemRole && boolean(attr(item, kAXEnabledAttribute)) != false {
+                        let title = text(item, kAXTitleAttribute).trimmingCharacters(in: .whitespaces)
+                        if (title == name || title.hasPrefix(name + " (")) && !hits.contains(where: { CFEqual($0, item) }) { hits.append(item) }
+                    }
+                    if !hits.isEmpty { break }
+                }
+                let exact = hits.filter { text($0, kAXTitleAttribute).trimmingCharacters(in: .whitespaces) == name }
+                if exact.count == 1 { target = exact[0] }
+                else {
+                    if hits.count > 1 { throw WorkflowIssue("target_ambiguous") }
+                    target = hits.first
+                }
+            }
         case "track_row": target = bridge.workflowTrackRow(request, name: query.labels.first ?? "")
         case "track_menu_opener":
             // 轨道列表里这条轨道的名称按钮；对它做 AXShowMenu 就是轨道的右键菜单，不依赖这一行是否滚在可见区域。
@@ -279,6 +357,31 @@ private final class WorkflowAXHost: WorkflowHost {
         }
         return result
     }
+    func readRegistered(_ request: WorkflowRequest, _ item: WorkflowNode) throws -> Any? {
+        var target = node(item.id)
+        if target.map({ text($0, kAXRoleAttribute) != item.role }) ?? true {
+            // 26.11.2 实机：新建轨道后 Pro Tools 重建轨道头，原来登记的元素失效。按源轨名找回它的轨道头（LHdr，
+            // 其中 name 元素的值等于轨道名），再按原来的条件找同一个控件；找不到或不唯一都算目标变了。
+            guard let query = queries[item.id], query.scope == "track" || query.scope == "track_popup",
+                  let name = (request.evidence["selectedTracks"] as? [WorkflowRecord])?.first?["name"] as? String else { throw WorkflowIssue("target_changed") }
+            // 建轨期间 Pro Tools 暂时不应答，窗口列表、轨道头读不到时返回 nil，由调用方限时重读。
+            guard let app = bridge.workflowApplication(), let all = windows(app) else { return nil }
+            let edits = all.filter { bridge.workflowIsEditWindow($0) }
+            guard edits.count == 1, let kids = workflowChildren(edits[0]) else { return nil }
+            let headers = kids.filter { header in
+                text(header, kAXIdentifierAttribute) == "LHdr" &&
+                    (workflowChildren(header) ?? []).contains { text($0, kAXIdentifierAttribute) == "name" && text($0, kAXValueAttribute) == name }
+            }
+            if headers.isEmpty { return nil }
+            guard headers.count == 1 else { throw WorkflowIssue("target_ambiguous") }
+            guard let found = try? unique(headers[0], query), text(found, kAXRoleAttribute) == item.role else { return nil }
+            target = found
+        }
+        guard let target else { return nil }
+        var owner: pid_t = 0
+        guard AXUIElementGetPid(target, &owner) == .success, owner == request.pid else { throw WorkflowIssue("target_changed") }
+        return attr(target, kAXValueAttribute)
+    }
     func read(_ request: WorkflowRequest, _ item: WorkflowNode) throws -> Any? {
         let target = try current(request, item)
         if item.role == kAXMenuItemRole {
@@ -302,9 +405,15 @@ private final class WorkflowAXHost: WorkflowHost {
         // 但菜单确实展开、选项确实生效。这两种目标容忍这个返回值，结果由调用方随后的定位和读回来确认。
         let scope = queries[item.id]?.scope ?? ""
         let showsMenu = scope == "track_menu_opener" || scope == "popup_submenu"
-        let menuTracking = showsMenu || item.role == kAXPopUpButtonRole ||
-            (item.role == kAXMenuItemRole && (scope == "popup" || scope == "popup_leaf" || scope == "folder_menu_item"))
+        // 26.11.2 实机：发送分配按钮是 AXButton，按下后菜单确实展开，但 AXPress 同样以 cannotComplete 返回。
+        let menuTracking = showsMenu || item.role == kAXPopUpButtonRole || scope == "track_popup" ||
+            (item.role == kAXMenuItemRole && (scope == "popup" || scope == "popup_leaf" || scope == "folder_menu_item" || scope == "destination_item" || scope == "plugin_menu_item"))
         return {
+            // 26.11.2 实机：按下会弹出模态对话框的菜单项（如发送菜单的“新轨道...”）时，Pro Tools 在处理这次按下的过程中
+            // 同步进入对话框的模态循环，这次调用要等对话框关掉才返回；默认约 6 秒超时期间界面桥完全卡住。
+            // 菜单项只等 1 秒：超时（cannotComplete）按“已按下”处理，随后照常等待并认领对话框。
+            // 弹出按钮在菜单打开期间同样挂着不返回，也只等 1 秒。
+            if menuTracking && (item.role == kAXMenuItemRole || scope == "track_popup") { AXUIElementSetMessagingTimeout(target, 1.0) }
             let status = AXUIElementPerformAction(target, (showsMenu ? kAXShowMenuAction : kAXPressAction) as CFString)
             guard status == .success || (menuTracking && status == .cannotComplete) else { throw WorkflowIssue("outcome_unknown", uncertain: true) }
         }
@@ -314,6 +423,42 @@ private final class WorkflowAXHost: WorkflowHost {
         guard boolean(attr(target, kAXEnabledAttribute)) == true else { throw WorkflowIssue("unsupported_ui_structure") }
         var settable = DarwinBoolean(false)
         guard AXUIElementIsAttributeSettable(target, kAXValueAttribute as CFString, &settable) == .success else { throw WorkflowIssue("unsupported_ui_structure") }
+        // 26.11.2 实机：发送窗口的电平滑块不可写 AXValue（写了返回成功但不生效），只支持 AXIncrement/AXDecrement，
+        // 步长随位置变化（低电平段约 5 dB，-40 到 -13 dB 段 0.5 dB）。这里逐步逼近：每步读回，越过目标时退回更近的一格，
+        // 读数不再变化或到期就停。是否正好等于目标由调用方读回核对，不在这里假装成功。
+        if !settable.boolValue, item.role == kAXSliderRole, let goal = (value as? NSNumber)?.doubleValue, goal.isFinite {
+            var names: CFArray?
+            guard AXUIElementCopyActionNames(target, &names) == .success,
+                  Set(names as? [String] ?? []).isSuperset(of: [kAXIncrementAction, kAXDecrementAction]),
+                  let start = (attr(target, kAXValueAttribute) as? NSNumber)?.doubleValue else { throw WorkflowIssue("unsupported_ui_structure") }
+            let deadline = request.deadline
+            return {
+                func current() throws -> Double {
+                    guard let number = attr(target, kAXValueAttribute) as? NSNumber else { throw WorkflowIssue("outcome_unknown", uncertain: true) }
+                    return number.doubleValue
+                }
+                func step(_ action: String) throws -> Double {
+                    // 26.11.2 实测：动作后读数不到 1 ms 就更新；动作前先记下读数，变了就立即返回，最多等 0.3 秒。
+                    let before = try current()
+                    guard AXUIElementPerformAction(target, action as CFString) == .success else { throw WorkflowIssue("outcome_unknown", uncertain: true) }
+                    let until = Date().addingTimeInterval(0.3)
+                    while try current() == before && Date() < until { usleep(2000) }
+                    return try current()
+                }
+                var now = start
+                for _ in 0..<600 where now != goal {
+                    guard Int64(Date().timeIntervalSince1970 * 1000) < deadline else { throw WorkflowIssue("expired_deadline", uncertain: true) }
+                    let up = now < goal
+                    let next = try step(up ? kAXIncrementAction : kAXDecrementAction)
+                    if next == now { break }
+                    if up ? next > goal : next < goal {
+                        if abs(next - goal) > abs(now - goal) { _ = try step(up ? kAXDecrementAction : kAXIncrementAction) }
+                        break
+                    }
+                    now = next
+                }
+            }
+        }
         // 26.11.2 实机：Pro Tools 对话框里的文本框不允许直接写 AXValue。只有当这个文本框本身持有键盘焦点时，
         // 才只向 Pro Tools 进程发“全选 + 逐字输入”，并等到读回的内容与目标一致；否则照旧拒绝。
         if !settable.boolValue, item.role == kAXTextFieldRole, let string = value as? String {
@@ -373,6 +518,7 @@ extension Bridge {
     fileprivate func workflowApplication() -> AXUIElement? { application }
     fileprivate func workflowPressAvailable(_ target: AXUIElement) -> Bool { pressAvailable(target) }
     fileprivate func workflowIsEditWindow(_ target: AXUIElement) -> Bool { isEditWindow(text(target, kAXTitleAttribute)) }
+    fileprivate func workflowFloatingWindowWithoutTextFocus(_ app: AXUIElement) -> Bool { floatingWindowWithoutTextFocus(app) }
     fileprivate func workflowCheck(_ request: WorkflowRequest, requireFrontmost: Bool) throws {
         guard Int64(Date().timeIntervalSince1970 * 1000) < request.deadline else { throw WorkflowIssue("expired_deadline") }
         guard AXIsProcessTrusted() else { throw WorkflowIssue("accessibility_permission_required") }
@@ -380,9 +526,27 @@ extension Bridge {
         let ax = updateApplication(app)
         // 26.11.2 实机：模态对话框（如“移动到新文件夹”）打开期间 Pro Tools 会禁用“关闭工程”菜单项，
         // 这不代表工程关了。此时改按编辑/混音窗口的文档与窗口编号核对身份；没有这些窗口时仍然得不到令牌。
+        // 26.11.2 实机：模态对话框（如“移动到新文件夹”）打开期间 Pro Tools 会禁用“关闭工程”菜单项，这不代表工程关了，
+        // 此时改按编辑/混音窗口的文档与窗口编号核对身份。另有几段时间身份暂时判断不了：菜单收起到对话框出现之间；
+        // 按下“新轨道...”等菜单项后 Pro Tools 同步进入对话框模态循环的头几秒（窗口列表、菜单栏都读不到）；
+        // 新建轨道后菜单重建、缓存的菜单项失效。最多等 3 秒、每次重新查找菜单项并重算，算得出令牌才继续。
         var open = fastSessionOpen(ax)
         if open != true, modal(ax) == true { open = true }
-        guard sessionToken(ax, session: open) == request.token else { throw WorkflowIssue("session_changed") }
+        var token = sessionToken(ax, session: open)
+        let until = Date().addingTimeInterval(3.0)
+        while token == nil && Date() < until {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+            open = fastSessionOpen(ax, fresh: true)
+            if open != true, modal(ax) == true { open = true }
+            token = sessionToken(ax, session: open)
+        }
+        // 令牌算不出来（工程是否打开判断不了）与令牌不同（真的换了工程）分开报，便于实机排查。
+        guard let current = token else {
+            let wins = attr(ax, kAXWindowsAttribute) as? [AXUIElement]
+            let diag = "windows=\(wins.map { String($0.count) } ?? "nil"),bar=\(element(attr(ax, kAXMenuBarAttribute)) != nil),modal=\(modal(ax).map { String($0) } ?? "nil")"
+            throw WorkflowIssue((open == true ? "session_token_unavailable" : open == false ? "session_reports_closed" : "session_open_state_unknown") + ":" + diag)
+        }
+        guard current == request.token else { throw WorkflowIssue("session_changed") }
         if requireFrontmost && !frontmost(app) { throw WorkflowIssue("context_not_safe") }
     }
     fileprivate func workflowActivate(_ request: WorkflowRequest, checkTransport: () throws -> Void) throws -> Bool {
@@ -397,6 +561,14 @@ extension Bridge {
         let until = min(Double(request.deadline), now() + 700)
         while !frontmost(app) && now() < until { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02)) }
         guard frontmost(app) else { throw WorkflowIssue("context_not_safe", uncertain: true) }
+        // 26.11.2 实机：切到前台后 Pro Tools 会重绘编辑窗口（有视频轨时更久），几秒内窗口列表和菜单栏都读不到，
+        // 紧接着的身份检查就会误判。等它重新应答辅助功能请求再继续，到期仍不应答才报出。
+        let ax = updateApplication(app)
+        let readyBy = Double(request.deadline) - 1500
+        while now() < readyBy && (attr(ax, kAXWindowsAttribute) as? [AXUIElement] == nil || element(attr(ax, kAXMenuBarAttribute)) == nil) {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
+        guard attr(ax, kAXWindowsAttribute) as? [AXUIElement] != nil else { throw WorkflowIssue("host_not_responding", uncertain: true) }
         return true
     }
     fileprivate func workflowHasUniqueProcess(_ pid: pid_t) -> Bool { running()?.processIdentifier == pid }

@@ -132,7 +132,7 @@ export const USAGE_GUIDE = { skill: 'protools-control', file: 'skills/protools-c
 export const SERVER_INSTRUCTIONS = [
   'Pro Tools control through PTSL, a fixed set of UI commands (ui_*) and a virtual HUI (hui_*). Write tools need the exact path from get_session_info and are never retried automatically.',
   `Usage guide: the agent skill "${USAGE_GUIDE.skill}" (${USAGE_GUIDE.file} in this server's repository; get_server_status returns its absolute path as usage_guide.path). It gives the call order, ready-made parameters, how Pro Tools itself behaves, UI-only work and an error lookup. Load or read it before the first write instead of guessing parameters or searching the server source.`,
-  'Execute actions the user has specified without asking for the same confirmation again; read the result back and report what was and was not verified. Experimental UI workflows can activate Pro Tools and open dialogs, and they refuse unrecognisable controls rather than guessing. They have not been verified in a live session.',
+  'Execute actions the user has specified without asking for the same confirmation again; read the result back and report what was and was not verified. Experimental UI workflows can activate Pro Tools and open dialogs, and they refuse unrecognisable controls rather than guessing. Send, plug-in and track-structure workflows have been verified live on Pro Tools 26.11.2 (Chinese UI); clip gain and Atmos Object have not.',
   '- Track moves and reordering use ui_track_structure_experimental; the Move to New Folder workflow and other foreground steps are documented in docs/ui-workflows.md. Its native workflow requires a provably matching selection and structure.',
   '- External Renderer Object mapping uses ui_atmos_object_experimental, not CreateSignalPath or set_track_outputs. Verify the target is not an LFE track; keep LFE on the bed LFE.',
   '- In the I/O Setup window Esc means Cancel and discards every change in it; do not press Esc there, even when the UI seems stuck. Open a popup first, then choose with arrow keys and Return (Return with the popup closed presses the default button, e.g. Create).',
@@ -211,7 +211,7 @@ export function createServer(service: ToolService, config: Config): McpServer {
       limitations: [
         'Catalog discovery does not establish host API entitlement or live support.',
         'Generic command results require separate state readback; no automatic mutation retry.',
-        'GUI control uses ui_* fixed menu commands and experimental bounded workflows through the Accessibility bridge; arbitrary scripts, coordinates and menu paths are not accepted. The experimental workflows are not live-verified and may refuse unsupported structures.',
+        'GUI control uses ui_* fixed menu commands and experimental bounded workflows through the Accessibility bridge; arbitrary scripts, coordinates and menu paths are not accepted. The send, plug-in and track-structure workflows are live-verified on 26.11.2; the others are not, and all may refuse unsupported structures.',
         'The hui_* tools drive a virtual HUI surface; Pro Tools must have it set up as a HUI peripheral. Fader values are raw 0-16383, not dB.',
         'Internal API activation/authentication and compound batch commands are blocked.',
         'High-level timecode mutations reject unsupported SMPTE rates.',

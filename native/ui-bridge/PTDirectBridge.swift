@@ -733,8 +733,24 @@ private final class Bridge {
         return found
     }
     private func textFocus(_ ax: AXUIElement) -> Bool? {
-        guard let focused = element(attr(ax, kAXFocusedUIElementAttribute)) else { return nil }
+        guard let focused = element(attr(ax, kAXFocusedUIElementAttribute)) else {
+            return floatingWindowWithoutTextFocus(ax) ? false : nil
+        }
         return [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, "AXSearchField"].contains(text(focused, kAXRoleAttribute))
+    }
+    /// 26.11.2 实机：插件窗口、发送窗口这类非模态浮动窗口获得焦点时，Pro Tools 不报告焦点元素。
+    /// 这时逐个看窗口里的文本输入控件，都不在输入状态才算“没有文本焦点”。
+    func floatingWindowWithoutTextFocus(_ ax: AXUIElement) -> Bool {
+        guard let window = element(attr(ax, kAXFocusedWindowAttribute)), text(window, kAXSubroleAttribute) == "AXFloatingWindow",
+              boolean(attr(window, kAXModalAttribute)) != true else { return false }
+        var queue = children(window), index = 0
+        while index < queue.count && index < 400 {
+            let item = queue[index]; index += 1
+            if [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, "AXSearchField"].contains(text(item, kAXRoleAttribute)) {
+                if boolean(attr(item, kAXFocusedAttribute)) != false { return false }
+            } else { queue.append(contentsOf: children(item)) }
+        }
+        return index < 400
     }
     private func windowKind(_ ax: AXUIElement) -> String? {
         guard let window = element(attr(ax, kAXFocusedWindowAttribute)) ?? element(attr(ax, kAXMainWindowAttribute)) else { return nil }

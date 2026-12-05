@@ -176,7 +176,7 @@ PTSL 看不到编组，也挂不起编组。编组启用时，对一条轨的静
 
 ### 建总线、建发送
 
-`CreateSignalPath` 在 Pro Tools 26.11 的历史测试中建总线返回“尚未实现”。`create_signal_path_experimental` 可以在明确确认后尝试原生写入，但宿主限制仍然存在。`ui_send_experimental` 可尝试发送分配、新辅助轨及静态电平，必须已唯一选中目标轨，无法辨识同一轨/槽时拒绝。历史界面方案是在发送或输出选择器里选“新轨道…”，一次建立辅助轨、总线和分配；不要改用通用 `execute_command` 绕过。
+`CreateSignalPath` 在 Pro Tools 26.11 建总线返回“尚未实现”。建总线和发送用 `ui_send_experimental` 的 `new_aux`：它在发送菜单里选“新轨道...”，一次建立辅助轨、同名总线和这个发送的分配，26.11.2 实机已跑通（立体声、单声道）。分配到已有总线、读写发送电平也已跑通，见 [工具参考](tools.md#ui_send_experimental)。前提是编辑窗口显示发送栏（“查看 ▸ 编辑窗口视图 ▸ 发送 A-E”）。不要改用通用 `execute_command` 绕过。
 
 ### 杜比全景声 Object（外部渲染器）
 
@@ -264,9 +264,9 @@ PTSL 看不到编组，也挂不起编组。编组启用时，对一条轨的静
 | 写轨道自动化断点 | PTSL 的 `SetTrackControlBreakpoints` 要 Avid Private API，普通 Pro Tools 不开放，已不提供 | 用 `hui_write_fader_ramp` 在 Touch / Latch 下边播边写音量 |
 | 读播放列表元素 | PTSL 的 `GetPlaylistElements` 要 Avid Private API，26.11.1 与 26.11.2 都拒绝，已不提供 | 用 `get_timeline_clips` 读当前目标播放列表在时间线上的摆放 |
 | 读片段增益绝对值 | 26.11.2 的辅助功能树里没有时间线片段，`ui_clip_gain_experimental` 定位不到 | 报 `unsupported_ui_structure`；`ui_adjust` 仍只是相对步进 |
-| 读推子电平、声像、发送电平 | 发送电平可尝试 `ui_send_experimental`；HUI 原始推子值不是 dB | 需要同一发送窗口的可读控件 |
-| 插件参数读写 | `ui_plugin_experimental` 只接受可辨识的准确轨/槽、插件和参数 | 不把打开窗口当成参数已验证 |
-| 建总线、建输出、发送与输入设置 | 26.11 原生 Bus 曾不实现；`create_signal_path_experimental` 和 `ui_send_experimental` 为未实机验证的尝试 | 核对每项结果；普通轨道输入修改不由这些工具提供 |
+| 读推子电平、声像、发送电平 | 发送电平用 `ui_send_experimental` 的 `read_level`（dB，0.1 dB 一格）；HUI 原始推子值不是 dB | 发送栏要显示 |
+| 插件参数读写 | `ui_plugin_experimental` 已实机跑通，但值是滑块原始步进值，不是物理单位 | 先读原值；换算成 dB/Hz 做不到 |
+| 建总线、建输出、发送与输入设置 | 26.11 原生 Bus 不实现；总线用 `ui_send_experimental` 的 `new_aux` 建（已实机跑通） | 建输出、改轨道输入不由这些工具提供 |
 | 移动/排序已有轨道 | `move_to_new_folder`、`move_to_folder`、`move_to_top_level` 已实机跑通 | 同级重排做不到，`reorder` 发送前拒绝，请用户手动拖 |
 | 完整 Dolby Atmos Object / Bed 工作流 | `ui_atmos_object_experimental` 仅覆盖指定的外部 Renderer Object 路线 | 不涵盖外部 Renderer 设置、Bed 完整路由或音频验收 |
 | 读取自动化曲线 | PTSL 的断点读取要 Avid Private API，已不提供；HUI 没有按时间的读回 | 目前读不到；已保存工程文件里的自动化块也还没解码 |

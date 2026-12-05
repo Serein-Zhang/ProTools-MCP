@@ -38,7 +38,8 @@ private func workflowKeys(_ object: WorkflowRecord, _ required: Set<String>, _ o
     return required.isSubset(of: keys) && keys.isSubset(of: required.union(optional))
 }
 
-let workflowEmptyPluginLabels = ["No Insert", "无插入", "无插件"]
+// 26.11.2 中文界面实测：空插入槽按钮的值是 "unassigned"，菜单里的“无”项写作“无insert”。
+let workflowEmptyPluginLabels = ["No Insert", "无插入", "无插件", "unassigned", "无insert", "No insert"]
 func workflowReservedPluginName(_ name: String) -> Bool {
     let value = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     return value.isEmpty || workflowEmptyPluginLabels.contains { $0.lowercased() == value } ||
@@ -185,6 +186,8 @@ protocol WorkflowHost {
     func activate(_ request: WorkflowRequest) throws -> Bool
     func find(_ request: WorkflowRequest, _ query: WorkflowQuery) throws -> WorkflowNode?
     func read(_ request: WorkflowRequest, _ node: WorkflowNode) throws -> Any?
+    /// 读已登记元素的当前值，不按选中状态重新定位（只用于目标动作改变了选中之后的读回）。
+    func readRegistered(_ request: WorkflowRequest, _ node: WorkflowNode) throws -> Any?
     // Preparation resolves the destination and makes no mutations. Only the returned action may dispatch.
     func preparePress(_ request: WorkflowRequest, _ node: WorkflowNode) throws -> () throws -> Void
     func prepareSet(_ request: WorkflowRequest, _ node: WorkflowNode, _ value: Any) throws -> () throws -> Void
@@ -192,6 +195,9 @@ protocol WorkflowHost {
     func checkPoint(_ request: WorkflowRequest, _ clip: WorkflowNode, _ point: WorkflowNode, _ sample: String) throws
     // Best effort: close a popup menu this workflow left open. Must never act while any dialog is open.
     func dismissMenus(_ request: WorkflowRequest)
+}
+extension WorkflowHost {
+    func readRegistered(_ request: WorkflowRequest, _ node: WorkflowNode) throws -> Any? { try read(request, node) }
 }
 final class WorkflowRun {
     let request: WorkflowRequest
@@ -242,6 +248,12 @@ final class WorkflowRun {
         try guardContext()
         return try host.find(request, query)
     }
+    /// 目标动作本身会改变选中（如新建辅助轨会被一并选中）时的读回：不做选中检查，也不按选中重新定位。
+    func observeAfterSelectionChange(_ node: WorkflowNode) throws -> Any? {
+        let value = try host.readRegistered(request, node)
+        stages.append(["phase": "readback", "effect": "navigation", "status": value == nil ? "blocked" : "observed"])
+        return value
+    }
     func observe(_ node: WorkflowNode) throws -> Any? {
         try guardContext()
         let value = try host.read(request, node)
@@ -252,9 +264,19 @@ final class WorkflowRun {
         try guardContext(); try host.checkPoint(request, clip, point, sample)
     }
     func claimDialog(_ labels: [String]) throws -> WorkflowNode {
-        guard let dialog = try host.find(request, WorkflowQuery("new_dialog", ["AXWindow", "AXSheet"], labels)) else {
-            throw WorkflowIssue("unsupported_ui_structure")
+        // 26.11.2 实机：从发送菜单选“新轨道...”后，对话框要过几百毫秒才出现；只查一次会误判为结构不符。
+        // 菜单收起到对话框出现之间，“关闭工程”已变灰而模态窗口还没出来，工程是否打开会短暂判断不了；
+        // 等待期间把这种过渡状态当作“还没出现”，到期仍判断不了才报出。
+        let query = WorkflowQuery("new_dialog", ["AXWindow", "AXSheet"], labels)
+        let until = Date().addingTimeInterval(4.0)
+        var found: WorkflowNode?
+        while true {
+            do { found = try host.find(request, query) }
+            catch let issue as WorkflowIssue where ["session_open_state_unknown", "session_reports_closed", "session_token_unavailable"].contains(where: { issue.code.hasPrefix($0) }) && Date() < until { found = nil }
+            if found != nil || Date() >= until { break }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
         }
+        guard let dialog = found else { throw WorkflowIssue("dialog_not_found") }
         own(dialog)
         try guardContext()
         return dialog

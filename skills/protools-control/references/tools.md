@@ -27,7 +27,7 @@
 
 ## 实验写入与界面工作流
 
-六个工具始终注册。2026-12-05 在 26.11.2 实机跑过一轮：原生的建总线被主机拒绝（未实现）；界面工作流能通过工程、走带和前台检查，但还没有一个走到真正写入，`ui_send_experimental` 的 `read_level` 在定位发送槽时以 `unsupported_ui_structure` 拒绝，其余未测到。首次把 Pro Tools 切到前台的那次调用可能报 `session_changed`，此时什么都没发；只读动作可在确认状态后再调一次。调用前按 `get_session_info` 原样传入 `expected_session_path`，确保 stopped 且未 armed。写入范围以用户交代的为准，直接执行并在汇报里列出写了什么；界面工具会切到前台，要在汇报里说明。`delivered`、`host_accepted` 与 `verified` 是不同证据；`outcome_unknown` 或部分送达时先观察，绝不重放。
+六个工具始终注册。26.11.2 中文界面实机状态：原生建总线被主机拒绝（未实现）；`ui_send_experimental`、`ui_plugin_experimental`、`ui_track_structure_experimental`（除 `reorder`）已跑通并读回；`ui_clip_gain_experimental` 定位不到片段；`ui_atmos_object_experimental` 未测。界面工具会把 Pro Tools 切到前台，切换后它要重绘几秒才应答，工具会等。调用前按 `get_session_info` 原样传入 `expected_session_path`，确保 stopped 且未 armed。写入范围以用户交代的为准，直接执行并在汇报里列出写了什么；界面工具会切到前台，要在汇报里说明。`delivered`、`host_accepted` 与 `verified` 是不同证据；`outcome_unknown` 或部分送达时先观察，绝不重放。
 
 主机报错原样透出，不改写。
 
@@ -41,11 +41,26 @@
 
 ### `ui_send_experimental`
 
-需 `routing`、前台确认以及唯一当前选中 `track_id`；`slot` 为 A–J。`assign` 指定 `{kind:\"bus\"|\"output\",name}` 或 `{kind:\"new_aux\",name,format:\"mono\"|\"stereo\"}`；`read_level` 读取静态电平；`set_level` 给出有限 `value` 与 `value_unit:\"db\"|\"ax_value\"`。电平只能来自绑定到同一轨/槽的发送窗口，主推子不是替代品。实机状态：尚未走通，槽位标签与 26.11.2 实机不符，且要求编辑窗口显示发送栏。
+需 `routing`、前台确认以及唯一当前选中 `track_id`；`slot` 为 A–J。`assign` 指定 `{kind:"bus"|"output",name}` 或 `{kind:"new_aux",name,format:"mono"|"stereo"}`；`read_level` 读取静态电平；`set_level` 给出有限 `value` 与 `value_unit:"db"|"ax_value"`。电平只能来自绑定到同一轨/槽的发送窗口，主推子不是替代品。
+
+实机状态（26.11.2 中文界面，全部读回通过）：
+
+- 前提：编辑窗口要显示发送栏（“查看 ▸ 编辑窗口视图 ▸ 发送 A-E”，没有工具能开，请用户开）。轨道太矮时靠后的槽（如 E）不在界面上，报 `send_slot_not_visible`，先用 `set_track_properties` 把 `height` 调到 `THeight_Large` 之类再重试。
+- `assign` 到总线、输出，以及给已分配的槽换目标：`name` 写不带格式后缀的名字（菜单里是 `FX_VERB (立体声)`，传 `FX_VERB`）；同名多项时写完整的菜单项文字。
+- `new_aux`：Pro Tools 新建辅助轨放在源轨旁边并一并选中。`readback.slot_assignment`（槽上显示新轨名）与 `new_aux_track`（轨道列表里出现唯一同名、同格式的新辅助轨）都 matched 才 `verified`。
+- `read_level` / `set_level`：发送窗口没开时工具会按槽位按钮打开它。`db` 下的读数是滑块原始值 ÷ 10（0.1 dB 一格，范围 −144 到 +12，−144 即负无穷）。写入用增减动作逐步逼近：−40 到 −13 dB 段步长 0.5 dB，低电平段约 5 dB；不在格上的值落到最近一格并报 `readback_mismatch`（如 −12.3 → −12.5），这时读 `level_after` 看实际值，不要重发同一个值。从 −144 到 −20 dB 约 3 秒。
+- 每次分配 Pro Tools 都会打开（或换成）这个发送的浮动窗口，这是它自己的行为。
 
 ### `ui_plugin_experimental`
 
-需 `mix`、前台确认、唯一当前选中 `track_id`、`slot` A–J 和精确 `plugin_name`。动作是 `insert`、`remove`、`open`、`read_parameter` 或 `set_parameter`；参数操作需精确 `parameter_label`，设置再提供与 AX 原值同类型的 `value`。非空槽不能直接替换。实机状态：尚未走通，槽位标签与 26.11.2 实机不符。
+需 `mix`、前台确认、唯一当前选中 `track_id`、`slot` A–J 和 `plugin_name`。动作是 `insert`、`remove`、`open`、`read_parameter` 或 `set_parameter`；参数操作需精确 `parameter_label`，设置再提供与原值同类型的 `value`。非空槽不能直接替换，先 `remove`。
+
+实机状态（26.11.2 中文界面，全部读回通过）：
+
+- `plugin_name` 写插件名（如 `EQ3 7-Band`），工具在“插件 ▸ 各类别”里逐个找；同一插件有多种格式（`(单声道)`、`(单声道/立体声)`）时要写完整的菜单项文字，否则报 `target_ambiguous`。找不到报 `target_not_found`，菜单会被收起。
+- 插入后 Pro Tools 会打开插件窗口；`open` 也能自己打开。窗口按里面的轨道、槽位、插件三项认，不靠标题。
+- `parameter_label` 是插件窗口里控件的英文名（如 `Low Band Gain`）。参数值是滑块的原始步进值（EQ3 的增益 36 表示居中），不是 dB/Hz；写入同样逐步逼近，先 `read_parameter` 看原值和范围再写。
+- 轨道太矮、槽位不在界面上时报 `insert_slot_not_visible`，调高轨道再试。
 
 ### `ui_track_structure_experimental`
 

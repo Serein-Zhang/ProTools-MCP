@@ -292,7 +292,7 @@ final class PluginFixtureHost: WorkflowHost {
     func activate(_ request: WorkflowRequest) throws -> Bool { false }
     func requireStoppedUnarmed(_ request: WorkflowRequest) throws {}
     func find(_ request: WorkflowRequest, _ query: WorkflowQuery) throws -> WorkflowNode? {
-        if query.scope == "track" && (query.labels.contains("Insert A") || query.labels.contains("插入 A")) {
+        if ["track", "track_popup"].contains(query.scope) && (query.labels.contains("Insert A") || query.labels.contains("插入 A") || query.labels.contains("插入分配 A")) {
             return WorkflowNode(id: "insert-slot", role: "AXPopUpButton", value: nil, unit: nil)
         }
         return nil
@@ -467,6 +467,14 @@ invalid = request(absolute); invalid["deadline"] = now; rejects(invalid, code: "
 let duplicate: WorkflowRecord = ["action": "set_envelope_points", "expected_clip": clip,
                                  "points": [["sample": "10", "gain_db": 1.0], ["sample": "10", "gain_db": 2.0]]]
 rejects(request(duplicate), code: "invalid_request")
+// 26.11.2 中文界面：空槽值是 "unassigned"；槽上显示的名字不带格式后缀时，带后缀的请求也算同一个插件。
+let suffixed = PluginFixtureHost(slotValue: "EQ3 7-Band")
+let suffixedResult = try executePlugin(pluginRequest("EQ3 7-Band (单声道)"), suffixed)
+precondition(suffixedResult["outcome"] as? String == "already_satisfied" && suffixed.writes.isEmpty)
+let unassigned = PluginFixtureHost(slotValue: "unassigned")
+let unassignedResult = try executePlugin(pluginRequest("Compressor"), unassigned)
+precondition(unassigned.writes == ["insert-slot"] && unassigned.targetWrites.isEmpty)
+precondition(unassignedResult["outcome"] as? String == "not_sent" && unassignedResult["causeCode"] as? String == "target_not_found")
 print("workflow parser and state machine fixtures passed")
 
 // 走带按钮取值：Pro Tools 26.11.2 实机读到的字符串形态。

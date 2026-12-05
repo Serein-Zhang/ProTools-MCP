@@ -47,11 +47,17 @@
 | `UI command … is not available now` | 菜单项此刻是灰的或找不到 | 看前提（窗口、选区、插件是否装了）|
 | `Exactly one track must be selected for this control` | `ui_adjust` 需要只选一条轨 | `select_tracks mode:"replace"` 选一条 |
 | `Strip N shows "…", not the expected "…"` | HUI 翻页了 | 重读 `hui_get_state` |
+| `send_slot_not_visible` / `insert_slot_not_visible` | 轨道太矮，靠后的发送或插入槽不在界面上 | `set_track_properties` 把 `height` 调到 `THeight_Large` 等再重试 |
+| `unsupported_ui_structure`（发送） | 编辑窗口没显示发送栏 | 请用户打开“查看 ▸ 编辑窗口视图 ▸ 发送 A-E” |
+| `target_not_found` / `target_ambiguous`（发送目标或插件名） | 菜单里没有这一项，或同名多项（插件常有单声道、单声道/立体声两种） | 写完整的菜单项文字，如 `EQ3 7-Band (单声道)` |
+| `track_in_closed_folder` | 轨道在折叠的文件夹里，界面上看不到 | 报错给了文件夹 ID，`set_track_state state:"open" enabled:true` 后重试 |
+| `reorder_unavailable` | 同级重排做不到 | 请用户在轨道列表里手动拖 |
 
 ## 发出去了、结果未知的（先查，不重发）
 
 | 报错里的关键字 | 发生了什么 | 怎么查 |
 | --- | --- | --- |
+| `readback_mismatch`（`ui_send_experimental` 的 `set_level`） | 电平写进去了，但停在最近的一格上（发送电平 0.1 dB 一格、步长 0.5 dB 起），如 −12.3 落到 −12.5 | 看 `level_after` 的实际值告诉用户；要整格值就换成格上的值，不要重发原值 |
 | `deadline exceeded`，后面跟着 `Operation result is unknown` | 主机在限定时间内没回话。操作可能已完成、正在进行、或卡在对话框上 | 用对应的只读工具看现状：建轨看 `get_track_list`，导入看 `get_clip_list`，导出看目标目录。Pro Tools 完全不回话时等一会儿再读 |
 | `ShowRendererWindow` 超时 | Pro Tools 26.11.1（PTSL 2026.11）上，外部 Dolby Atmos Renderer 未连接时，此命令不会打开 Renderer 窗口，而会打开模态“I/O 设置”窗口的 Renderer 页；主线程进入 `runModalForWindow`，PTSL 队列会一直阻塞到窗口关闭。该页可查看“渲染器主机”“连接状态”和“监听路径”；超时结果未知 | 不重发，也不要继续发送 PTSL 请求；在“I/O 设置”窗口按“取消”（不要按 Esc）。保持 Pro Tools 运行；服务会保留未决写入保护，按返回的 `task_id` 规则处理；没有 `task_id` 时重启 MCP 服务才能解除该保护。 |
 | `Pro Tools may still be exporting / bouncing` | 导出超过了 `wait_seconds` | 看 Pro Tools 的进度窗口和目标目录里的文件。导完再做别的 |
