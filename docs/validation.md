@@ -1,5 +1,22 @@
 # 验证记录
 
+## 2026-12-05 · 新建、关闭工程与 AudioSuite
+
+环境：Pro Tools 26.11.2，中文界面，可丢弃工程。
+
+| 层级 | 结果 |
+| --- | --- |
+| 离线测试 | `npm run check` 416/416 |
+| 工程生命周期 | `close`（不保存，读回无工程、原 .ptx 未被写）；`create` 在临时目录建工程（首次因缺 `is_cloud_project` 被主机拒绝，修复后不带该字段也成功），读回工程名、路径、采样率一致，目录结构完整；再 `close`；`open` 原工程 7 秒加载完成 |
+| AudioSuite | 选中测试轨上一个片段的范围，`ui_invoke rx_declick` 打开窗口，`audiosuite_render` 后 `get_timeline_clips` 读回该位置变成渲染后的新片段（名称带 RX12Dk），范围不变，Audio Files 里多了对应 wav；`audiosuite_close` 读回窗口关闭 |
+| 真实音频验收 | **未做**：没人听过渲染结果 |
+
+未测：
+- 导入工程数据：需要一个由 Pro Tools 对话框保存的“要导入的轨道数据”预设（本机 `~/Documents/Pro Tools/Pro Tools Presets/Track Data to Import/` 下没有），手写预设会被拒。
+- RX Connect 的 Analyze 送到 RX 再回传：需要在 RX 应用里操作。
+- 虚拟 HUI：需要在“设置 ▸ 周边设备 ▸ MIDI 控制器”里加 HUI，会改 Pro Tools 持久设置，且服务进程停止时可能弹“无法与 HUI 通讯”，等用户决定。
+- Atmos Object：外部 Dolby Atmos Renderer 没有运行。
+
 ## 2026-12-05 · 发送与插件界面工作流实机打通
 
 环境：Pro Tools 26.11.2，中文界面，用户声明可丢弃的工程，直接写入。写入只落在 `__MCP_*` 临时轨与新建的 `__MCP_AUX*` 辅助轨上，没有清理。

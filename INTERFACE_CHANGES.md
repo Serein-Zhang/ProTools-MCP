@@ -10,6 +10,7 @@
 
 ## 记录
 
+- 2026-12-05 `main` [流程] `session_command create` 没给 `is_cloud_project` 时自动补 `false`（26.11.2 缺这个字段只回“UnknownError: is_cloud_project”），结果带 `defaulted`；新建后工程名与 `<位置>/<名称>/<名称>.ptx` 一致且文件在盘上才 `verified:true`；`close` 之后确认没有工程打开即 `verified:true`。
 - 2026-12-05 `main` [流程] `ui_send_experimental` 与 `ui_plugin_experimental` 已在 26.11.2 中文界面实机跑通（发送：assign 总线/输出、`new_aux`、`read_level`、`set_level`；插件：insert、remove、open、read_parameter、set_parameter）。前提：编辑窗口显示发送栏。新错误码 `send_slot_not_visible`、`insert_slot_not_visible`（轨道太矮，调高后重试）。`set_level` 的 `db` 写入按 0.1 dB 原始格逐步逼近，不在格上的值落到最近一格并报 `readback_mismatch`。`new_aux` 读回新增 `new_aux_track`，与 `slot_assignment` 都 matched 才 `verified`。`plugin_name` 可写不带格式后缀的名字，同名多格式时写完整菜单项文字。
 - 2026-12-05 `main` [新增/流程] `ui_track_structure_experimental` 新增动作 `move_to_top_level`（把文件夹里的轨道移出到顶级，无额外参数，实机跑通）。`reorder` 改为发送前一律拒绝（`reorder_unavailable`）：Pro Tools 不认程序发出的拖拽，同级重排请用户手动拖。轨道在折叠文件夹里时报新错误码 `track_in_closed_folder` 并给出要展开的文件夹 ID。路由文件夹勾分配时新增读回 `readback.folder_routing`，核对上才 `verified:true`。
 - 2026-12-05 `main` [流程] `media_command export_clips` 现在返回 `output_check`（写出的文件、声道、采样率、位深、时长）；一个文件都没写时带 `CLIP_EXPORT_WROTE_NOTHING` 警告。导出前先用 `select_tracks` 的 `select_all_clips` 选中片段，时间线范围选区不够。

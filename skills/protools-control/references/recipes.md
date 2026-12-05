@@ -507,6 +507,9 @@
 }
 ```
 
+- 26.11.2 实机：主机要求 `is_cloud_project`，缺了只回“CEType_PT_UnknownError: is_cloud_project”；工具在命令目录有这个字段时自动补 `false`，并在结果里给 `defaulted`。
+- 新建后读回的工程名与 `<session_location>/<名称>/<名称>.ptx` 一致、文件在盘上才算 `verified`；`close` 之后确认没有工程打开也算 `verified`。
+
 ## 标记
 
 <!-- call:create_marker -->

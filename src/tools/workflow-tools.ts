@@ -178,6 +178,13 @@ export class WorkflowTools {
       if (typeof value === 'string' && value.length && !value.endsWith('/')) (params as Row)[field] = `${value}/`;
     }
     const importNotes = command === 'Import' ? await importAudioNotes(params) : [];
+    // 26.11.2 实机：CreateSession 不带 is_cloud_project 时主机只回“CEType_PT_UnknownError: is_cloud_project”。
+    // 本地新建工程就是 false；调用方没给时补上并在结果里说明。
+    let cloudDefaulted = false;
+    if (command === 'CreateSession' && (params as Row).is_cloud_project === undefined && (params as Row).isCloudProject === undefined) {
+      try { this.context.requireCatalog().validateRequest(command, { ...params, is_cloud_project: false }); (params as Row).is_cloud_project = false; cloudDefaulted = true; }
+      catch { /* 这台主机的命令目录没有这个字段，就不补。 */ }
+    }
     // Creation/opening can operate from an explicitly confirmed no-session state.
     if (args.expected_session_path !== null) { validPath(args.expected_session_path); await this.context.requireStopped(); }
     if (opening) return this.openSession(args, params, waitSeconds! * 1000);
@@ -193,6 +200,15 @@ export class WorkflowTools {
       }
       throw error;
     }
+    // 新建：读回的工程名与路径（位置/名称/名称.ptx）一致且文件在盘上，才算核对通过。关闭：之后确认没有工程打开。
+    if (command === 'CreateSession') {
+      const after = rec(result.session_after), name = (params as Row).session_name;
+      const file = typeof after.path === 'string' ? after.path : '';
+      const matched = typeof name === 'string' && after.name === name && file.endsWith(`/${name}/${name}.ptx`) && await regularFileStat(file) !== undefined;
+      result = { ...result, verified: matched, verification_note: matched ? 'The open session has the requested name and its .ptx exists at <location>/<name>/<name>.ptx.' : result.verification_note,
+        ...(cloudDefaulted ? { defaulted: { is_cloud_project: false } } : {}) };
+    }
+    if (closing && result.session_after === null) result = { ...result, verified: true, verification_note: 'No session is open after the close.' };
     const reportedPaths = bouncing ? rec(rec(result.response).body).file_paths : undefined;
     const outputCheck = outputBefore ? await exportedFiles(outputBefore, reportedPaths) : undefined;
     // 26.11.2 实机：没有选中片段时，ExportClipsAsFiles 照样报完成，但一个文件也不写。

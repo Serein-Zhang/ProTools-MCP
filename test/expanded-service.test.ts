@@ -30,7 +30,7 @@ async function fixtureSession(t: TestContext): Promise<string> {
 function catalog(): PtslCatalog {
   const location = { name: 'location_info', jsonName: 'locationInfo', type: 'message', typeName: 'fixture.Location' };
   const fields: Record<string, Array<Omit<CatalogField, 'number'>>> = {
-    SaveSession: [], OpenSession: [{ name: 'session_path', jsonName: 'sessionPath', type: 'string' }], CreateSession: [{ name: 'session_name', type: 'string' }], CloseSession: [],
+    SaveSession: [], OpenSession: [{ name: 'session_path', jsonName: 'sessionPath', type: 'string' }], CreateSession: [{ name: 'session_name', type: 'string' }, { name: 'is_cloud_project', jsonName: 'isCloudProject', type: 'bool' }], CloseSession: [],
     ExportMix: [{ name: 'file_name', jsonName: 'fileName', type: 'string' }, location],
     BounceTrack: [{ name: 'file_name_prefix', jsonName: 'fileNamePrefix', type: 'string' }, location],
     ExportClipsAsFiles: [{ name: 'file_path', jsonName: 'filePath', type: 'string' }],
@@ -78,6 +78,7 @@ class Gateway implements PtslGateway {
   onTyped?: (command: Command, params: Row) => void;
   bounceFilePaths: string[] = [];
   canonicalOpenPath?: string;
+  createdPath?: string;
   async request(command: Command, params: Row = {}): Promise<PtslResult> {
     this.typed.push({ command, params }); this.onTyped?.(command, params);
     let body: Row;
@@ -103,7 +104,7 @@ class Gateway implements PtslGateway {
     let body: Row = {};
     switch (command.name) {
       case 'OpenSession': this.name = 'Opened'; this.path = this.canonicalOpenPath ?? String(params.session_path); break;
-      case 'CreateSession': this.name = String(params.session_name ?? 'Opened'); this.path = '/Sessions/Created.ptx'; break;
+      case 'CreateSession': this.name = String(params.session_name ?? 'Opened'); this.path = this.createdPath ?? '/Sessions/Created.ptx'; break;
       case 'CloseSession': this.name = ''; this.path = ''; break;
       case 'BounceTrack': body = { file_paths: this.bounceFilePaths }; break;
       case 'GetTrackMainOutputAssignments': body = { signalpath_ids: [...this.routes] }; break;
@@ -161,6 +162,18 @@ test('clearing all undo history requires confirmation and cannot be reached thro
   assert.deepEqual(gateway.native.map(row => row.command), [{ id: 108, name: 'ClearUndoQueue', effect: 'editing' }]);
 });
 
+test('create fills is_cloud_project when omitted and verifies the created .ptx by name and location', async t => {
+  const directory = await fixtureDirectory(t);
+  const file = join(directory, 'MCP', 'MCP.ptx');
+  await mkdir(join(directory, 'MCP')); await writeFile(file, 'ptx');
+  const gateway = new Gateway(); gateway.name = ''; gateway.path = ''; gateway.createdPath = file;
+  const service = new ProToolsService(gateway, { catalog: catalog(), permissions: ['session'] });
+  const created = await service.execute('session_command', { action: 'create', expected_session_path: null, params: { session_name: 'MCP' } });
+  assert.equal(gateway.native[0]!.params.is_cloud_project, false);
+  assert.deepEqual(created.defaulted, { is_cloud_project: false });
+  assert.equal(created.verified, true);
+});
+
 test('workflow close and explicit-null open serialize while preserving no-session restrictions', async t => {
   const openedPath = await fixtureSession(t);
   const gateway = new Gateway(); const service = new ProToolsService(gateway, { catalog: catalog(), permissions: ['session'] });
@@ -168,7 +181,7 @@ test('workflow close and explicit-null open serialize while preserving no-sessio
     service.execute('session_command', { action: 'close', expected_session_path: sessionPath }),
     service.execute('session_command', { action: 'open', expected_session_path: null, params: { sessionPath: openedPath } }),
   ]);
-  assert.equal(closed.session_after, null); assert.equal(opened.session_before, null);
+  assert.equal(closed.session_after, null); assert.equal(closed.verified, true); assert.equal(opened.session_before, null);
   assert.deepEqual(opened.session_after, { name: 'Opened', path: openedPath }); assert.equal(opened.verified, true);
   assert.deepEqual(gateway.native.map(c => c.command.name), ['CloseSession', 'OpenSession']);
   assert.deepEqual(gateway.native[1]!.params, { session_path: openedPath });
