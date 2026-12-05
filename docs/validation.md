@@ -1,5 +1,25 @@
 # 验证记录
 
+## 2026-12-05 · 删除 Private API 工具后的实机复验（进行中，用户中途收回屏幕）
+
+环境：Pro Tools 26.11.2，中文界面，用户声明可丢弃的工程，直接在上面写，不另存副本。写入只落在 `__MCP_*` 临时轨与临时文件夹上，测完没有清理（工程可丢弃）。服务端用当前 `dist` 起新进程调用（`scripts/call.ts`），没有经过客户端里的旧进程。
+
+| 层级 | 结果 |
+| --- | --- |
+| 离线测试 | `npm run check` 415/415；`native/build.sh --test` 通过 |
+| Private API 复探 | 26.11.2 上 `BeginScrub`、`InstallMenuHandler`、`GetPlaylistElements` 仍报 `Private API has not been enabled in this session`；`GetTrackPlaylists` 正常。这些工具已删除 |
+| 上一轮修复的复验 | 六个自动化模式：都切换成功并读回；首次从后台调用报过 `automation_focus_changed`，修复后从后台连调两次都一次通过。`move_to_folder` 读回第一次即 `verified`。`set_track_state record_enabled` 开关都 `verified`，无连带改动误报。AAF 与片段导出目录不带斜杠：都成功写出文件 |
+| 轨道结构 | 两条轨一起进新立体声路由文件夹并分配：`verified`，`folder_routing` 读回成员轨都改输出到新路径 `0x3000012f`。单声道路由文件夹：Pro Tools 建了同名内部总线 `__MCP_RF`（`get_signal_paths` 的 bus 列表可见），成员轨输出改到它。从基本文件夹移进已有路由文件夹：`verified`，**输出不变**。`move_to_top_level`（新增）：`verified`，轨道落在原文件夹整块之后。折叠文件夹里的轨道：原先报含糊的 `selection_changed`，展开后成功；现改为发送前报 `track_in_closed_folder` |
+| 同级重排 | 做不到。① Pro Tools 的辅助功能命中测试在轨道列表上只返回滚动区域，原判定永远不过（已修正判定）；② 按进程发送的拖拽，无论三事件还是分步，顺序都不变；③ 用真实光标手动拖到 `__MCP_RF` 上沿，轨道落进了上方展开的 `__MCP_RF2` 末尾（PTSL 读回确认）。`reorder` 改为发送前拒绝 |
+| 片段导出 | 先 `select_all_clips` 再导出：4 个文件，`output_check` 读出声道、采样率、位深、时长。某次只设时间线范围时主机报完成但目录为空，现在会给出 `CLIP_EXPORT_WROTE_NOTHING` 警告 |
+| 真实音频验收 | **未做** |
+
+本轮没测到（用户收回屏幕时中断）：
+
+- 发送与插件工作流：轨道头里插入槽的真实名字是 `插入分配 A`（标识 `ena1`，值 `unassigned`）、`插入选项A`（`enu1`），代码找的是“插入 A”；编辑窗口没显示发送栏（“查看”菜单里打开，菜单名是“查看”不是“视图”）。两条工作流都还要按实际结构改。
+- 轨道头里有 `ETOB` 组（对象输出路径选择 `obna`、总线/对象切换 `obbt`），可作为 Atmos Object 工作流的定位依据，尚未跑。
+- AudioSuite/RX、虚拟 HUI、`session_command` 的新建与关闭、导入工程数据、24 条不上报可用状态的固定界面命令、重开工程后首次调用的重连、`tempo_mode`、`start_time` 新参数、待录时 `set_timeline_selection` 的报错措辞。
+
 ## 2026-12-05 · 可丢弃工程上的补测
 
 环境同下（Pro Tools 26.11.2，中文界面）。用户说明当前工程文件可丢弃；实际做法是先 `save_as` 到临时目录得到一份副本，全部写入都在副本上做，原工程文件没有再被写过。测完用 `open`（不保存）切回原工程。

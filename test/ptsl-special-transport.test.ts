@@ -42,8 +42,6 @@ class FakeTransportGateway implements PtslGateway {
       case 'PlayHalfSpeed': this.state = 'TState_TransportPlayingHalfSpeed'; break;
       case 'ToggleRecordEnable': this.armed = !this.armed; break;
       case 'RecordHalfSpeed': this.state = 'TState_TransportRecordingHalfSpeed'; this.armed = true; break;
-      case 'BeginScrub': case 'ContinueScrub': this.state = 'TState_TransportScrub'; break;
-      case 'EndScrub': this.state = 'TState_TransportStopped'; break;
       default: throw new Error(`Unexpected native command: ${command.name}`);
     }
     return { body: { accepted: true }, header: { status: 3 }, warnings: [] };
@@ -59,9 +57,6 @@ test('every transport action requires the exact expected session path', async ()
     { action: 'play_half_speed', params: {} },
     { action: 'toggle_record_enable', params: {}, confirm: true },
     { action: 'record_half_speed', params: {}, confirm: true },
-    { action: 'begin_scrub', params: { start_position: '48000' } },
-    { action: 'continue_scrub', params: { velocity: -2 } },
-    { action: 'end_scrub', params: {} },
   ];
   for (const action of actions) {
     const gateway = new FakeTransportGateway();
@@ -126,60 +121,10 @@ test('half-speed recording sends its numeric ID and verifies the recording state
   assert.equal(result.verified, true);
 });
 
-test('begin scrub sends the exact native position and verifies scrub state', async () => {
-  const gateway = new FakeTransportGateway();
-  const startPosition = '9223372036854775807';
-  const result = await service(gateway).execute('transport_command', {
-    action: 'begin_scrub', params: { start_position: startPosition }, expected_session_path: sessionPath,
-  });
-  assert.deepEqual(gateway.native, [{ command: { id: 139, name: 'BeginScrub', effect: 'transport' }, params: { start_position: startPosition } }]);
-  assert.deepEqual(result.readback, { state: 'TState_TransportScrub', record_armed: false });
-  assert.equal(result.verified, true);
-});
-
-test('continue scrub requires an unarmed scrub state and does not claim velocity verification', async () => {
-  for (const [state, armed] of [
-    ['TState_TransportStopped', false],
-    ['TState_TransportPlaying', false],
-    ['TState_TransportRecording', false],
-    ['TState_TransportScrub', true],
-  ] as const) {
-    const gateway = new FakeTransportGateway(state, armed);
-    await assert.rejects(service(gateway).execute('transport_command', {
-      action: 'continue_scrub', params: { velocity: -3 }, expected_session_path: sessionPath,
-    }));
-    assert.deepEqual(gateway.native, [], `${state}, armed=${armed} must be refused before ContinueScrub`);
+test('scrub actions are not offered: they need the Avid Private API', async () => {
+  for (const action of ['begin_scrub', 'continue_scrub', 'end_scrub']) {
+    const gateway = new FakeTransportGateway();
+    await assert.rejects(service(gateway).execute('transport_command', { action, params: {}, expected_session_path: sessionPath }));
+    assert.deepEqual(gateway.native, []);
   }
-
-  const gateway = new FakeTransportGateway('TState_TransportScrub');
-  const result = await service(gateway).execute('transport_command', {
-    action: 'continue_scrub', params: { velocity: -3 }, expected_session_path: sessionPath,
-  });
-  assert.deepEqual(gateway.native, [{ command: { id: 141, name: 'ContinueScrub', effect: 'transport' }, params: { velocity: -3 } }]);
-  assert.deepEqual(result.readback, { state: 'TState_TransportScrub', record_armed: false });
-  assert.equal(result.verified, false);
-  assert.equal(result.verification_scope, 'transport snapshot only, not verification of the complete effect');
-});
-
-test('end scrub requires an unarmed scrub state and verifies the stopped readback', async () => {
-  for (const [state, armed] of [
-    ['TState_TransportStopped', false],
-    ['TState_TransportPlaying', false],
-    ['TState_TransportRecording', false],
-    ['TState_TransportScrub', true],
-  ] as const) {
-    const gateway = new FakeTransportGateway(state, armed);
-    await assert.rejects(service(gateway).execute('transport_command', {
-      action: 'end_scrub', params: {}, expected_session_path: sessionPath,
-    }));
-    assert.deepEqual(gateway.native, [], `${state}, armed=${armed} must be refused before EndScrub`);
-  }
-
-  const gateway = new FakeTransportGateway('TState_TransportScrub');
-  const result = await service(gateway).execute('transport_command', {
-    action: 'end_scrub', params: {}, expected_session_path: sessionPath,
-  });
-  assert.deepEqual(gateway.native, [{ command: { id: 140, name: 'EndScrub', effect: 'transport' }, params: {} }]);
-  assert.deepEqual(result.readback, { state: 'TState_TransportStopped', record_armed: false });
-  assert.equal(result.verified, true);
 });

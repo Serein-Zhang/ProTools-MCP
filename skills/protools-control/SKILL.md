@@ -22,7 +22,7 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 
 ## 每个任务都按这个顺序走
 
-1. **现场操作先用 `get_session_info`。** 一次调用同时给出工程路径、采样率、帧率、起始时间、走带状态、当前选区、已选轨道、轨道数、标记数、已启用的权限，不用再分别去查。返回 `session: null` 表示没有打开的工程；若任务需要在已打开的工程里动手，就停止并说明。后面所有写操作的 `expected_session_path` 都用这里返回的 `session.path`，原样照抄；工程换了以后重新调一次。单纯检查本地曲线、EDL 或交付文件不用这一步。
+1. **现场操作先用 `get_session_info`。** 一次调用同时给出工程路径、采样率、帧率、起始时间、走带状态、当前选区、已选轨道、轨道数、标记数、已启用的权限，不用再分别去查。返回 `session: null` 表示没有打开的工程；若任务需要在已打开的工程里动手，就停止并说明。后面所有写操作的 `expected_session_path` 都用这里返回的 `session.path`，原样照抄；工程换了以后重新调一次。单纯检查 EDL 或交付文件不用这一步。
 2. **只读，把目标找准。** 列表工具的行很大，一律带 `fields`（如 `["id","name","type"]`），用 `query` 过滤，用 `next_offset` 翻页。
 3. **按交代的范围直接做。** 用户已经把具体动作交代清楚（“把 A 改名成 B”）就直接执行，完成后汇报。范围是你自己推断出来的（“整理一下”“修一修”）时，先把要改什么、改成什么列成清单，再动手；不要替用户扩大范围。
 4. **执行一次。** 确认走带已停止、没有录音待命。带上 `expected_session_path`。一次只做一件事。
@@ -38,7 +38,7 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 - **走带在播、或录音待命时不写。** 工具会拒绝，不要想办法绕。
 - **走界面时说明会切前台。** 旧 `ui_invoke` / `ui_adjust` 或手工界面流程由客户端先建 `/tmp/cw-pt-ui.lock`、做完再移除；五个 `ui_*_experimental` 自己持锁，调用前不要预取该锁。界面操作可能激活 Pro Tools 或打开窗口，要在汇报里写明；`acknowledge_foreground_control` 可省略，传入时须为 `true`，它不替代用户交代的范围。
 - **I/O 设置窗口里不按 Esc。** Esc 等于取消，整个窗口里的改动全丢。界面卡住也不按。
-- **权限不够就停。** 报 `Permission denied` 时告诉用户缺哪一类权限，不要改配置文件给自己开权限，不要碰 API 激活，也不绕过 Avid Private API entitlement 的拒绝。
+- **权限不够就停。** 报 `Permission denied` 时告诉用户缺哪一类权限，不要改配置文件给自己开权限，不要碰 API 激活。需要 Avid Private API 的 PTSL 命令（播放列表元素、自动化断点读写、scrub、菜单回调）普通 Pro Tools 不开放，服务直接拦截，不要想办法绕。
 - **遇到弹窗就停。** 缺失文件、PACE 授权、“储存工程为”这类对话框由用户处理，处理完你再调 `get_session_info`。
 
 ## 想做的事对应哪个工具
@@ -51,14 +51,11 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 | 素材库里有什么 | `get_clip_list` | 包含未使用的片段，不代表在时间线上 |
 | 改轨道名 | `rename_track` | 拒绝重名 |
 | 读轨道的备选播放列表 | `get_track_playlists` | `track_id` / `track_name` 二选一；优先用刚读到的唯一 `track_id` |
-| 读播放列表里的片段 | `get_playlist_elements` | `playlist_id` / `playlist_name` 二选一；需要 Avid Private API entitlement，拒绝后不要改走通用命令 |
+| 读播放列表里的片段 | `get_timeline_clips` | 只读当前目标播放列表在时间线上的摆放；读播放列表元素的 PTSL 命令要 Avid Private API，普通 Pro Tools 不开放 |
 | 建轨、删轨 | `create_tracks` / `delete_tracks` | 新轨默认建在末尾；可用 `insertion_point_position` 显式定位新轨，写后核对位置；输出仍由 Pro Tools 选择 |
 | 轨道高度、颜色、时基 | `set_track_properties` | 一次只改一项；`color_index` 从 1 开始 |
 | 静音、独奏、隐藏、未激活、展开文件夹 | `set_track_state` | 编组启用时静音/独奏会连带整组，先看 [界面与限制](references/ui-and-limits.md#编组) |
-| 读轨道自动化曲线 | `get_track_automation_curve` | 只读；`track_id` / `track_name` 选一；不传控件参数默认主输出音量，也可传 `control_type:"volume"`；其他控件用目录验证的 `control_id`（与 `control_type` 互斥）；见[工具说明](references/tools.md#get_track_automation_curve) |
-| 导出轨道自动化曲线 | `export_track_automation_curve` | 需 `export` 权限；仅导出主输出 Volume 到新 `.json`，不改工程、不覆盖；依赖 Avid Private API，未实机验证 |
-| 离线检查自动化曲线文件 | `inspect_automation_curve_file` | 只读本地绝对路径 `.json`，不连 Pro Tools，不需要权限，不读工程；见[工具说明](references/tools.md#inspect_automation_curve_file) |
-| 写自动化断点（实验） | `set_track_automation_curve_experimental` | 需 `mix`；`acknowledge_unverified_write_semantics` 可省略，传入时须为 `true`；宿主接受不等于语义验证，不重试 |
+| 写音量自动化 | `hui_write_fader_ramp` | 轨道先设 Touch / Latch 并开始播放；实时推推子写入，结果要看音量线核对 |
 | 建信号路径（实验） | `create_signal_path_experimental` | 需 `routing`；`acknowledge_host_limitations` 可省略，传入时须为 `true`；26.11 的 Bus 曾不实现，外部 Atmos 需单独流程 |
 | 片段增益（实验） | `ui_clip_gain_experimental` | 精确片段身份与样本范围，`editing`；包络插入/更新须可辨识控件、标尺和命中位置 |
 | 发送与静态电平（实验） | `ui_send_experimental` | `routing`；源轨必须已经是唯一选中轨 |
@@ -99,13 +96,13 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 
 | 事情 | 怎么办 |
 | --- | --- |
-| 把已有轨道移进文件夹、给已有轨道排序 | `ui_track_structure_experimental`：`move_to_new_folder` 和 `move_to_folder` 已实机跑通（26.11.2 中文界面，后者走轨道右键菜单，可一次移多条）；`reorder` 靠拖拽，轨道行不可见时拒绝 |
+| 把已有轨道移进文件夹、移出文件夹、给已有轨道排序 | `ui_track_structure_experimental`：`move_to_new_folder`、`move_to_folder`、`move_to_top_level` 已实机跑通（26.11.2 中文界面，后两者走轨道右键菜单，可一次移多条）；轨道在折叠的文件夹里时先用 `set_track_state` 的 `open` 展开。`reorder` 做不到，发送前以 `reorder_unavailable` 拒绝：请用户在轨道列表里手动拖 |
 | 新建轨道并指定位置 | `create_tracks` 支持 `TIPoint_Before` / `After` / `First` / `Last`；四种位置在 26.11.2 上都实机建过并读回一致（根层级的音频轨和基础文件夹）；锚点在文件夹里的 `Before` 没单独测 |
 | 建总线、建发送、调发送电平 | `create_signal_path_experimental` 或 `ui_send_experimental` 依赖宿主及界面结构；26.11 原生 Bus 曾返回未实现 |
 | 杜比全景声完整 Object / Bed 路由 | `ui_atmos_object_experimental` 是未实机验证的外部 Renderer Object 流程，不修改外部 Renderer 输入表，也不证明实际音频通断 |
 | 挂插件、调插件参数 | `ui_plugin_experimental` 只处理准确轨/槽和可辨识的参数控件；`get_session_report` 仍可读插件名称 |
-| 读轨道自动化曲线 | `get_track_automation_curve` 需要 Avid Private API entitlement；未授权时停止，不尝试激活或绕过 |
-| 写轨道自动化曲线 | `set_track_automation_curve_experimental` 要匹配工程和 `mix` 权限；写入语义和宿主授权仍未知，不用 `execute_command` 绕过 |
+| 读轨道自动化曲线 | 做不到：读断点的 PTSL 命令要 Avid Private API，普通 Pro Tools 不开放；`hui_get_state` 只能读当前推子位置，不是按时间的曲线 |
+| 写轨道自动化曲线 | 只有 `hui_write_fader_ramp` 实时写音量（Touch / Latch + 播放）；写断点的 PTSL 命令要 Avid Private API，已不提供 |
 | 读片段增益绝对数值 | `ui_clip_gain_experimental` 在 26.11.2 上定位不到片段（辅助功能树里没有时间线片段），会报 `unsupported_ui_structure`；`ui_adjust` 仍只是相对步进 |
 | 退出 Pro Tools | 被禁止 |
 
@@ -133,7 +130,7 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 ## 参考文件
 
 - [Pro Tools 的逻辑](references/protools-logic.md)：工程、轨道、信号、片段、选区、编辑模式、时间、编组、自动化，以及中英文术语对照。不熟 Pro Tools 时先读。
-- [工具说明](references/tools.md)：81 个工具，逐项说明参数、权限和返回值。
+- [工具说明](references/tools.md)：76 个工具，逐项说明参数、权限和返回值。
 - [配方](references/recipes.md)：整套调用顺序和可以直接抄的参数。
 - [界面与限制](references/ui-and-limits.md)：`ui_*`、`hui_*`、当前需界面处理或后续验证的能力、主机限制。
 - [报错对照](references/errors.md)：看到报错先查这里。

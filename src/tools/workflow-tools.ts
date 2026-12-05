@@ -79,6 +79,14 @@ async function exportSnapshot(params: Row, bouncing: boolean): Promise<ExportSna
   catch (error) { return { reason: `Could not read the destination before export: ${errorMessage(error)}` }; }
 }
 
+async function clipExportSnapshot(params: Row): Promise<ExportSnapshot> {
+  const directory = params.file_path ?? params.filePath;
+  if (typeof directory !== 'string' || !directory) return { reason: 'params.file_path is needed to compare destination files.' };
+  const destination = { directory, prefix: '' };
+  try { return { destination, files: await snapshotOutput(destination) }; }
+  catch (error) { return { reason: `Could not read the destination before export: ${errorMessage(error)}` }; }
+}
+
 function outputChanged(before: BigIntStats | undefined, after: BigIntStats): boolean {
   return !before || before.dev !== after.dev || before.ino !== after.ino || before.size !== after.size ||
     before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs;
@@ -175,7 +183,8 @@ export class WorkflowTools {
     if (opening) return this.openSession(args, params, waitSeconds! * 1000);
     const closing = tool === 'session_command' && args.action === 'close' && typeof args.expected_session_path === 'string';
     const filesBefore = closing ? await sessionFiles(args.expected_session_path as string) : undefined;
-    const outputBefore = long ? await exportSnapshot(params, bouncing) : undefined;
+    const clipExport = command === 'ExportClipsAsFiles';
+    const outputBefore = long ? await exportSnapshot(params, bouncing) : clipExport ? await clipExportSnapshot(params) : undefined;
     let result: Row;
     try { result = await this.context.executeCommand({ command, params, expected_session_path: args.expected_session_path }, waitSeconds === undefined ? undefined : waitSeconds * 1000); }
     catch (error) {
@@ -185,7 +194,14 @@ export class WorkflowTools {
       throw error;
     }
     const reportedPaths = bouncing ? rec(rec(result.response).body).file_paths : undefined;
-    return { ...result, action: args.action, workflow: tool, ...(importNotes.length ? { import_notes: importNotes } : {}), ...(outputBefore ? { output_check: await exportedFiles(outputBefore, reportedPaths) } : {}),
+    const outputCheck = outputBefore ? await exportedFiles(outputBefore, reportedPaths) : undefined;
+    // 26.11.2 实机：没有选中片段时，ExportClipsAsFiles 照样报完成，但一个文件也不写。
+    // 时间线上的范围选区不算选中片段（除非片段列表跟随编辑选区），要先 select_tracks 的 select_all_clips。
+    if (clipExport && outputCheck?.checked === true && Array.isArray(outputCheck.files) && outputCheck.files.length === 0) {
+      outputCheck.note = 'No file was written. Export Clips as Files exports clips that are selected as clips; a timeline range selection is not enough unless the Clip List follows the edit selection. Select the clips (select_tracks action select_all_clips, or select them in the Clip List) and export again.';
+      result.warnings = [...(Array.isArray(result.warnings) ? result.warnings : []), { code: 'CLIP_EXPORT_WROTE_NOTHING', message: outputCheck.note }];
+    }
+    return { ...result, action: args.action, workflow: tool, ...(importNotes.length ? { import_notes: importNotes } : {}), ...(outputCheck ? { output_check: outputCheck } : {}),
       ...(filesBefore ? { disk_check: { ...sessionWrites(filesBefore, await sessionFiles(filesBefore.file)), note: 'file_modified compares the .ptx modification time before and after; ptx_written lists .ptx files created or rewritten beside it.' } } : {}) };
   }
 

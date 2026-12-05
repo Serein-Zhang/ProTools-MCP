@@ -33,6 +33,7 @@ function catalog(): PtslCatalog {
     SaveSession: [], OpenSession: [{ name: 'session_path', jsonName: 'sessionPath', type: 'string' }], CreateSession: [{ name: 'session_name', type: 'string' }], CloseSession: [],
     ExportMix: [{ name: 'file_name', jsonName: 'fileName', type: 'string' }, location],
     BounceTrack: [{ name: 'file_name_prefix', jsonName: 'fileNamePrefix', type: 'string' }, location],
+    ExportClipsAsFiles: [{ name: 'file_path', jsonName: 'filePath', type: 'string' }],
     ImportAudioToClipList: [{ name: 'file_list', type: 'string', repeated: true }],
     Import: [
       { name: 'import_type', jsonName: 'importType', type: 'enum', typeName: 'fixture.ImportType' },
@@ -317,6 +318,22 @@ test('import workflows check normalized camelCase fields and send only canonical
     audioData: { fileList: ['/Source.wav'], audioDestination: 'MDestination_ClipList' } } });
   assert.deepEqual(gateway.native[0]!.params, { import_type: 'IType_Audio',
     audio_data: { file_list: ['/Source.wav'], audio_destination: 'MDestination_ClipList' } });
+});
+
+test('clip export lists the files it wrote and warns when Pro Tools wrote none', async t => {
+  const directory = await fixtureDirectory(t);
+  const gateway = new Gateway();
+  const service = new ProToolsService(gateway, { catalog: catalog(), permissions: ['export'] });
+  const args = { expected_session_path: sessionPath, action: 'export_clips', params: { filePath: directory } };
+  gateway.onNative = async () => {};
+  const empty = await service.execute('media_command', args);
+  assert.deepEqual((empty.output_check as Row).files, []);
+  assert.match(String((empty.output_check as Row).note), /select_all_clips/);
+  assert.ok((empty.warnings as Row[]).some(warning => warning.code === 'CLIP_EXPORT_WROTE_NOTHING'));
+  gateway.onNative = async () => { await writeFile(join(directory, 'Clip-01.aif'), 'clip'); };
+  const written = await service.execute('media_command', args);
+  assert.deepEqual((written.output_check as Row).files, [{ name: 'Clip-01.aif', bytes: 4 }]);
+  assert.ok(!(written.warnings as Row[]).some(warning => warning.code === 'CLIP_EXPORT_WROTE_NOTHING'));
 });
 
 test('export and bounce compare destination files before and after, using exact bounce paths when reported', async t => {

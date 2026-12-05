@@ -64,12 +64,7 @@
 
 从返回的 `playlists` 中选目标播放列表，优先用其 ID。名称选择器原样交给宿主且不保证全工程唯一。
 
-<!-- call:get_playlist_elements -->
-```json
-{ "playlist_id": "<PLAYLIST_ID>", "start_time": { "location": "0", "time_type": "TLType_Samples" }, "end_time": { "location": "48000", "time_type": "TLType_Samples" }, "time_format": "TLType_Samples", "offset": 0, "limit": 50 }
-```
-
-每次只取一页；用返回行数推进 `offset`，按 `has_more` / `next_offset` 继续，不因满页 `total` 与本页数量相等就停。`get_playlist_elements` 需要 Avid Private API entitlement。26.11.1 曾实机读取 `GetTrackPlaylists`，但原生 `GetPlaylistElements` 被精确拒绝为私有接口；本次专用工具与分页契约尚未在本机实测。若返回 `private_api_not_enabled` 就停止，不改用 `execute_command`。
+播放列表里的片段元素没有可用的读取命令（`GetPlaylistElements` 要 Avid Private API，普通 Pro Tools 不开放）。要看当前目标播放列表在时间线上的摆放，用 `get_timeline_clips`。
 
 ## 批量改名
 
@@ -443,7 +438,8 @@
 }
 ```
 
-- 目录参数要以 `/` 结尾（工具会补）；不带时 Pro Tools 报的是内部断言而不是参数错误。
+- 目录参数要以 `/` 结尾（工具会补，26.11.2 实机验证过不带斜杠的两种导出）；不带时 Pro Tools 报的是内部断言而不是参数错误。
+- `export_clips` 只导出**选中的片段**：先 `select_tracks` `{"action":"select_all_clips","params":{"track_id":"..."}}`。只设时间线范围时 Pro Tools 照样报完成，但可能一个文件也不写；`output_check` 会列出写出的文件。
 - `export_clips` 的 `format`：单声道片段也用 `EFormat_MultipleMono`，`EFormat_Mono` 会被主机拒绝。
 - 其余取值用 `describe_command` 查 `ExportSelectedTracksAsAAFOMF` 和 `ExportClipsAsFiles`。
 

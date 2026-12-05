@@ -117,7 +117,7 @@ test('blocks mismatched Quit descriptors before registration or RPC', async (t) 
 test('a generic bridge write deadline is never replayed', async (t) => {
   let calls = 0;
   const f = await fixture(t, () => { calls++; }, { timeoutMs: 150 });
-  await assert.rejects(f.client.requestKnownCommand({ id: 150, name: 'SetTrackControlBreakpoints', effect: 'advanced' }, {}), error => {
+  await assert.rejects(f.client.requestKnownCommand({ id: 146, name: 'CreateSignalPath', effect: 'routing' }, {}), error => {
     assert.ok(error instanceof PtslCommandError);
     assert.match(error.message, /deadline exceeded.*result is unknown/);
     assert.equal(error.outcome, 'unknown');

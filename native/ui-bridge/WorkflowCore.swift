@@ -145,6 +145,8 @@ struct WorkflowRequest {
                           workflowBool(arguments["assign_tracks_to_folder"]) != nil else { throw WorkflowIssue("invalid_request") }
                 }
                 else { throw WorkflowIssue("invalid_request") }
+            case "move_to_top_level":
+                guard workflowKeys(arguments, ["action", "track_ids"]), evidence.count == 2 else { throw WorkflowIssue("invalid_request") }
             case "move_to_folder", "reorder":
                 let field = action == "move_to_folder" ? "folder_id" : "anchor_track_id"
                 let required: Set<String> = action == "move_to_folder" ? ["action", "track_ids", field] : ["action", "track_ids", field, "position"]

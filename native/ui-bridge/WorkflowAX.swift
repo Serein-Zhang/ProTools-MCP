@@ -569,29 +569,82 @@ extension Bridge {
         guard matched else { throw WorkflowIssue("unsupported_ui_structure") }
     }
     fileprivate func workflowPrepareDrag(_ request: WorkflowRequest, source: AXUIElement, destination: AXUIElement, position: String) throws -> () -> Void {
-        guard CGPreflightPostEventAccess(), let a = frame(source), let b = frame(destination),
-              let ax = application, let window = element(attr(ax, kAXFocusedWindowAttribute)), let windowFrame = frame(window),
-              windowFrame.contains(a), windowFrame.contains(b) else { throw WorkflowIssue("unsupported_ui_structure") }
+        // 各道检查分开报码，实机排查时能看出是哪一道没过。
+        guard CGPreflightPostEventAccess() else { throw WorkflowIssue("drag_event_access_denied") }
+        // 26.11.2 实机：轨道列表滚动后，行的坐标仍落在窗口内但被表格裁掉，命中测试不过。
+        // 先请两行滚到可见位置（目标在后，确保它可见；相邻两行通常能同时可见），再算坐标。
+        for row in [source, destination] {
+            var names: CFArray?
+            if AXUIElementCopyActionNames(row, &names) == .success, (names as? [String] ?? []).contains("AXScrollToVisible") {
+                _ = AXUIElementPerformAction(row, "AXScrollToVisible" as CFString)
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.15))
+            }
+        }
+        guard let a = frame(source), let b = frame(destination) else { throw WorkflowIssue("drag_row_frame_unavailable") }
+        guard let ax = application, let window = element(attr(ax, kAXFocusedWindowAttribute)), let windowFrame = frame(window),
+              windowFrame.contains(a), windowFrame.contains(b) else { throw WorkflowIssue("drag_row_outside_window") }
         let start = CGPoint(x: a.midX, y: a.midY)
         let fraction: CGFloat = position == "before" ? 0.25 : position == "after" ? 0.75 : 0.5
         let end = CGPoint(x: b.midX, y: b.minY + b.height * fraction)
         func hit(_ point: CGPoint, _ target: AXUIElement) -> Bool {
             var found: AXUIElement?
-            guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &found) == .success else { return false }
+            guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &found) == .success,
+                  let found, let own = frame(target), own.contains(point) else { return false }
             var current = found
             for _ in 0..<12 {
-                guard let item = current else { return false }
-                if CFEqual(item, target) { return true }
-                current = element(attr(item, kAXParentAttribute))
+                if CFEqual(current, target) { return true }
+                guard let next = element(attr(current, kAXParentAttribute)) else { break }
+                current = next
+            }
+            // 26.11.2 实机：Pro Tools 的命中测试只返回到一个滚动区域（AXScrollArea）为止。按父链往上走，
+            // 目标是 按钮 → 单元格 → 行 → 表格(ShHd) → 窗口，并没有这个滚动区域；它是同一窗口下与表格框重合的另一个节点。
+            // 所以要求：命中的是滚动区域，它与目标最近的表格属于同一窗口、框重合（误差 2pt 内），
+            // 且点同时落在目标、表格和滚动区域的框里——点上没有别的窗口遮挡，目标也没有被滚动裁掉。
+            guard text(found, kAXRoleAttribute) == kAXScrollAreaRole, let visible = frame(found), visible.contains(point),
+                  let foundWindow = element(attr(found, kAXParentAttribute)) else { return false }
+            var ancestor = element(attr(target, kAXParentAttribute))
+            for _ in 0..<12 {
+                guard let item = ancestor else { return false }
+                let role = text(item, kAXRoleAttribute)
+                if role == kAXTableRole || role == kAXScrollAreaRole {
+                    if CFEqual(item, found) { return true }
+                    guard let container = frame(item), container.contains(point),
+                          abs(container.minX - visible.minX) <= 2, abs(container.minY - visible.minY) <= 2,
+                          abs(container.maxX - visible.maxX) <= 2, abs(container.maxY - visible.maxY) <= 2 else { return false }
+                    var window = element(attr(item, kAXParentAttribute))
+                    for _ in 0..<6 {
+                        guard let candidate = window else { return false }
+                        if text(candidate, kAXRoleAttribute) == kAXWindowRole { return CFEqual(candidate, foundWindow) }
+                        window = element(attr(candidate, kAXParentAttribute))
+                    }
+                    return false
+                }
+                ancestor = element(attr(item, kAXParentAttribute))
             }
             return false
         }
-        guard hit(start, source), hit(end, destination),
-              let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left),
-              let move = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: end, mouseButton: .left),
+        guard hit(start, source) else { throw WorkflowIssue("drag_source_not_hit") }
+        guard hit(end, destination) else { throw WorkflowIssue("drag_destination_not_hit") }
+        // 26.11.2 实机：按下、瞬移、松开三个事件 Pro Tools 不当作拖拽。这里先在原地轻移越过拖拽阈值，
+        // 再分步移到终点、在终点停一下，最后松开。整个手势一次准备好、一次发完，不留按下未松开的状态。
+        var path: [CGPoint] = [CGPoint(x: start.x + 3, y: start.y), CGPoint(x: start.x + 6, y: start.y)]
+        let steps = 16
+        for index in 1...steps {
+            let t = CGFloat(index) / CGFloat(steps)
+            path.append(CGPoint(x: start.x + 6 + (end.x - start.x - 6) * t, y: start.y + (end.y - start.y) * t))
+        }
+        path.append(end)
+        guard let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left),
               let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: end, mouseButton: .left) else { throw WorkflowIssue("unsupported_ui_structure") }
-        // These three synchronous events are one prepared gesture. Do not leave a mouse-down pending.
-        return { down.postToPid(request.pid); move.postToPid(request.pid); up.postToPid(request.pid) }
+        let moves = path.compactMap { CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: $0, mouseButton: .left) }
+        guard moves.count == path.count else { throw WorkflowIssue("unsupported_ui_structure") }
+        return {
+            down.postToPid(request.pid)
+            Thread.sleep(forTimeInterval: 0.08)
+            for move in moves { move.postToPid(request.pid); Thread.sleep(forTimeInterval: 0.02) }
+            Thread.sleep(forTimeInterval: 0.12)
+            up.postToPid(request.pid)
+        }
     }
     fileprivate func handleExperimentalWorkflow(_ raw: WorkflowRecord) -> WorkflowRecord {
         let id = raw["id"] ?? NSNull()

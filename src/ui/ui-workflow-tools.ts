@@ -40,6 +40,25 @@ const axis = (status: string, evidence?: Row): Row => evidence ? { status, evide
 const selected = (track: Row): boolean => explicit(rec(track.track_attributes).is_selected);
 const parent = (track: Row): string | null => track.parent_folder_id === '' || track.parent_folder_id == null ? null : typeof track.parent_folder_id === 'string' ? track.parent_folder_id : null;
 const equalSet = (left: string[], right: string[]): boolean => left.length === right.length && left.every(value => right.includes(value));
+/** Per-track main outputs; one host read per track because a multi-track read returns one unattributed list. */
+async function outputsByTrack(context: UiWorkflowContext, ids: string[]): Promise<Map<string, string[]> | undefined> {
+  const outputs = new Map<string, string[]>();
+  try {
+    for (const id of ids) {
+      const value = (await context.trackOutputs([id])).signalpath_ids;
+      if (!Array.isArray(value) || value.some(item => typeof item !== 'string')) return undefined;
+      outputs.set(id, value as string[]);
+    }
+  } catch { return undefined; }
+  return outputs;
+}
+/** Every moved track feeds one shared path that none of them used before: the folder's new input bus. */
+function folderInput(before: Map<string, string[]>, after: Map<string, string[]>): string | undefined {
+  const paths = new Set([...after.values()].flat());
+  const [path] = paths;
+  if (paths.size !== 1 || [...after.values()].some(value => value.length !== 1)) return undefined;
+  return [...before.values()].some(value => value.includes(path!)) ? undefined : path;
+}
 const lockPath = '/tmp/cw-pt-ui.lock';
 async function lockUi(): Promise<() => Promise<void>> {
   try { await mkdir(lockPath); } catch (error) {
@@ -86,7 +105,27 @@ function validateStructure(args: Row, tracks: Row[], targets: Row[]): Row | unde
   if (tracks.some(track => track.parent_folder_id != null && typeof track.parent_folder_id !== 'string')) {
     throw new ExperimentalError('unsupported_ui_structure', 'Track parent identities are not readable.');
   }
+  // 26.11.2 实机：折叠的文件夹里的轨道不在界面上，拿不到选中令牌，原先只报含糊的 selection_changed。
+  for (const track of targets) {
+    for (let parentId = parent(track), depth = 0; parentId && depth < 64; depth += 1) {
+      const folder = tracks.find(row => row.id === parentId);
+      if (!folder) break;
+      if (rec(folder.track_attributes).is_open === false) {
+        throw new ExperimentalError('track_in_closed_folder', `Track "${String(track.name)}" is inside the closed folder "${String(folder.name)}". Open it first with set_track_state state "open" enabled true on track_id ${String(folder.id)}, then retry.`);
+      }
+      parentId = parent(folder);
+    }
+  }
+  if (args.action === 'reorder') {
+    // 26.11.2 实机：Pro Tools 不理会按进程发送的拖拽事件，只认移动真实光标的系统级拖拽；
+    // 而系统级拖拽在展开的文件夹边界处会把“某轨之前”理解成“上一个文件夹的末尾”，落点不可靠。发送前拒绝。
+    throw new ExperimentalError('reorder_unavailable', 'Reordering tracks is not available: Pro Tools ignores drags sent to its process, and a real-cursor drag next to an open folder drops into that folder. Drag the track in the Tracks list by hand, or use move_to_folder / move_to_top_level (a track moved to the top level lands right after the folder it left).');
+  }
   if (args.action === 'move_to_new_folder') return undefined;
+  if (args.action === 'move_to_top_level') {
+    if (targets.some(track => parent(track) === null)) throw new ExperimentalError('invalid_request', 'Every track must be inside a folder to move it to the top level.');
+    return undefined;
+  }
   const id = args.action === 'move_to_folder' ? args.folder_id : args.anchor_track_id;
   const anchor = tracksFor([String(id)], tracks)[0]!;
   if (targets.some(track => track.id === anchor.id)) throw new ExperimentalError('invalid_request', 'The anchor cannot be one of the source tracks.');
@@ -117,6 +156,7 @@ function structureReadback(args: Row, before: Row[], after: Row[], targets: Row[
   const ids = targets.map(track => String(track.id));
   const actual = ids.map(id => after.find(track => track.id === id));
   if (actual.some(track => !track)) return { track_parent: axis('unavailable'), track_order: axis('unavailable') };
+  if (args.action === 'move_to_top_level') return { track_parent: axis(actual.every(track => parent(track!) === null) ? 'matched' : 'mismatch'), track_order: axis('not_applicable') };
   if (args.action === 'move_to_folder') return { track_parent: axis(actual.every(track => parent(track!) === args.folder_id) ? 'matched' : 'mismatch'), track_order: axis('not_applicable') };
   if (args.action === 'move_to_new_folder') {
     const oldIds = new Set(before.map(track => track.id));
@@ -162,6 +202,8 @@ export async function runUiWorkflow(tool: string, args: Row, context: UiWorkflow
       throw new ExperimentalError('unsupported_ui_structure', 'The Object target must be an identifiable mono audio, aux or instrument track.');
     }
     const anchor = tool === 'ui_track_structure_experimental' ? validateStructure(args, before, targets) : undefined;
+    const routedFolder = tool === 'ui_track_structure_experimental' && args.action === 'move_to_new_folder' && args.folder_type === 'routing' && args.assign_tracks_to_folder === true;
+    const outputsBefore = routedFolder ? await outputsByTrack(context, ids) : undefined;
     if (args.action === 'move_to_folder' && anchor?.type === 'TType_RoutingFolder' && !context.hasPermission('routing')) {
       throw new ExperimentalError('permission_denied', 'Moving into a Routing Folder requires routing permission.');
     }
@@ -286,6 +328,20 @@ export async function runUiWorkflow(tool: string, args: Row, context: UiWorkflow
           await new Promise(resolve => setTimeout(resolve, settleMs));
           await context.assertSession();
           structural = structureReadback(args, before, await context.tracks(), targets, anchor);
+        }
+        // 26.11.2 实机：勾选“将轨道分配至新文件夹”后，Pro Tools 新建一条与文件夹同名的内部总线，
+        // 被移动的轨道全部改输出到它。输出读数会滞后几秒，所以读到稳定为止。
+        if (routedFolder && rec(structural.track_parent).status === 'matched') {
+          let input: string | undefined, outputsAfter: Map<string, string[]> | undefined;
+          for (let attempt = 0; attempt < 8 && outputsBefore; attempt += 1) {
+            if (attempt) await new Promise(resolve => setTimeout(resolve, settleMs));
+            await context.assertSession();
+            outputsAfter = await outputsByTrack(context, ids);
+            input = outputsAfter && folderInput(outputsBefore, outputsAfter);
+            if (input || !outputsAfter) break;
+          }
+          structural.folder_routing = !outputsBefore || !outputsAfter ? axis('unavailable')
+            : input ? axis('matched', { signalpath_id: input }) : axis('mismatch', { outputs: Object.fromEntries(outputsAfter) });
         }
         result.readback = { ...rec(result.readback), ...structural };
         const mismatch = Object.values(structural).some(value => rec(value).status === 'mismatch');

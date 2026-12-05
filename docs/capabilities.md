@@ -2,7 +2,7 @@
 
 这张表说明“查询什么、哪些独立命令能修改相关状态、哪些操作没有直接对应接口”。它不授予权限，也不把命令出现在 SDK 中等同于当前主机允许执行。
 
-`src/ptsl/capabilities.ts` 显式收录本次审查的 2026.4 命令集合，以及 2026.11 描述符新增的 3 个命令：**168 个命令、27 个功能组、51 个只读查询**。新增的 `GetSessionTempoMode` / `SetSessionTempoMode` 归入 `session-timing`，`QuitProTools` 归入 `host-status` 并禁止调用。命令名称已与本机目录逐项比对；发布的模块仅包含名称、用途和关系，不包含 SDK descriptor、协议字段、原始会话数据或本机路径。新增 SDK 命令必须重新分类；未知名称返回 `undefined`，不会因为以 `Get` 开头就获得只读身份。
+`src/ptsl/capabilities.ts` 显式收录本次审查的 2026.4 命令集合，以及 2026.11 描述符新增的 3 个命令：**168 个命令、26 个功能组、48 个只读查询**。新增的 `GetSessionTempoMode` / `SetSessionTempoMode` 归入 `session-timing`，`QuitProTools` 归入 `host-status` 并禁止调用。命令名称已与本机目录逐项比对；发布的模块仅包含名称、用途和关系，不包含 SDK descriptor、协议字段、原始会话数据或本机路径。新增 SDK 命令必须重新分类；未知名称返回 `undefined`，不会因为以 `Get` 开头就获得只读身份。
 
 ## 如何理解标记
 
@@ -12,12 +12,12 @@
 | `read-only-by-nature` | 查询主机、版本、任务状态，或计算时间数值；该操作本来就不需要写入版本。 |
 | `writable-counterpart` | 有单独命令可修改相关状态或使用查询结果执行操作；仍须单独授权、校验目标和回读。它不表示可以修改返回对象的每个字段。 |
 | `no-public-counterpart` | 本次审查没有确立直接对应的公开写接口。相关的间接操作不等于该字段或对象拥有 setter。 |
-| `known-host-private-gate` | 本次观察的 2026.4 主机明确因私有 API 未启用而拒绝该命令。不是针对所有版本、账户或主机的永久结论。 |
+| `known-host-private-gate` | 需要 Avid Private API 的命令。Pro Tools 26.11.1 与 26.11.2 实机都以“Private API has not been enabled in this session”拒绝，普通 Pro Tools 用不了；它们归在 `private-api` 功能组，policy 为 `blocked`，服务在发送前拦截。 |
 | `notverified` | 本能力表不提供该命令在当前主机上的可用性或语义正确性保证；已有独立实测仍见 [验证记录](validation.md)。 |
 | `mutation` / `internal-control` | 分别为有副作用的命令和被策略阻止的内部/复合控制。功能组本身不对应一个统一的权限开关。 |
 
-`availability` 和权限是两个维度。例如 `GetTrackControlInfo` 仍是 `read_only:true`、`permission:'read'`，同时标记为 `known-host-private-gate`。`EnableAPI` 则无论能否找到 schema 都保持 `permission:'blocked'`。
-未分类的原生 PTSL 命令由 `execute_command` 使用 `advanced` 权限，policy 会标记为未分类，并要求 transport 已停止且未录音待命。退出 Pro Tools、注册/授权/激活和批执行/批控制命令仍硬阻止；`GetBatchJobStatus` 保持只读。已知私有查询发送给主机后若被授权拒绝，不得绕过；命令 `146`/`150` 的写入只通过专用实验写工具。
+`availability` 和权限是两个维度。例如 `GetTrackControlInfo` 标记为 `known-host-private-gate`，权限为 `blocked`。`EnableAPI` 则无论能否找到 schema 都保持 `permission:'blocked'`。
+未分类的原生 PTSL 命令由 `execute_command` 使用 `advanced` 权限，policy 会标记为未分类，并要求 transport 已停止且未录音待命。退出 Pro Tools、注册/授权/激活和批执行/批控制命令仍硬阻止；`GetBatchJobStatus` 保持只读。需要 Avid Private API 的 9 条命令同样硬阻止；命令 `146`（`CreateSignalPath`）的写入只通过专用实验写工具。
 
 ## 功能覆盖
 
@@ -31,13 +31,13 @@
 | `session-format` | 音频格式、采样率、位深、interleaved | 格式、位深、interleaved setters | 无原地 SetSessionSampleRate |
 | `session-timing` | TC、feet/frames、音视频 pull、起始与长度 | 对应的六个 setters | 属于会话级修改 |
 | `session-delay` | 计算出的系统延迟 | 无直接 setter | 只读观察 |
-| `playback` | 回放模式、transport 状态 | 回放模式、play toggle、半速、scrub | 录音状态须另行检查 |
+| `playback` | 回放模式、transport 状态 | 回放模式、play toggle、半速 | 录音状态须另行检查 |
 | `recording` | 录音模式、transport arm | 录音模式、record toggle、半速录音 | 单独 recording 权限 |
 | `editor-settings` | Edit mode/tool/options、主/副 counter | 对应 setters、zoom recall | 不是媒体编辑本身 |
 | `selections` | Timeline/Edit selection | Timeline setter、轨道及片段选择 | 无独立 SetEditSelection；不能忽略链接模式 |
 | `memory-locations` | 标记、管理模式 | Create/Edit/Recall/管理模式 | ClearMemoryLocation、ClearAllMemoryLocations |
 | `tracks` | 轨道列表及属性 | 结构、命名、颜色、高度、timebase、显示、处理、混音、录音状态 | DeleteTracks；各操作权限仍分别判断 |
-| `playlists` | Playlist 列表与 elements | 未确立公开 playlist-ID/element-ID 编辑接口 | GetPlaylistElements 当前主机有私有 gate |
+| `playlists` | 轨道的 Playlist 列表 | 未确立公开 playlist-ID 编辑接口 | 读 elements 要 Private API，见 `private-api` |
 | `clip-library` | 会话 Clip List | RenameTargetClip、CreateAudioClips；关联音频导入 | 无按 clip-ID 重命名/删除的直接命令 |
 | `clip-editing` | 依赖其他组建立目标与选区 | Trim/Fades/Consolidate、剪贴板、Spot、group、repeat、duplicate | Clear/ClearSpecial 操作选中内容；不是 Clip List 按 ID 删除 |
 | `source-media` | File location、Media info | Import、ImportVideo、ImportAudioToClipList、Refresh | 元数据查询不代表可原地修改媒体文件属性 |
@@ -48,23 +48,10 @@
 | `dynamic-properties` | 动态属性描述 | 无通用 setter | 当前观察为 UnsupportedCommand，不标成私有 gate |
 | `edit-history` | 无对应 getter | Undo/Redo/UndoAll/RedoAll | ClearUndoQueue；可能影响其他权限类别产生的修改 |
 | `events` | 无纯查询 | Subscribe/Poll | Unsubscribe；Poll 会消费连接队列 |
-| `menu-integration` | 无对应 getter | InstallMenuHandler | UninstallMenuHandler；须专门集成 |
+| `private-api` | 无（GetPlaylistElements、GetTrackControlInfo、GetTrackControlBreakpoints 归在这里） | SetTrackControlBreakpoints、Begin/Continue/EndScrub、InstallMenuHandler | UninstallMenuHandler；全部硬阻止 |
 | `video-integration` | 无对应 getter | EnableCueProVideoPlugIn、UpdateVideo | 功能及效果未验证 |
 | `batch-jobs` | GetBatchJobStatus | Create/Complete/Cancel 均被策略阻止 | 须先支持嵌套命令的完整策略验证 |
 | `connection-internals` | 无可公开调用的 getter | RegisterConnection、EnableAPI、ExchangePublicKeys | 工具入口全部阻止 |
-
-## MCP 自动化曲线工具
-
-这些工具是 MCP 层的专用封装，不是新的 PTSL 原生命令：
-
-| 工具 | 行为与边界 |
-| --- | --- |
-| `get_track_automation_curve` | 通过 `GetTrackControlInfo` / `GetTrackControlBreakpoints` 只读指定轨道的主输出音量或目录验证过的控件；受 Avid Private API entitlement 限制。 |
-| `export_track_automation_curve` | 需要 `export` 权限和匹配的已打开工程，将主输出 Volume 的 PTSL 断点写到一个新的 `automation-curve.v1` JSON 文件；要求已有绝对目录和单层 `.json` 文件名，不覆盖目标，也不修改工程。 |
-| `inspect_automation_curve_file` | 必填参数只有绝对本地 `.json` 路径 `file_path`；只读取现有文件并离线统计，不连接 Pro Tools 或 PTSL。成功时返回来源、精确标记、session/track/control/timebase、单位、点数、样本/值范围、段数、warnings 和 limitations；文件无效时返回 `ok:false` 与 `validation.valid:false`。 |
-| `set_track_automation_curve_experimental` | 在显式确认和写守卫下单次尝试原生断点写入；回包、前后快照及独立验证分开，宿主语义仍未知。 |
-
-导出的文件遵循 [`contract/automation-curve.v1.schema.json`](../contract/automation-curve.v1.schema.json)，只表示 PTSL 曲线：`source:"ptsl"`、`exact:true`，原始值单位为 `host_unspecified`。样点坐标必要时由宿主换算，但不会改写原值；JSON 不包含工程绝对路径。读与导出依赖 Avid Private API 授权，拒绝时不绕过、不回退 HUI。离线文件检查不访问会话；实验写入口已注册，但 descriptor 不能证明宿主允许写入或写入语义。
 
 ## 已保存工程文件、缓存与变化跟踪
 
@@ -81,9 +68,9 @@
 
 ## 实验能力与限制
 
-已注册两个原生实验写工具和五个界面实验工作流，分别针对自动化、SignalPath、Clip Gain、Send、插件、已有轨道结构和外部 Renderer Object；不等于这些路径已通过实机验收。包络插入或更新须有可辨识的点控件、样本标尺和命中检测；多轨拖拽不可证明时拒绝。Atmos 不声称外部渲染器通断。`QuitProTools` 继续被硬阻止。
+已注册一个原生实验写工具和五个界面实验工作流，分别针对 SignalPath、Clip Gain、Send、插件、已有轨道结构和外部 Renderer Object；不等于这些路径已通过实机验收。包络插入或更新须有可辨识的点控件、样本标尺和命中检测；多轨拖拽不可证明时拒绝。Atmos 不声称外部渲染器通断。`QuitProTools` 继续被硬阻止。
 
-原生限制与风险证据照实保留：Avid Private API 授权未开放时，自动化读写返回 `private_api_not_enabled`，不绕过、不回退 HUI；`SetTrackControlBreakpoints` 的 schema 存在不代表写入可用；`CreateSignalPath` 的回包不能自证输出分配。
+原生限制与风险证据照实保留：按断点读写自动化要 Avid Private API，普通 Pro Tools 不开放，已不提供；`CreateSignalPath` 的回包不能自证输出分配。
 
 ## Clip 写操作的封装边界
 

@@ -2,6 +2,22 @@
 
 ## 未发布
 
+### 2026-12-05 · 实机复验与轨道结构、导出的修复
+
+- 上一轮修完未复验的几项在 26.11.2 上复验通过：六个自动化模式命令、`move_to_folder` 读回、`set_track_state record_enabled` 不再误报连带改动、AAF 与片段导出目录自动补斜杠。
+- 界面桥：自动化模式切换在 Pro Tools 原本不在前台时，首次调用误报 `automation_focus_changed`；现在等应用到前台、窗口和焦点都落定再检查（实机复验两次后台调用都一次通过）。
+- 新增 `move_to_top_level`；路由文件夹分配做独立的输出读回；折叠文件夹里的轨道发送前给出明确错误。
+- 同级重排查清做不到：Pro Tools 的辅助功能命中测试只返回到滚动区域（已按实际结构修正判定），但它不理会按进程发送的拖拽，真实光标拖拽在展开的文件夹边界会落进文件夹。`reorder` 改为发送前拒绝；原生拖拽的各道检查改为分别报码。
+- `export_clips` 增加写出文件核对和空导出警告。
+
+### 2026-12-05 · 删除依赖 Avid Private API 的工具
+
+- 删除 `get_playlist_elements`、`get_track_automation_curve`、`export_track_automation_curve`、`set_track_automation_curve_experimental`、`inspect_automation_curve_file`，以及 `transport_command` 的三个 scrub 动作、`event_command` 的两个菜单回调动作；工具数 81→76。曲线文件格式 `contract/automation-curve.v1.schema.json` 和 `src/automation/` 一并删除。
+- 原因：这些功能依赖的 9 条 PTSL 命令要 Avid Private API。Pro Tools 26.11.1 和 26.11.2 实机都以“Private API has not been enabled in this session”拒绝（26.11.2 上 `BeginScrub`、`InstallMenuHandler`、`GetPlaylistElements` 于 2026-12-05 重新探测确认），普通用户的 Pro Tools 用不了。
+- 这 9 条命令在 `src/policy.ts` 改为 `blocked`，`execute_command` 发送前就拒绝；能力表新增 `private-api` 组收纳它们，原来的 `control-automation`、`menu-integration` 组取消（功能组 27→26，只读查询 51→48）。PTSL 命令覆盖变为 152 条有入口、16 条硬拦截。
+- 保留：`get_track_playlists`（实机可用）、事件订阅、虚拟 HUI（`hui_write_fader_ramp` 是写音量自动化的公开路线）。
+- 文档、Skill、README（中英）、首页与插图已同步。
+
 ### 2026-12-05 · 可丢弃工程上的补测与修复
 
 - `ui_invoke` 的六个自动化模式命令（`automation_read` 等）此前一律被界面桥以 `selected_automation_context_unavailable` 拒绝：服务端没有把选中轨令牌传过去。现在传，并要求恰好选中一条可见轨。（单元测试已覆盖，实机复验要等重启客户端。）

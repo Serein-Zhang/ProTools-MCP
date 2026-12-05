@@ -18,7 +18,7 @@ import type { UiGateway } from '../src/ui/ui-bridge.js';
 
 const execFileAsync = promisify(execFile);
 
-test('MCP initialize and 81-tool tools/list contract match snapshot', async () => {
+test('MCP initialize and 76-tool tools/list contract match snapshot', async () => {
   const root = projectRoot(import.meta.url);
   const snapshot = JSON.parse(
     await readFile(join(root, 'test/fixtures/mcp-contract.snapshot.json'), 'utf8'),
@@ -51,8 +51,8 @@ test('MCP initialize and 81-tool tools/list contract match snapshot', async () =
       annotations: t.annotations,
       execution: t.execution,
     }));
-    assert.equal(actualTools.length, 81);
-    assert.equal(snapshot.tools.length, 81);
+    assert.equal(actualTools.length, 76);
+    assert.equal(snapshot.tools.length, 76);
     assert.deepEqual(actualTools, snapshot.tools);
     // 实机发现：顶层是联合类型的实验工具曾发布成空参数表，客户端传不了对象和数组。
     for (const name of ['ui_clip_gain_experimental', 'ui_send_experimental', 'ui_plugin_experimental', 'ui_track_structure_experimental']) {
@@ -60,31 +60,6 @@ test('MCP initialize and 81-tool tools/list contract match snapshot', async () =
       assert.ok(schema.required.includes('expected_session_path') && schema.required.includes('action'), name);
       assert.ok((schema.properties.action?.enum?.length ?? 0) >= 3, name);
     }
-  } finally {
-    await client.close();
-    await server.close();
-  }
-});
-
-test('curve file inspection is read-only, independent of the Pro Tools service, and returns validation failures', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'protools-curve-contract-test-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const filePath = join(dir, 'bad.json');
-  await writeFile(filePath, '{"schema_version": 2}');
-  const server = createServer({ execute: async () => assert.fail('Offline tool called Pro Tools') }, loadConfig({}));
-  const client = new Client({ name: 'offline-test', version: '1' });
-  const [a, b] = InMemoryTransport.createLinkedPair();
-  await server.connect(a);
-  await client.connect(b);
-  try {
-    const tools = (await client.listTools()).tools;
-    assert.equal(tools.find(tool => tool.name === 'inspect_automation_curve_file')?.annotations?.readOnlyHint, true);
-    const result = await client.callTool({ name: 'inspect_automation_curve_file', arguments: { file_path: filePath } });
-    assert.equal(result.isError, true);
-    const structured = result.structuredContent;
-    assert.ok(structured && typeof structured === 'object' && 'ok' in structured && 'validation' in structured);
-    assert.equal(structured.ok, false);
-    assert.deepEqual(structured.validation, { valid: false, error_code: 'schema_invalid' });
   } finally {
     await client.close();
     await server.close();

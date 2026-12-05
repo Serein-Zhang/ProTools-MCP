@@ -71,8 +71,7 @@
 
 | 主机报错 | 含义 | 怎么办 |
 | --- | --- | --- |
-| `Private API has not been enabled in this session` | Avid Private API entitlement 未启用 | 停止调用；不尝试启用 entitlement 或绕过拒绝；把相关宿主错误明细告知用户 |
-| `CEType_PT_CannotBeDone: Private API has not been enabled in this session.` | Pro Tools 26.11.1（PTSL 2026.11）上的 `InstallMenuHandler` 和 `UninstallMenuHandler` 返回此拒绝 | 本次会话停止调用；不尝试启用 Avid Private API entitlement，不绕过或改走通用入口 |
+| `Private API has not been enabled in this session` | 命令需要 Avid Private API，普通 Pro Tools 不开放（26.11.1、26.11.2 实测） | 本服务已在发送前拦截这些命令；看到这条说明调用绕过了本服务。不要尝试启用或绕过 |
 | `CEType_PT_UnsupportedCommand` | 当前主机不支持该命令；Pro Tools 26.11.1（PTSL 2026.11）上的 `GetDynamicProperties` 返回此错误 | 将命令视为该版本不可用；不要用 `execute_command` 重试，也不外推到其他版本 |
 | `CEType_PT_Forbidden: Command could not be executed because it is disabled in Pro Tools` | 这条菜单命令此刻是灰的。粘贴时出现多半是剪贴板空了（跨工程、或中间关过工程）| 重新 `copy`；跨工程改用 `import_data` |
 | `CEType_PT_Forbidden: … must be active to make an output assignment` | 未激活的轨 | `activate_temporarily:true` |
@@ -85,7 +84,6 @@
 | `CEType_PT_UnknownError: 无法 另存为` | 另存失败，常见是目标已存在同名工程或目录不可写 | 换名字或位置 |
 | 报错正文里有 `URegionListSelection` | `spot_clips` 触发了主机内部断言 | 没有放上去。停，报告。换用导入到新轨，或请用户手动放 |
 | `CreateSignalPath` 的 `SPType_Bus` 返回 `CEType_PT_UnsupportedCommand` | Pro Tools 26.11.1（PTSL 2026.11）不接受此 Bus 创建请求 | 视为该主机不支持；不要用 `execute_command` 重试。通过 Pro Tools 的发送或输出选择器“新轨道…”创建 |
-| `BeginScrub` 的 `CEType_PT_CannotBeDone` | Pro Tools 26.11.1（PTSL 2026.11）因 Avid Private API 未启用而拒绝 | 停止调用；不要尝试启用或绕过授权。`ContinueScrub` / `EndScrub` 未能实测，不推断其行为 |
 | `ClearSpecial` 的 `CEType_PT_Forbidden` | 26.11.1 上选中完整片段、处于 Slip 模式时，该命令仍因当前状态禁用而被拒 | 对选中时间线内容使用 `Clear`；不要把结果推广到其他状态或版本 |
 | `RefreshTargetAudioFiles` 返回 `success_count: 0`、`failure_count: 1` | 对未修改文件刷新时，宿主没有提供单项错误码 | 不据此猜测具体失败原因；不要盲目重试未修改文件。只在确认文件有外部改动时刷新，并如实报告计数 |
 | `CreateSignalPath` 的 `SPType_Bus` 返回 `CEType_PT_UnsupportedCommand` | Pro Tools 26.11.1 不接受此 Bus 创建请求 | 视为该主机不支持；不要用 `execute_command` 重试。通过 Pro Tools 的发送或输出选择器“新轨道…”创建 |
@@ -97,53 +95,19 @@
 | `EnableCueProVideoPlugIn`、`UpdateVideo`、`RefreshAllModifiedAudioFiles` 返回主机接受 | PTSL 无法读回这些命令的效果 | 只报告“主机接受”，不要报告效果已验证；若效果重要，改用可观察的状态检查或请用户在界面确认 |
 | 订阅轨道事件后，改名或删除轨道没有事件 | 26.11.1 上轮询与流式通道均未观察到事件投递 | 不依赖通知驱动后续操作；用 `get_track_list` 等直接查询当前状态 |
 
-## 轨道自动化曲线工具报错
-
-`get_track_automation_curve` 失败时返回 MCP `isError:true`；以下已归类的情况可从 `structuredContent.error_code` 读取。保留完整 `structuredContent`，包括可用的 PTSL 详情和 `authorization` 字段。
-
-| `structuredContent.error_code` | 含义 | 怎么办 |
-| --- | --- | --- |
-| `private_api_not_enabled` | 宿主未授予 Avid Private API entitlement | 停止调用，不尝试激活或绕过。把 `authorization.contact`（`audiosdk@avid.com`）和 `authorization.sdk_url`（`https://developer.avid.com/scripting/`）告知用户，并保留 PTSL 详情 |
-| `unsupported_command` | 宿主不支持所需命令，或当前目录中没有这条命令 | 根据错误正文区分宿主与目录，确认版本匹配；不要改走通用 `execute_command` |
-| `session_changed` | 解析轨道和发送命令期间工程发生变化 | 丢弃本次结果，重新读 `get_session_info` 和轨道列表，再用当前工程的轨道重新调用 |
-| `track_not_found` | 当前工程的完整轨道列表中没有匹配目标 | 刷新 `get_track_list`，核对轨道 ID 或名称，不要沿用过期 ID |
-| `ambiguous_track` | 轨道名对应多个目标 | 用唯一 `track_id`；不要任意挑一个同名轨 |
-| `invalid_track` | 缺少轨道选择器，同时提供了两种选择器，或选择器不合法 | 只传一个有效的 `track_id` 或 `track_name` |
-| `invalid_control` | 控件参数不符合当前版本的描述符 | 核对当前目录中的 `section`、`control_type` 和可选字段；缺省主输出音量时可不传控件参数 |
-| `catalog_unavailable` | 没有版本匹配的 PTSL 命令目录，或校验式命令通道不可用 | 确认 `PTSL_CATALOG_PATH` 或 `.local/ptsl-descriptor.json` 所使用的目录和本机 Pro Tools 版本一致；不要猜参数 |
-| `invalid_host_response` | 宿主返回无法按预期解析的数据 | 保留完整错误详情并报告；不要解释成成功，也不要用 HUI 静默替代 |
-
-## 导出轨道自动化曲线文件
-
-`export_track_automation_curve` 复用曲线读取的 PTSL 命令和授权边界；底层命令的授权/目录/控件错误参见上表。
-
-| 出错情况 | 原因 | 怎么办 |
-| --- | --- | --- |
-| `Permission denied: export` | MCP 服务未开放 `export` 权限 | 告诉用户缺少此权限，不自行改配置 |
-| `Expected session does not match the currently open session` | 工程身份与 `expected_session_path` 不匹配 | 重新读 `get_session_info`，确认目标工程后再决定；工程已切换时不要沿用旧路径 |
-| 输出目录不存在或不是绝对路径；文件名不是单层 `.json` 名称 | 输出路径不符合接口要求 | 先确认已存在的目录，再给单层 `.json` 文件名 |
-| 目标文件已存在或不能安全创建 | 导出不覆盖现有文件，或目标目录不可写 | 改用未占用的文件名或可写目录；先确认没有输出文件，不要改用可覆盖写法 |
-| `private_api_not_enabled` | Avid Private API 未授权 | 停止调用，按上表联系 Avid；不要尝试启用、绕过或使用 HUI 代替 |
-
-导出只写新文件，不修改 Pro Tools 工程。在线授权后行为尚无实机验证；不要把离线格式校验当作 Pro Tools 实机证据。
-
 ## 播放列表读取与显式建轨位置
 
-播放列表读取工具失败时返回 MCP `isError:true`、`verified:false`。保留完整 PTSL 错误明细，不把拒绝或无效回包解释成空列表或成功。只有目标 `GetPlaylistElements` 请求结果为 `Failed` + `CannotBeDone`，且宿主提示精确为 `Private API has not been enabled in this session`，才归类为 `private_api_not_enabled`。`UnsupportedCommand` 单独分类；明确拒绝后不改走原生 `execute_command`。
+`get_track_playlists` 失败时返回 MCP `isError:true`、`verified:false`。保留完整 PTSL 错误明细，不把拒绝或无效回包解释成空列表或成功。
 
 | `error_code` | 含义 | 怎么办 |
 | --- | --- | --- |
 | `invalid_track` | 轨道选择器缺失、同时给了两个，或格式无效 | 只给一个有效的 `track_id` 或 `track_name` |
 | `track_not_found` | 完整轨道快照没有匹配目标 | 重新读取 `get_track_list`，核对最新 ID 或名称 |
 | `ambiguous_track` | 轨道名称在完整快照中不唯一 | 改用唯一 `track_id`，不要任意挑同名轨 |
-| `invalid_playlist` | 播放列表选择器缺失、重复提供或无效 | 只给一个有效的 `playlist_id` 或 `playlist_name`；优先用 ID |
-| `invalid_range` | 时间端点只给一侧、单位不一致或范围无效 | 同时省略两个端点，或提供同单位的 `start_time` / `end_time` |
-| `invalid_time_format` | `time_format` / `time_type` 不是支持的具名 `TLType_*` | 使用工具说明中的八种时间类型，不传 `Unknown` |
 | `invalid_pagination` | `offset` 不是非负 int32，或 `limit` 不在 1–500 | 修正分页值；不要把不完整回包当作有效页 |
 | `catalog_unavailable` | 没有与当前 Pro Tools 版本匹配的命令目录 | 先确认目录和主机版本匹配，不猜参数 |
-| `unsupported_command` | 宿主或当前命令目录不支持目标命令 | 与 `private_api_not_enabled` 区分；不要改发原始命令 |
-| `private_api_not_enabled` | 宿主未授予私有接口 entitlement | 停止调用，不尝试激活或绕过，也不改用 `execute_command` |
-| `session_changed` | 解析目标或请求期间工程身份变化 | 丢弃结果，重新读 `get_session_info` 和目标轨道 / 播放列表；不要沿用旧 ID |
+| `unsupported_command` | 宿主或当前命令目录不支持目标命令 | 不要改发原始命令 |
+| `session_changed` | 解析目标或请求期间工程身份变化 | 丢弃结果，重新读 `get_session_info` 和目标轨道；不要沿用旧 ID |
 | `invalid_host_response` | 宿主回包缺字段或结构无效 | 保留完整 PTSL 详情并报告；不把部分数据当成功 |
 
 `create_tracks` 显式位置读回不符时报 `insertion_unverified`。轨道可能已建成或部分成功；先用 `get_track_list` 查现状，绝不重发原写调用。

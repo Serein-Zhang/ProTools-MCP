@@ -65,7 +65,7 @@
         </div>
       </div>
       <div class="signal-line" aria-label="当前工具与能力范围">
-        <div class="metric"><strong>81</strong><span>MCP 工具</span></div><div class="metric"><strong>168</strong><span>当前环境命令定义</span></div><div class="metric"><strong>27</strong><span>功能分类</span></div><div class="metric-note">数量来自当前版本与验证环境。<br>结构存在 ≠ 宿主支持 ≠ 实际结果已验证。</div>
+        <div class="metric"><strong>76</strong><span>MCP 工具</span></div><div class="metric"><strong>168</strong><span>当前环境命令定义</span></div><div class="metric"><strong>26</strong><span>功能分类</span></div><div class="metric-note">数量来自当前版本与验证环境。<br>结构存在 ≠ 宿主支持 ≠ 实际结果已验证。</div>
       </div>
     </section>
 
@@ -130,7 +130,7 @@ npm run doctor</code></pre></div>
   }
 }</code></pre></div>
           <p class="client-note">在项目终端运行 <code>node -p 'process.execPath'</code> 可找到当前 Node 路径。Codex 等客户端的具体登记步骤见 <a href="quickstart.md">快速上手</a>。</p>
-          <div class="two-col"><div class="card"><span class="label">USE THE LAUNCHER</span><h3>使用 launch.mjs</h3><p>它加载项目根目录的 <code>.env.local</code>，自动寻找本机命令目录，并启动构建结果。<code>npm start</code> 则只使用进程环境变量，不读取这个配置文件。</p></div><div class="card"><span class="label">RECONNECT &amp; DISCOVER</span><h3>重新连接，再确认工具</h3><p>修改配置、更新代码并构建后，让客户端重新连接。应发现当前版本的 70 个工具（含七个未实机验证的实验入口），并实际调用 <code>get_server_status</code>。配置已保存不等于客户端已加载。</p></div></div>
+          <div class="two-col"><div class="card"><span class="label">USE THE LAUNCHER</span><h3>使用 launch.mjs</h3><p>它加载项目根目录的 <code>.env.local</code>，自动寻找本机命令目录，并启动构建结果。<code>npm start</code> 则只使用进程环境变量，不读取这个配置文件。</p></div><div class="card"><span class="label">RECONNECT &amp; DISCOVER</span><h3>重新连接，再确认工具</h3><p>修改配置、更新代码并构建后，让客户端重新连接。应发现当前版本的 76 个工具（含六个未实机验证的实验入口），并实际调用 <code>get_server_status</code>。配置已保存不等于客户端已加载。</p></div></div>
           <div class="notice neutral"><span class="notice-symbol" aria-hidden="true">i</span><p>手动运行 <code>node scripts/launch.mjs</code> 后，终端安静等待是正常的：它在等待 MCP 请求，不是聊天命令行。stdout 专用于协议消息；日志走 stderr。不要向 stdout 添加启动横幅。</p></div>
         </section>
 
@@ -185,7 +185,7 @@ npm run call -- get_edit_selection</code></pre></div><p>示例在 48 kHz 时对�
 
         <section class="guide-section" id="capabilities" aria-labelledby="capabilities-title">
           <div class="section-top"><span class="num">06</span>KNOW WHAT THE RESULT PROVES</div><h2 id="capabilities-title">定义、执行、验证，分开看。</h2>
-          <p class="section-intro">81 个 MCP 工具是客户端入口，其中七个是未实机验证的实验入口；168 个命令定义是 26.11.1 本机目录发现结果。两种数量不是同一层级，也不代表完整覆盖 Pro Tools 界面。</p>
+          <p class="section-intro">76 个 MCP 工具是客户端入口，其中六个是未实机验证的实验入口；168 个命令定义是 26.11.1 本机目录发现结果。两种数量不是同一层级，也不代表完整覆盖 Pro Tools 界面。</p>
           <div class="evidence-levels">
             <div class="evidence"><span class="evidence-index">1</span><div><strong>找到定义</strong><code>schema_only</code></div><p>知道请求字段、枚举和权限分类。不能证明当前 Pro Tools 版本、产品级别或授权允许执行。</p></div>
             <div class="evidence"><span class="evidence-index">2</span><div><strong>宿主报告完成</strong><code>executed / verified: false</code></div><p>通用入口返回原生响应和警告。还需读取实际状态、检查文件，或确认声音结果，不能把 Completed 当作全部完成。</p></div>
@@ -216,7 +216,7 @@ npm run --silent doctor -- --json</code></pre></div>
             <details><summary>工程路径不匹配怎么办？</summary><div class="answer"><p>重新读取当前工程身份，使用完全一致的绝对 <code>.ptx</code> 路径。检查固定工程限制是否仍指向旧路径。工程切换或另存后，旧路径不能用于新工程；不要为了绕过检查而传 <code>null</code>。</p></div></details>
             <details><summary>遇到 Pending 或 WaitingForUserInput？</summary><div class="answer"><p>保留返回的真实 <code>task_id</code>，在同一服务进程中用 <code>get_task_status</code> 查询。必要时查看 Pro Tools 是否在等待对话框输入。已知进行中或等待输入的写任务会阻止后续写入，直到取得可信的终态；未知、过期或缺失任务不算完成。</p></div></details>
             <details><summary>写操作超时，可以再点一次吗？</summary><div class="answer"><p>先读回当前状态。超时或断连可能发生在宿主已经执行之后，服务不会自动重试。只有 deadline/断连、没有运行中状态时，不会建立永久写入阻塞，但这不表示安全重试。不要通过重启清除进程内记录来推断任务已结束。</p><p>每次 <code>npm run call</code> 都会启动独立服务进程；不同客户端也不共享队列。避免并发写入，也不要让一个新进程重复上一进程结果未知的操作。</p></div></details>
-            <details><summary>提示 Private API has not been enabled？</summary><div class="answer"><p>当前功能触及宿主私有 API 授权边界，不是本地权限类别缺失。项目阻止内部 API 激活与授权入口；不猜测密钥、不绕过门槛。可参考 <a href="https://duc.avid.com/showthread.php?p=2732847">Avid 官方关于资格申请的说明</a>。自动化点和插件参数不能被宣称为当前已支持。</p></div></details>
+            <details><summary>提示 Private API has not been enabled？</summary><div class="answer"><p>这类命令要 Avid Private API，普通 Pro Tools 不开放（26.11.1、26.11.2 实测都拒绝）。本服务已经不提供它们，发送前就会拦截：读播放列表元素、按断点读写自动化、scrub、菜单回调。写音量自动化请用虚拟 HUI 在播放时实时写。项目不猜测密钥、不绕过门槛。</p></div></details>
             <details><summary>“验证成功”是否意味着已经保存或导出音频？</summary><div class="answer"><p>取决于具体工具的验证范围。常用定位、轨道显示、标记和播放工具不自动保存。保存、导出、bounce 等应另查工程或文件结果；文件存在仍不等于听音认可。以返回的 <code>verified</code>、<code>verification_note</code> 和实际读回共同判断。</p></div></details>
             <details><summary>为什么点击本地 Markdown 文档没有漂亮排版？</summary><div class="answer"><p>本页是自包含 HTML；相邻的快速上手、参考和验证文档是 Markdown，浏览器可能显示纯文本或下载。用编辑器预览，或在有权限的 GitHub 仓库中阅读。直接双击本页或运行 <code>open docs/index.html</code> 即可查看教程，无需托管或发布。</p></div></details>
           </div>

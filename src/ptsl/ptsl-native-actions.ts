@@ -113,9 +113,6 @@ const groups: Readonly<Record<string, Readonly<Record<string, ActionSpec>>>> = {
     play_half_speed: { command: 'PlayHalfSpeed', params: empty, readback: 'transport' },
     toggle_record_enable: { command: 'ToggleRecordEnable', params: empty, confirm: true, readback: 'transport' },
     record_half_speed: { command: 'RecordHalfSpeed', params: empty, confirm: true, readback: 'transport' },
-    begin_scrub: { command: 'BeginScrub', params: z.strictObject({ start_position: i64 }), readback: 'transport' },
-    continue_scrub: { command: 'ContinueScrub', params: z.strictObject({ velocity: i32 }), readback: 'transport' },
-    end_scrub: { command: 'EndScrub', params: empty, readback: 'transport' },
   },
   event_command: {
     subscribe: { command: 'SubscribeToEvents', params: eventParams },
@@ -124,11 +121,6 @@ const groups: Readonly<Record<string, Readonly<Record<string, ActionSpec>>>> = {
         .describe('Maximum poll wait in milliseconds (100–60000); omitted uses the configured PTSL timeout.'),
     }) },
     unsubscribe: { command: 'UnsubscribeFromEvents', params: eventParams },
-    install_menu_handler: { command: 'InstallMenuHandler', params: z.strictObject({ menu_info: z.strictObject({
-      menu_area: z.enum(['MArea_Import', 'MArea_Export']),
-      menu_label: z.array(z.strictObject({ locale: id, ui_string: id })).min(1).max(32),
-    }) }) },
-    uninstall_menu_handler: { command: 'UninstallMenuHandler', params: z.strictObject({ menu_item_id: id }) },
   },
   get_batch_job_status: { get_status: { command: 'GetBatchJobStatus', params: z.strictObject({ id }) } },
 };

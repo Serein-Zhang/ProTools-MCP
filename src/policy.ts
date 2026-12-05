@@ -38,11 +38,9 @@ add(['GetEditMode', 'GetEditTool', 'GetEditModeOptions', 'GetTimelineSelection',
   'Reads editor settings or selections without moving or changing them.');
 add(['GetMemoryLocations', 'GetMemoryLocationsManageMode'], 'read',
   'Reads memory-location data or its management mode without recalling a location.');
-add(['GetTrackList', 'GetTrackPlaylists', 'GetPlaylistElements', 'GetClipList', 'GetMediaFileInfo',
+add(['GetTrackList', 'GetTrackPlaylists', 'GetClipList', 'GetMediaFileInfo',
   'GetFileLocation'], 'read',
   'Reads tracks, playlists, clips, or source-file metadata without refreshing, importing, or editing media.');
-add(['GetTrackControlInfo', 'GetTrackControlBreakpoints'], 'read',
-  'Read-only control metadata and existing automation breakpoints. The host independently enforces Private API entitlement.');
 add(['GetColorPalette'], 'read', 'Reads the set of available track colors.');
 add(['GetExportMixSourceList', 'GetMonitorOutputPath', 'GetRendererOutSignalPath',
   'GetTrackMainOutputAssignments'], 'read',
@@ -64,8 +62,7 @@ add(['SelectMemoryLocation'], 'navigation',
 
 add(['CreateMemoryLocation', 'EditMemoryLocation', 'ClearMemoryLocation',
   'ClearAllMemoryLocations'], 'markers', 'Creates, changes, or deletes stored memory locations.');
-add(['SetPlaybackMode', 'TogglePlayState', 'PlayHalfSpeed', 'BeginScrub', 'EndScrub',
-  'ContinueScrub'], 'transport', 'Changes playback, playback mode, or scrubbing state.');
+add(['SetPlaybackMode', 'TogglePlayState', 'PlayHalfSpeed'], 'transport', 'Changes playback or playback mode.');
 add(['SetRecordMode', 'ToggleRecordEnable', 'RecordHalfSpeed', 'SetTrackRecordEnableState',
   'SetTrackRecordSafeEnableState', 'SetTrackInputMonitorState'], 'recording',
   'Changes recording or input-monitoring state and may arm recording or capture audio.');
@@ -87,8 +84,6 @@ add(['SetTrackSmartDspState', 'SetTrackInactiveState', 'SetTrackFrozenState', 'S
   'Changes track processing, availability, or freeze state and can generate or replace rendered media.');
 add(['SetTrackMuteState', 'SetTrackSoloState', 'SetTrackSoloSafeState'], 'mix',
   'Changes audible mix state or solo behavior.');
-add(['SetTrackControlBreakpoints'], 'mix',
-  'Writes automation for volume, pan, LFE, mute, or plugin parameters.');
 add(['CreateSignalPath', 'DeleteSignalPaths', 'SetTrackMainOutputAssignments',
   'ClearTrackMainOutputAssignments'], 'routing', 'Creates, removes, or changes signal paths and output assignments.');
 
@@ -112,8 +107,6 @@ add(['ExportSessionInfoAsText'], 'export',
 
 add(['SubscribeToEvents', 'PollEvents', 'UnsubscribeFromEvents'], 'advanced',
   'Changes or consumes connection-scoped event subscriptions; it is not a pure state query.');
-add(['InstallMenuHandler', 'UninstallMenuHandler'], 'advanced',
-  'Installs or removes application menu handlers; behavior requires a dedicated integration.');
 add(['EnableCueProVideoPlugIn', 'UpdateVideo'], 'advanced',
   'Controls a specialized video integration whose effects are not verified by the generic bridge.');
 
@@ -126,6 +119,11 @@ add(['QuitProTools'], 'blocked',
   'Quitting Pro Tools is never exposed through tools: it can discard unsaved work and disconnects every PTSL client.');
 add(['CreateBatchJob', 'CompleteBatchJob', 'CancelBatchJob'], 'blocked',
   'Compound batch execution/control is blocked: host requests expose job metadata or an ID, not a complete command list that can be validated against the same policy.');
+
+// Avid 只向获得 Private API 授权的开发者开放这些命令；普通 Pro Tools 用户的主机一律拒绝，所以这里不提供。
+add(['GetPlaylistElements', 'GetTrackControlInfo', 'GetTrackControlBreakpoints', 'SetTrackControlBreakpoints',
+  'BeginScrub', 'ContinueScrub', 'EndScrub', 'InstallMenuHandler', 'UninstallMenuHandler'], 'blocked',
+  'This command needs the Avid Private API, which ordinary Pro Tools installations do not have; it is not offered.');
 
 // Pin the native command number independently of installed descriptor data.
 export const QUIT_PRO_TOOLS_ID = 168;

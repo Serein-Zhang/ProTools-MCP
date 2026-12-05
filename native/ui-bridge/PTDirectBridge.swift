@@ -1030,9 +1030,12 @@ private final class Bridge {
         let expectedWindowID = serverWindowID(window)
         let alreadyFocused = element(attr(ax, kAXFocusedWindowAttribute)).map { CFEqual($0, window) || (expectedWindowID != nil && serverWindowID($0) == expectedWindowID) } ?? false
         if !alreadyFocused { _ = AXUIElementPerformAction(window, kAXRaiseAction as CFString) }
-        let focusUntil = min(deadline, now() + 500)
+        // 实机：Pro Tools 原本不在前台时，窗口先拿到焦点，应用过几百毫秒才成为前台，焦点也要稍后才落定。
+        // 三个条件一起等，避免第一次调用误报 automation_focus_changed。
+        let focusUntil = min(deadline, now() + 1200)
         while now() < focusUntil {
-            if let focused = element(attr(ax, kAXFocusedWindowAttribute)), CFEqual(focused, window) || (expectedWindowID != nil && serverWindowID(focused) == expectedWindowID) { break }
+            if let focused = element(attr(ax, kAXFocusedWindowAttribute)), CFEqual(focused, window) || (expectedWindowID != nil && serverWindowID(focused) == expectedWindowID),
+               frontmost(app), textFocus(ax) == false { break }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
         }
         guard frontmost(app), now() < deadline, modal(ax) == false, textFocus(ax) == false else { return result(false, "automation_focus_changed", delivered: false) }

@@ -162,9 +162,15 @@ PTSL 看不到编组，也挂不起编组。编组启用时，对一条轨的静
 2. 界面：轨道菜单 → “移动至新文件夹...”（Track → Move to New Folder…）。
 3. 在对话框里选择路由/基础文件夹类型和格式，勾选“将轨道分配至新文件夹”，填名字并确认。
 4. 这个对话框不接收后台输入，Pro Tools 必须在前台；切到前台时在汇报里说明。
-5. 做完读回 `get_track_list` 的 `parent_folder_name`，并用 `get_track_outputs` 核对成员输出 ID。界面改路由后头几秒可能读到旧值，再读一次。
+5. 做完读回 `get_track_list` 的 `parent_folder_name`，并用 `get_track_outputs` 核对成员输出 ID。界面改路由后头几秒可能读到旧值，再读一次。`move_to_new_folder` 选路由文件夹并分配时会自己做这一步：Pro Tools 会新建一条与文件夹同名的内部总线，成员轨全部改输出到它，读回在 `readback.folder_routing`。
 
-移动进**已有**文件夹用 `move_to_folder`，它走轨道右键菜单的“移动...”子菜单，已实机跑通，可一次移多条；目标文件夹重名时会以 `target_ambiguous` 拒绝。同级重排仍靠拖拽，轨道行不在轨道列表可见区域时以 `unsupported_ui_structure` 拒绝。
+移动进**已有**文件夹用 `move_to_folder`，移出到顶级用 `move_to_top_level`，都走轨道右键菜单的“移动...”子菜单，已实机跑通，可一次移多条。注意：
+
+- 移进已有的路由文件夹**不会**改轨道输出（26.11.2 实测输出保持原值）；要让它走文件夹总线，另用 `set_track_outputs`。
+- 移出到顶级的轨道落在它离开的那个文件夹整块之后。
+- 轨道在折叠的文件夹里时界面上看不到，工具会以 `track_in_closed_folder` 拒绝并给出要展开的文件夹 ID，先 `set_track_state` `open` `enabled:true` 再重试。
+
+同级重排（`reorder`）做不到，发送前以 `reorder_unavailable` 拒绝：Pro Tools 不理会发给进程的拖拽事件，只认移动真实光标的拖拽；而真实光标拖到展开的文件夹下方一行时，会落进那个文件夹的末尾（实测放错过一次）。请用户在轨道列表里手动拖。
 
 新建轨道则可用 `create_tracks` 的显式插入参数，不等于移动已有轨道。2026-11 历史原生验证只覆盖 `After`：锚定已有文件夹成员会进入非空文件夹，锚定文件夹自身会并排。新高层封装和其他位置尚未实机验证，见 [配方](recipes.md#通用入口的例子)。
 
@@ -195,9 +201,7 @@ PTSL 看不到编组，也挂不起编组。编组启用时，对一条轨的静
 | 命令 | 实机观察 | 怎么办 |
 | --- | --- | --- |
 | `GetDynamicProperties` | 返回 `CEType_PT_UnsupportedCommand` | 视为该主机不支持；不要用 `execute_command` 重试，也不要推断其他版本的支持情况 |
-| `InstallMenuHandler`、`UninstallMenuHandler` | 返回 `CEType_PT_CannotBeDone: Private API has not been enabled in this session.` | 停止调用；不尝试启用 Avid Private API entitlement 或绕过拒绝 |
 | `GetBatchJobStatus` | 随便给一个 ID 会返回 `CEType_PT_InvalidParameter`（ID 格式无效或任务不存在；回包不区分） | 只查询本流程自己创建并记录的批处理任务 ID |
-| `BeginScrub` | `CEType_PT_CannotBeDone`，因 Avid Private API 未启用；`ContinueScrub` / `EndScrub` 未能实测 | 停止 `BeginScrub`，不尝试启用或绕过授权；不推断其他两个命令的结果 |
 | `ClearSpecial` | 选中完整片段并处于 Slip 模式时仍返回 `CEType_PT_Forbidden`，命令在当前状态禁用 | 对选中的时间线内容用 `Clear`；此结果不推广到其他状态 |
 | `RefreshTargetAudioFiles` | 对未修改文件返回 `success_count 0 / failure_count 1`，没有单项错误码 | 不据此猜测失败原因，不盲目重试；确认文件确有外部修改后再刷新 |
 | `CreateSignalPath`（`SPType_Bus`） | 返回 `CEType_PT_UnsupportedCommand` | 通过 Pro Tools 的发送或输出选择器“新轨道…”建总线；不要用 `execute_command` 重试 |
@@ -257,15 +261,15 @@ PTSL 看不到编组，也挂不起编组。编组启用时，对一条轨的静
 
 | 能力 | 当前边界与证据 | 现有做法 / 后续方向 |
 | --- | --- | --- |
-| 写轨道自动化断点 | `set_track_automation_curve_experimental` 允许明确确认后尝试；替换/合并、范围端点、空数组和角色语义未知 | 宿主接受不等于核对成功；不走原始 `execute_command` 绕过 |
-| 读 `get_playlist_elements` | 专用工具已注册，但依赖 Avid Private API entitlement；26.11.1 原生调用曾被精确拒绝 | 按 [配方](recipes.md#读备选播放列表) 调用一次；遇到 `private_api_not_enabled` 即停止，不用通用入口绕过 |
+| 写轨道自动化断点 | PTSL 的 `SetTrackControlBreakpoints` 要 Avid Private API，普通 Pro Tools 不开放，已不提供 | 用 `hui_write_fader_ramp` 在 Touch / Latch 下边播边写音量 |
+| 读播放列表元素 | PTSL 的 `GetPlaylistElements` 要 Avid Private API，26.11.1 与 26.11.2 都拒绝，已不提供 | 用 `get_timeline_clips` 读当前目标播放列表在时间线上的摆放 |
 | 读片段增益绝对值 | 26.11.2 的辅助功能树里没有时间线片段，`ui_clip_gain_experimental` 定位不到 | 报 `unsupported_ui_structure`；`ui_adjust` 仍只是相对步进 |
 | 读推子电平、声像、发送电平 | 发送电平可尝试 `ui_send_experimental`；HUI 原始推子值不是 dB | 需要同一发送窗口的可读控件 |
 | 插件参数读写 | `ui_plugin_experimental` 只接受可辨识的准确轨/槽、插件和参数 | 不把打开窗口当成参数已验证 |
 | 建总线、建输出、发送与输入设置 | 26.11 原生 Bus 曾不实现；`create_signal_path_experimental` 和 `ui_send_experimental` 为未实机验证的尝试 | 核对每项结果；普通轨道输入修改不由这些工具提供 |
-| 移动/排序已有轨道 | `move_to_new_folder`、`move_to_folder` 已实机跑通；`reorder` 靠拖拽 | 重排在轨道行不可见时拒绝 |
+| 移动/排序已有轨道 | `move_to_new_folder`、`move_to_folder`、`move_to_top_level` 已实机跑通 | 同级重排做不到，`reorder` 发送前拒绝，请用户手动拖 |
 | 完整 Dolby Atmos Object / Bed 工作流 | `ui_atmos_object_experimental` 仅覆盖指定的外部 Renderer Object 路线 | 不涵盖外部 Renderer 设置、Bed 完整路由或音频验收 |
-| 读取自动化曲线 | `get_track_automation_curve` 需 Avid Private API entitlement；HUI 没有可靠的按时间读回 | entitlement 拒绝时停止，不尝试激活或绕过；HUI 写入不是读取替代。已保存工程文件里的自动化块暂不解码 |
+| 读取自动化曲线 | PTSL 的断点读取要 Avid Private API，已不提供；HUI 没有按时间的读回 | 目前读不到；已保存工程文件里的自动化块也还没解码 |
 | 工程变化的实时通知 | Pro Tools 接受事件订阅，但 26.11.1 上实测不投递事件 | `get_session_changes` 比较两次读取；改了又改回去的看不到 |
 | 播放中的位置 | PTSL 只给走带状态和静态的起播位置；编辑窗口的主计数器可经辅助功能读到，但控件标识还没实机确认 | 目前没有工具；需要时让用户报当前位置，或停带后读选区 |
 | 没保存的改动落在哪 | 工程文件只在保存时落盘，自动备份按间隔写完整副本 | `inspect_session_file` 等只读到上次落盘的内容；现状用 `get_*` 工具 |

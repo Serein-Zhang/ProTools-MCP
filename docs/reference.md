@@ -2,12 +2,12 @@
 
 [返回首页](../README.md) · [开始使用](quickstart.md) · [精排教程](index.html)
 
-本机运行的 Pro Tools MCP 服务，提供 **81 个 MCP 工具**：包括七个实验写入/界面工作流，以及工程查询、轨道与选区操作、设置、剪辑及媒体工作流、自动化与播放列表读取、离线曲线统计和通用原生命令入口。能力目录按 **27 个功能组**解释读、写、删除命令之间的关系。
+本机运行的 Pro Tools MCP 服务，提供 **76 个 MCP 工具**：包括六个实验写入/界面工作流，以及工程查询、轨道与选区操作、设置、剪辑及媒体工作流、播放列表读取和通用原生命令入口。能力目录按 **26 个功能组**解释读、写、删除命令之间的关系。
 
 历史验证（0.3.0）：当时发现 **165 个命令的结构定义**，其中 44 个明确只读命令获得实机 API 成功响应；临时标记、空轨道、主输出分配、精确选区及设置的 **24 种写命令**完成受控读回与清理验证。版本 **0.3.0** 通过 154 项离线测试与新进程的 43 工具发现/只读检查。这不表示 165 个命令均已实机验证，也不表示覆盖 Pro Tools 的全部界面功能。插件界面、AudioSuite、RX Connect 和任意 GUI 控制尚未实现。具体历史证据见 [验证记录](validation.md)。
 
 0.3.0 新增 22 个工具，已实机检查专用轨道、路由、选区与六组设置的写入和恢复；片段编辑、导入导出及工程切换包装尚未在生产素材上试写。工具已注册、离线测试通过或返回 `verified: true`，分别代表不同范围的证据；不能据此宣称所有参数、主机版本和下游音频效果均已验证。功能对应关系及限制见 [能力表](capabilities.md)。
-实验工具要求逐字匹配的工程路径、相应权限和停止且未录音待命的走带。五个 `ui_*_experimental` 需要用户同意前台操作，可能激活应用或打开对话框；`acknowledge_foreground_control`、`acknowledge_unverified_write_semantics`、`acknowledge_host_limitations` 可省略，传入时必须为 `true`，这些字段本身不代替用户同意。工具持有操作锁、单次发送并读回；辅助功能结构不可信时拒绝，不接受调用方坐标或脚本。宿主接受不等于验证，超时或部分送达不要重放。实验项尚未实机验证，具体参数见 [Skill 工具说明](../skills/protools-control/references/tools.md#实验写入与界面工作流)。
+实验工具要求逐字匹配的工程路径、相应权限和停止且未录音待命的走带。五个 `ui_*_experimental` 需要用户同意前台操作，可能激活应用或打开对话框；`acknowledge_foreground_control`、`acknowledge_host_limitations` 可省略，传入时必须为 `true`，这些字段本身不代替用户同意。工具持有操作锁、单次发送并读回；辅助功能结构不可信时拒绝，不接受调用方坐标或脚本。宿主接受不等于验证，超时或部分送达不要重放。实验项尚未实机验证，具体参数见 [Skill 工具说明](../skills/protools-control/references/tools.md#实验写入与界面工作流)。
 
 
 这是独立实现的项目。`skrul/protools-mcp-server` 用作功能评估参考，本项目不是它的 fork。
@@ -53,7 +53,7 @@ node scripts/launch.mjs
 | 工具 | 用途 | 权限 |
 | --- | --- | --- |
 | `get_server_status` | 配置、权限和限制；不证明 Pro Tools 在线 | 只读 |
-| `get_capabilities` | 27 个功能组、读写删对应关系和已知主机限制 | 只读、可离线 |
+| `get_capabilities` | 26 个功能组、读写删对应关系和已知主机限制 | 只读、可离线 |
 | `get_session_info` | 当前工程身份、采样率、帧率和 PTSL 版本；无工程时 `session: null` | 只读 |
 | `get_track_list` | 最新轨道列表、筛选、分页 | 只读 |
 | `get_clip_list` | 包含未使用素材的 Clip List，筛选、分页 | 只读 |
@@ -65,7 +65,6 @@ node scripts/launch.mjs
 | `set_track_properties` | 一次修改高度、timebase 或从 1 开始的颜色索引，并读回 | 高度为 `navigation`；其余为 `tracks` |
 | `get_track_outputs` | 查询单个轨道的主输出 signal-path IDs | 只读 |
 | `get_track_playlists` | 按 `track_id` 或唯一 `track_name` 列出轨道的播放列表（原样返回，分页） | 只读 |
-| `get_playlist_elements` | 按 `playlist_id` 或 `playlist_name` 读取播放列表元素，可选时间范围与时间格式，分页；在未开放 Private API 的主机上返回 `private_api_not_enabled`（26.11.1 实测如此） | 只读 |
 | `set_track_outputs` / `clear_track_outputs` | 设置或清除单轨主输出分配并读回；不创建/删除总线 | `routing` |
 | `get_editor_settings` / `set_editor_settings` | 查询/修改 5 个编辑器设置组 | 读取只读；修改为 `navigation` |
 | `get_session_settings` / `set_session_settings` | 查询/修改 9 个工程格式和时间设置组 | 读取只读；修改为 `session` |
@@ -89,8 +88,6 @@ node scripts/launch.mjs
 | `list_commands` | 搜索、分页查看本机命令目录 | 只读、可离线 |
 | `describe_command` | 查看请求结构、枚举、权限及嵌套类型 | 只读、可离线 |
 | `execute_command` | 校验参数并请求执行一个目录中的原生命令 | 按命令分类 |
-| `inspect_automation_curve_file` | 检查本地曲线 JSON 并返回统计；不连接工程或调用 PTSL | 只读、离线 |
-| `set_track_automation_curve_experimental` | 原生断点单次写入，保留主机回包并尝试独立读回 | `mix` |
 | `create_signal_path_experimental` | 尝试原生创建信号路径，不提供外部 Atmos 映射 | `routing` |
 | `ui_clip_gain_experimental` | 精确片段的增益/显示/旁通/包络实验流程 | `editing` |
 | `ui_send_experimental` | 当前选中轨的发送分配与静态电平实验流程 | `routing` |
@@ -100,30 +97,9 @@ node scripts/launch.mjs
 
 ## 实验入口的边界
 
-自动化断点、SignalPath、Clip Gain、Send、插件、轨道结构与外部 Renderer Object 已有实验入口，但均未实机验证；它们只在权限、工程、走带及界面身份可证明时尝试，不保证主机接受或可识别全部控件。结果未知时不要重发。`QuitProTools` 继续硬阻止。
+SignalPath、Clip Gain、Send、插件、轨道结构与外部 Renderer Object 已有实验入口，但均未实机验证；它们只在权限、工程、走带及界面身份可证明时尝试，不保证主机接受或可识别全部控件。结果未知时不要重发。`QuitProTools` 继续硬阻止。
 
-原生限制与风险证据照实保留：自动化读写依赖 Avid Private API 授权，未授权时返回 `private_api_not_enabled`，不绕过、不回退 HUI；`SetTrackControlBreakpoints` 的 schema 存在不代表可用；`CreateSignalPath` 的回包本身不能证明输出分配已生效。
-
-## 自动化曲线读取、导出与离线统计
-
-`get_track_automation_curve` 只读当前轨道断点；`export_track_automation_curve` 通过 PTSL 将**主输出 Volume** 的断点写入独立 JSON 文件。导出要求 `export` 权限、已打开且与 `expected_session_path` 完全匹配的工程、唯一的 `track_id` 或 `track_name`、已存在的绝对 `output_directory`，以及单层且以 `.json` 结尾的 `file_name`。它只创建新文件，不改工程或覆盖现有目标；目标文件已存在时需另选名称。
-
-```json
-{
-  "expected_session_path": "/absolute/path/to/session.ptx",
-  "track_id": "<fresh-track-id>",
-  "output_directory": "/absolute/path/to/curves",
-  "file_name": "DX_01-volume.json"
-}
-```
-
-`inspect_automation_curve_file` 是只读离线工具，唯一必填参数 `file_path` 为绝对本地 `.json` 路径，不需要打开工程、连接 PTSL 或传入其他参数。它检查已有文件，不生成曲线，也不读取 Pro Tools 工程。
-
-成功结果含 `ok:true`、`validation.valid:true`、`source`、`exact`、`session`、`track`、`control`、`timebase`、`value_unit`、`point_count`、`sample_range`、`value_range`，以及警告与限制的代码。增益录制另给出总段数和有上限的逐段摘要，`segments_omitted_count` 标明未列出的数量；范围和计数仍覆盖整个文件。无效文件返回 `ok:false`、`validation.valid:false` 与 `validation.error_code`。这些结果不代表在 Pro Tools 中重新读取或实机核对。
-
-两种来源都遵循 [`automation-curve.v1` 契约](../contract/automation-curve.v1.schema.json)，样点坐标使用十进制字符串以免损失精度。PTSL 文件保留宿主原始位置和数值；`value_unit` 为 `host_unspecified`，不能按 dB 解读，非样点位置由 Pro Tools 换算。`exact:true` 只指断点集合和值来自 PTSL。增益录制文件记录的是块起点的插件线性 Gain 值，不是轨道推子或块内自动化，始终为 `exact:false`。含会话身份的文件只记录工程名与规范化路径 SHA-256 提示，不写绝对路径；哈希不是宿主 GUID，也不是匿名化。
-
-在线曲线读取和导出依赖 Avid Private API 授权；收到 `private_api_not_enabled` 时不绕过授权，也不回退到 HUI。`inspect_automation_curve_file` 只读取用户指定的本地 JSON 文件，不需要 Pro Tools 会话或 Private API。当前阶段没有授权后实机数据，也没有 AAX 实现或产物。契约随既有 npm 构建复制并由现有 MCPB 打包，不新增分发包形态。
+原生限制与风险证据照实保留：播放列表元素、按断点读写自动化、scrub 与菜单回调要 Avid Private API，Pro Tools 26.11.1 与 26.11.2 都拒绝，普通 Pro Tools 用不了，已不提供，服务在发送前拦截；写音量自动化用 `hui_write_fader_ramp`；`CreateSignalPath` 的回包本身不能证明输出分配已生效。
 
 轨道、时间线和标记查询不维护跨工程缓存。名称和备注作为数据处理。常用查询支持 `query`、`offset`、`limit`；时间线还支持精确的 `track_name`。返回值区分筛选总数、已读取数量和结果是否完整。
 

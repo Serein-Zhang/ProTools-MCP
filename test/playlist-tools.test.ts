@@ -254,70 +254,6 @@ test('GetTrackPlaylists uses command 154, resolves selectors to an exact track I
   } finally { await h.close(); }
 });
 
-test('GetPlaylistElements uses command 158 and forwards selector, strict time shapes, and time format unchanged', async () => {
-  const h = await harness();
-  try {
-    const element = {
-      element_location: { location: '00012', time_type: 'TLType_Ticks' },
-      start_time: { location: '001200', time_type: 'TLType_Samples' },
-      play_time: { location: '000480', time_type: 'TLType_Samples' },
-      stop_time: { location: '001680', time_type: 'TLType_Samples' },
-      end_time: { location: '001920', time_type: 'TLType_Samples' },
-      channel_clips: [{ is_null: false, clip_id: 'clip-11', fade_info: { fade_in: 'kept' }, is_online: true }],
-      clip_instance_attributes: { color_index: 7, is_muted: false },
-    };
-    h.gateway.elements = [element];
-    const start = { location: '001200', time_type: 'TLType_Samples' };
-    const end = { location: '009600', time_type: 'TLType_Samples' };
-    const args = {
-      playlist_id: 'playlist-main', start_time: start, end_time: end,
-      time_format: 'TLType_Ticks', offset: 3, limit: 7,
-    };
-    const result = await h.client.callTool({ name: 'get_playlist_elements', arguments: args });
-    assert.equal(result.isError, undefined);
-    const data = row(result.structuredContent);
-    assert.equal(data.playlist_id, 'playlist-main');
-    assert.equal(data.playlist_name, undefined);
-    assert.equal(data.time_format, 'TLType_Ticks');
-    assert.deepEqual(data.elements_list, [element]);
-    assert.deepEqual(data.pagination_response, { total: 1, offset: 3, limit: 7 });
-    assert.equal(data.offset, 3);
-    assert.equal(data.limit, 7);
-    assert.equal(data.has_more, false);
-    assert.equal(data.next_offset, null);
-    assert.deepEqual(data.session, { name: 'Playlist Fixture', path: sessionPath });
-    assert.deepEqual(data.warnings, []);
-    assert.deepEqual(h.gateway.nativeReads, [{
-      command: { id: 158, name: 'GetPlaylistElements', effect: 'read' },
-      body: {
-        playlist_id: 'playlist-main', start_time: start, end_time: end, time_format: 'TLType_Ticks',
-        pagination_request: { offset: 3, limit: 7 },
-      },
-    }]);
-    assertNoWrites(h.gateway);
-  } finally { await h.close(); }
-});
-
-test('playlist element name selector stays exact and defaults to samples with offset zero and limit fifty', async () => {
-  const h = await harness();
-  try {
-    const playlistName = ' Alt Playlist ';
-    const result = await h.client.callTool({ name: 'get_playlist_elements', arguments: { playlist_name: playlistName } });
-    assert.equal(result.isError, undefined);
-    const data = row(result.structuredContent);
-    assert.equal(data.playlist_id, undefined);
-    assert.equal(data.playlist_name, playlistName);
-    assert.equal(data.time_format, 'TLType_Samples');
-    assert.deepEqual(data.elements_list, []);
-    assert.deepEqual(data.pagination_response, { total: 0, offset: 0, limit: 50 });
-    assert.deepEqual(h.gateway.nativeReads, [{
-      command: { id: 158, name: 'GetPlaylistElements', effect: 'read' },
-      body: { playlist_name: playlistName, time_format: 'TLType_Samples', pagination_request: { offset: 0, limit: 50 } },
-    }]);
-    assertNoWrites(h.gateway);
-  } finally { await h.close(); }
-});
-
 test('pagination follows the returned row count, including a full page whose total equals its size and the next empty page', async () => {
   const h = await harness();
   try {
@@ -344,27 +280,11 @@ test('pagination follows the returned row count, including a full page whose tot
       { offset: 0, limit: 2 }, { offset: 2, limit: 2 },
     ]);
 
-    h.gateway.elementPages.set(0, {
-      elements_list: [{ element_location: { location: '0', time_type: 'TLType_Samples' } }, { element_location: { location: '1', time_type: 'TLType_Samples' } }],
-      pagination_response: { total: 2, offset: 0, limit: 2 },
-    });
-    h.gateway.elementPages.set(2, { elements_list: [], pagination_response: { total: 2, offset: 2, limit: 2 } });
-    const elementsFirst = await h.client.callTool({ name: 'get_playlist_elements', arguments: { playlist_id: 'playlist-main', limit: 2 } });
-    assert.equal(elementsFirst.isError, undefined);
-    assert.equal(row(elementsFirst.structuredContent).has_more, true);
-    assert.equal(row(elementsFirst.structuredContent).next_offset, 2);
-    const elementsSecond = await h.client.callTool({ name: 'get_playlist_elements', arguments: { playlist_id: 'playlist-main', offset: 2, limit: 2 } });
-    assert.equal(elementsSecond.isError, undefined);
-    assert.equal(row(elementsSecond.structuredContent).has_more, false);
-    assert.equal(row(elementsSecond.structuredContent).next_offset, null);
-    assert.deepEqual(h.gateway.nativeReads.slice(2).map(call => row(call.body.pagination_request)), [
-      { offset: 0, limit: 2 }, { offset: 2, limit: 2 },
-    ]);
     assertNoWrites(h.gateway);
   } finally { await h.close(); }
 });
 
-test('duplicate tracks, invalid selectors, ranges, time formats, and pagination fail before a private read', async () => {
+test('duplicate tracks, invalid selectors, ranges, time formats, and pagination fail before a read', async () => {
   const duplicate = await harness({ tracks: [{ id: 'track-a', name: 'Same' }, { id: 'track-b', name: 'Same' }] });
   try {
     await assertServiceError(duplicate.service, 'get_track_playlists', { track_name: 'Same' }, 'ambiguous_track');
@@ -376,15 +296,8 @@ test('duplicate tracks, invalid selectors, ranges, time formats, and pagination 
     const invalid = [
       ['get_track_playlists', { track_id: 'track-17', track_name: 'Dialogue' }, 'invalid_track'],
       ['get_track_playlists', { track_id: 'missing' }, 'track_not_found'],
-      ['get_playlist_elements', { playlist_id: 'playlist-main', playlist_name: 'Main' }, 'invalid_playlist'],
-      ['get_playlist_elements', { playlist_id: 'playlist-main', end_time: { location: '1', time_type: 'TLType_Samples' } }, 'invalid_range'],
-      ['get_playlist_elements', {
-        playlist_id: 'playlist-main', start_time: { location: '0', time_type: 'TLType_Samples' },
-        end_time: { location: '1', time_type: 'TLType_Ticks' },
-      }, 'invalid_range'],
-      ['get_playlist_elements', { playlist_id: 'playlist-main', time_format: 'TLType_Unknown' }, 'invalid_time_format'],
-      ['get_playlist_elements', { playlist_id: 'playlist-main', offset: 2_147_483_648 }, 'invalid_pagination'],
-      ['get_playlist_elements', { playlist_id: 'playlist-main', limit: 501 }, 'invalid_pagination'],
+      ['get_track_playlists', { track_id: 'track-17', offset: 2_147_483_648 }, 'invalid_pagination'],
+      ['get_track_playlists', { track_id: 'track-17', limit: 501 }, 'invalid_pagination'],
     ] as const;
     for (const [name, args, code] of invalid) await assertServiceError(h.service, name, args, code);
     assert.equal(h.gateway.nativeReads.length, 0);
@@ -395,17 +308,10 @@ test('duplicate tracks, invalid selectors, ranges, time formats, and pagination 
 test('catalog absence and missing command are distinct, fail closed, and do not fall back', async () => {
   const unavailable = await harness({ catalog: 'unavailable' });
   try {
-    const result = await unavailable.client.callTool({ name: 'get_playlist_elements', arguments: { playlist_id: 'playlist-main' } });
+    const result = await unavailable.client.callTool({ name: 'get_track_playlists', arguments: { track_id: 'track-17' } });
     assertMcpError(result, 'catalog_unavailable');
     assert.equal(unavailable.gateway.nativeReads.length, 0);
   } finally { await unavailable.close(); }
-
-  const missingElements = await harness({ catalog: 'missing-playlist-elements' });
-  try {
-    const result = await missingElements.client.callTool({ name: 'get_playlist_elements', arguments: { playlist_id: 'playlist-main' } });
-    assertMcpError(result, 'unsupported_command');
-    assert.equal(missingElements.gateway.nativeReads.length, 0);
-  } finally { await missingElements.close(); }
 
   const missingPlaylists = await harness({ catalog: 'missing-track-playlists' });
   try {
@@ -415,59 +321,40 @@ test('catalog absence and missing command are distinct, fail closed, and do not 
   } finally { await missingPlaylists.close(); }
 });
 
-test('private denial, UnsupportedCommand, and ordinary CannotBeDone stay distinct with no fallback', async () => {
+test('UnsupportedCommand and ordinary CannotBeDone stay distinct with no fallback', async () => {
   const h = await harness();
   try {
-    h.gateway.nativeFailure = command => command.name === 'GetPlaylistElements'
-      ? failedHostCommand(command.name, 135, 'Private API has not been enabled in this session.') : undefined;
-    const denied = await h.client.callTool({ name: 'get_playlist_elements', arguments: { playlist_id: 'playlist-main' } });
-    const denial = assertMcpError(denied, 'private_api_not_enabled');
-    assert.deepEqual(denial.errors, [{
-      command_error_type: 135,
-      command_error_message: 'Private API has not been enabled in this session.',
-      is_warning: false,
-    }]);
-    assert.equal(row(denial.authorization).contact, 'audiosdk@avid.com');
-    assertNativeCommands(h.gateway, [{ id: 158, name: 'GetPlaylistElements' }]);
-
-    h.gateway.nativeFailure = command => command.name === 'GetPlaylistElements'
+    h.gateway.nativeFailure = command => command.name === 'GetTrackPlaylists'
       ? failedHostCommand(command.name, 133, 'Unsupported command ID') : undefined;
-    const unsupported = await h.client.callTool({ name: 'get_playlist_elements', arguments: { playlist_id: 'playlist-main' } });
+    const unsupported = await h.client.callTool({ name: 'get_track_playlists', arguments: { track_id: 'track-17' } });
     const unsupportedDetails = assertMcpError(unsupported, 'unsupported_command');
     assert.equal(unsupportedDetails.status, 4);
     assert.deepEqual(unsupportedDetails.errors, [{
       command_error_type: 133, command_error_message: 'Unsupported command ID', is_warning: false,
     }]);
-    assertNativeCommands(h.gateway, [
-      { id: 158, name: 'GetPlaylistElements' }, { id: 158, name: 'GetPlaylistElements' },
-    ]);
 
-    h.gateway.nativeFailure = command => command.name === 'GetPlaylistElements'
+    h.gateway.nativeFailure = command => command.name === 'GetTrackPlaylists'
       ? failedHostCommand(command.name, 135, 'The requested operation cannot be completed.') : undefined;
-    const ordinary = await h.client.callTool({ name: 'get_playlist_elements', arguments: { playlist_id: 'playlist-main' } });
+    const ordinary = await h.client.callTool({ name: 'get_track_playlists', arguments: { track_id: 'track-17' } });
     const ordinaryDetails = row(ordinary.structuredContent);
     assert.equal(ordinary.isError, true);
-    assert.notEqual(ordinaryDetails.error_code, 'private_api_not_enabled');
-    assert.deepEqual(ordinaryDetails.errors, [{
-      command_error_type: 135, command_error_message: 'The requested operation cannot be completed.', is_warning: false,
-    }]);
+    assert.notEqual(ordinaryDetails.error_code, 'unsupported_command');
     assertNativeCommands(h.gateway, [
-      { id: 158, name: 'GetPlaylistElements' }, { id: 158, name: 'GetPlaylistElements' },
-      { id: 158, name: 'GetPlaylistElements' },
+      { id: 154, name: 'GetTrackPlaylists' }, { id: 154, name: 'GetTrackPlaylists' },
     ]);
     assertNoWrites(h.gateway);
   } finally { await h.close(); }
 });
 
-test('a session change during a private playlist read is reported without retrying or falling back', async () => {
+test('a session change during a playlist read is reported without retrying or falling back', async () => {
   const h = await harness();
   try {
     h.gateway.afterNativeRead = command => {
-      if (command.name === 'GetPlaylistElements') h.gateway.path = '/Sessions/Changed.ptx';
+      if (command.name === 'GetTrackPlaylists') h.gateway.path = '/Sessions/Changed.ptx';
     };
-    const result = await h.client.callTool({ name: 'get_playlist_elements', arguments: { playlist_id: 'playlist-main' } });
+    const result = await h.client.callTool({ name: 'get_track_playlists', arguments: { track_id: 'track-17' } });
     assertMcpError(result, 'session_changed');
-    assertNativeCommands(h.gateway, [{ id: 158, name: 'GetPlaylistElements' }]);
+    assertNativeCommands(h.gateway, [{ id: 154, name: 'GetTrackPlaylists' }]);
     assertNoWrites(h.gateway);
   } finally { await h.close(); }
 });

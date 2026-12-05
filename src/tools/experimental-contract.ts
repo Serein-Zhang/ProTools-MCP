@@ -61,6 +61,7 @@ const trackSchema = z.union([
   z.strictObject({ ...trackBase, action: z.literal('move_to_new_folder'), folder_name: text, folder_type: z.literal('basic') }),
   z.strictObject({ ...trackBase, action: z.literal('move_to_new_folder'), folder_name: text, folder_type: z.literal('routing'), folder_format: z.enum(TRACK_FORMATS as [string, ...string[]]), assign_tracks_to_folder: z.boolean() }),
   z.strictObject({ ...trackBase, action: z.literal('move_to_folder'), folder_id: text }),
+  z.strictObject({ ...trackBase, action: z.literal('move_to_top_level') }),
   z.strictObject({ ...trackBase, action: z.literal('reorder'), anchor_track_id: text, position: z.enum(['before', 'after']) })
     .refine(value => !value.track_ids.includes(value.anchor_track_id)),
 ]);
@@ -80,26 +81,14 @@ const pluginPublished = z.strictObject({ ...pluginBase,
   action: z.enum(['insert', 'remove', 'open', 'read_parameter', 'set_parameter']).describe('read_parameter needs parameter_label; set_parameter needs parameter_label and value.'),
   parameter_label: text.optional(), value: z.union([finite, z.boolean(), text]).optional() });
 const trackPublished = z.strictObject({ ...trackBase,
-  action: z.enum(['move_to_new_folder', 'move_to_folder', 'reorder'])
-    .describe('move_to_new_folder needs folder_name and folder_type (routing also needs folder_format and assign_tracks_to_folder); move_to_folder needs folder_id; reorder needs anchor_track_id and position.'),
+  action: z.enum(['move_to_new_folder', 'move_to_folder', 'move_to_top_level', 'reorder'])
+    .describe('move_to_new_folder needs folder_name and folder_type (routing also needs folder_format and assign_tracks_to_folder); move_to_folder needs folder_id; move_to_top_level takes no extra field and moves tracks out of their folders; reorder needs anchor_track_id and position.'),
   folder_name: text.optional(), folder_type: z.enum(['basic', 'routing']).optional(), folder_format: z.enum(TRACK_FORMATS as [string, ...string[]]).optional(),
   assign_tracks_to_folder: z.boolean().optional(), folder_id: text.optional(), anchor_track_id: text.optional(), position: z.enum(['before', 'after']).optional() });
-const pan = z.strictObject({ pan_space: nativeEnum.optional(), parameter: nativeEnum.optional(), channel: nativeEnum.optional() });
-const plugin = z.strictObject({ multimono_index: z.number().int().min(-2147483648).max(2147483647).optional(), control_id: text.optional(), control_name: text.optional() });
-const control = z.strictObject({ section: nativeEnum, control_type: nativeEnum, pan: pan.optional(), plugin: plugin.optional() });
-const location = z.strictObject({ location: text, time_type: z.union([z.number().int().min(1).max(8), z.enum(['TLType_Samples', 'TLType_Ticks', 'TLType_Frames', 'TLType_MinSecs', 'TLType_TimeCode', 'TLType_BarsBeats', 'TLType_FeetFrames', 'TLType_Seconds'])]) });
-const curveParams = z.strictObject({ track_id: text.optional(), track_name: text.optional(), control_id: control,
-  breakpoints: z.array(z.strictObject({ time: location, value: finite })).max(1024), track_role: z.union([z.literal(0), z.literal(1), z.literal('TRole_Unknown'), z.literal('TRole_Renderer')]),
-  start_time: location.optional(), end_time: location.optional() }).superRefine((value, ctx) => {
-  if ((value.track_id === undefined) === (value.track_name === undefined)) ctx.addIssue({ code: 'custom', message: 'Give exactly one track selector.' });
-  if ((value.start_time === undefined) !== (value.end_time === undefined)) ctx.addIssue({ code: 'custom', message: 'start_time and end_time must be supplied together.' });
-});
-const curveSchema = z.strictObject({ expected_session_path: path, acknowledge_unverified_write_semantics: z.literal(true).optional(), params: curveParams });
 const signalSchema = z.strictObject({ expected_session_path: path, acknowledge_host_limitations: z.literal(true).optional(),
   params: z.strictObject({ name: text, type: nativeEnum, format: nativeEnum }) });
 
 export const experimentalToolDefinitions = [
-  { name: 'set_track_automation_curve_experimental', description: 'Experimental native breakpoint write. Requires mix permission and a stopped, unarmed session. Host acceptance is not proof of write semantics; no retry or save.', schema: curveSchema, read: false, destructive: true },
   { name: 'create_signal_path_experimental', description: 'Experimental native signal-path creation. Requires routing permission. Does not create external Atmos mappings; no retry or save.', schema: signalSchema, read: false },
   { name: 'ui_clip_gain_experimental', description: 'Experimental foreground Clip Gain read or edit bound to an exact selected clip. Requires editing and navigation permissions. Unsupported structures fail closed.', schema: clipSchema, published: clipPublished, read: false, destructive: true },
   { name: 'ui_send_experimental', description: 'Experimental foreground Send assignment or static level on the selected track and slot. Requires routing permission.', schema: sendSchema, published: sendPublished, read: false, destructive: true },

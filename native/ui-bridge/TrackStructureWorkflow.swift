@@ -54,18 +54,23 @@ func runTrackStructureWorkflow(_ run: WorkflowRun) throws -> WorkflowRecord {
         run.mark("track_parent", "unavailable"); run.mark("track_order", "not_applicable")
         return run.finish(required: ["track_parent"])
     }
-    if action == "move_to_folder" {
-        // 26.11.2 实机：轨道右键菜单的“移动...”子菜单按名字列出全部文件夹，选中后对当前选中的所有轨道生效。
+    if action == "move_to_folder" || action == "move_to_top_level" {
+        // 26.11.2 实机：轨道右键菜单的“移动...”子菜单列出“新文件夹...”“顶级”和全部文件夹，选中后对当前选中的所有轨道生效。
         // 这条路不用鼠标拖拽，也不要求轨道行滚在可见区域内。父文件夹由调用方事后用 PTSL 轨道列表独立核对。
         let target = (run.request.evidence["selectedTracks"] as! [WorkflowRecord])[0]
-        let anchor = run.request.evidence["anchor"] as! WorkflowRecord
         let opener = try run.locate(WorkflowQuery("track_menu_opener", ["AXButton"], [target["name"] as! String]))
         try run.press(opener, phase: "open_window", effect: "navigation", key: "open-track-menu")
         do {
             let move = try run.locate(WorkflowQuery("popup_submenu", ["AXMenuItem"], ["Move to...", "Move To...", "Move to…", "移动...", "移动…"], parent: opener.id))
             try run.press(move, phase: "open_window", effect: "navigation", key: "open-move-submenu")
-            let folder = try run.locate(WorkflowQuery("folder_menu_item", ["AXMenuItem"], [anchor["name"] as! String], parent: move.id))
-            try run.press(folder, phase: "apply", effect: "target", key: "move-to-folder")
+            let destination: WorkflowNode
+            if action == "move_to_top_level" {
+                destination = try run.locate(WorkflowQuery("popup_leaf", ["AXMenuItem"], ["Top Level", "Top level", "顶级"], parent: move.id))
+            } else {
+                let anchor = run.request.evidence["anchor"] as! WorkflowRecord
+                destination = try run.locate(WorkflowQuery("folder_menu_item", ["AXMenuItem"], [anchor["name"] as! String], parent: move.id))
+            }
+            try run.press(destination, phase: "apply", effect: "target", key: action == "move_to_top_level" ? "move-to-top-level" : "move-to-folder")
         } catch {
             run.dismissMenus()
             throw error
@@ -77,8 +82,9 @@ func runTrackStructureWorkflow(_ run: WorkflowRun) throws -> WorkflowRecord {
     guard ids.count == 1 else { throw WorkflowIssue("unsupported_ui_structure") }
     let target = (run.request.evidence["selectedTracks"] as! [WorkflowRecord])[0]
     let anchor = run.request.evidence["anchor"] as! WorkflowRecord
-    let source = try run.locate(WorkflowQuery("track_row", ["AXRow"], [target["name"] as! String]))
-    let destination = try run.locate(WorkflowQuery("track_row", ["AXRow"], [anchor["name"] as! String]))
+    // 26.11.2 实机：对“行”做命中测试不过，行里的名称按钮坐标与画面一致，所以拖拽两端都落在名称按钮上。
+    let source = try run.locate(WorkflowQuery("track_menu_opener", ["AXButton"], [target["name"] as! String]))
+    let destination = try run.locate(WorkflowQuery("track_menu_opener", ["AXButton"], [anchor["name"] as! String]))
     try run.drag(source, destination, position: action == "move_to_folder" ? "inside" : args["position"] as! String)
     run.mark("track_parent", "unavailable"); run.mark("track_order", action == "reorder" ? "unavailable" : "not_applicable")
     return run.finish(required: action == "reorder" ? ["track_parent", "track_order"] : ["track_parent"])

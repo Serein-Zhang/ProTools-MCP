@@ -533,18 +533,11 @@ test('raw command names or configured aliases cannot bypass newly dedicated muta
   assert.equal(f.genericCalls.length, 0);
 });
 
-test('generic private reads are sent once and surface the host entitlement decision', async () => {
+test('commands that need the Avid Private API are refused before anything is sent', async () => {
   const f = new Fixture();
   const service = new ProToolsService(f, { catalog: catalogFixture() });
-  f.genericHook = command => {
-    throw new PtslCommandError('Pro Tools rejected the request', {
-      command: command.name, outcome: 'failed',
-      commandErrors: [{ command_error_type: 135, command_error_message: 'Private API has not been enabled in this session.' }],
-    });
-  };
-  await assert.rejects(service.execute('execute_command', { command: 'GetTrackControlInfo' }), error =>
-    ptslErrorDetails(error)?.error_code === 'private_api_not_enabled');
-  assert.deepEqual(f.genericCalls.map(({ command }) => [command.name, command.effect]), [['GetTrackControlInfo', 'read']]);
+  await assert.rejects(service.execute('execute_command', { command: 'GetTrackControlInfo' }), /Private API/);
+  assert.deepEqual(f.genericCalls, []);
 });
 
 test('generic session changes return new identity without granting future writes there', async () => {

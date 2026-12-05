@@ -10,13 +10,13 @@ const expectedReads = [
   'GetSessionName', 'GetSessionPath', 'GetSessionStartTime', 'GetSessionLength', 'GetSessionIDs', 'GetSessionSystemDelayInfo', 'GetSessionTempoMode',
   'GetPlaybackMode', 'GetRecordMode', 'GetTransportArmed', 'GetTransportState',
   'GetEditMode', 'GetEditTool', 'GetEditModeOptions', 'GetTimelineSelection', 'GetEditSelection', 'GetMainCounterFormat', 'GetSubCounterFormat',
-  'GetMemoryLocations', 'GetMemoryLocationsManageMode', 'GetTrackList', 'GetTrackPlaylists', 'GetPlaylistElements',
-  'GetClipList', 'GetMediaFileInfo', 'GetFileLocation', 'GetTrackControlInfo', 'GetTrackControlBreakpoints', 'GetColorPalette',
+  'GetMemoryLocations', 'GetMemoryLocationsManageMode', 'GetTrackList', 'GetTrackPlaylists',
+  'GetClipList', 'GetMediaFileInfo', 'GetFileLocation', 'GetColorPalette',
   'GetExportMixSourceList', 'GetMonitorOutputPath', 'GetRendererOutSignalPath', 'GetTrackMainOutputAssignments', 'GetDynamicProperties',
   'GetTimeAsType', 'SubtractLocations', 'AddLengthToLocation', 'SubtractPositions', 'AddLengthToPosition',
 ];
 
-test('capability families uniquely cover the reviewed 168 commands and all 51 explicit reads', () => {
+test('capability families uniquely cover the reviewed 168 commands and all 48 explicit reads', () => {
   const commands = CAPABILITY_FAMILIES.flatMap(f => [...f.reads, ...f.writes, ...f.deletes]);
   assert.equal(commands.length, 168);
   assert.equal(new Set(commands).size, commands.length);
@@ -66,27 +66,23 @@ test('host state and arithmetic are intrinsically read-only, rather than missing
 });
 
 test('private and limited host observations remain scoped to the tested versions', () => {
-  const gated = expectedReads.filter(n => getCapabilityForCommand(n)!.availability === 'known-host-private-gate');
-  assert.deepEqual(gated.sort(), ['GetPlaylistElements', 'GetTrackControlInfo', 'GetTrackControlBreakpoints'].sort());
+  const gated = CAPABILITY_FAMILIES.flatMap(f => [...f.reads, ...f.writes, ...f.deletes])
+    .filter(n => getCapabilityForCommand(n)!.availability === 'known-host-private-gate');
+  assert.deepEqual(gated.sort(), ['BeginScrub', 'ContinueScrub', 'EndScrub', 'GetPlaylistElements', 'GetTrackControlBreakpoints',
+    'GetTrackControlInfo', 'InstallMenuHandler', 'SetTrackControlBreakpoints', 'UninstallMenuHandler']);
   for (const name of gated) {
     const result = getCapabilityForCommand(name)!;
-    assert.equal(result.read_only, true);
-    assert.equal(result.permission, 'read');
-    assert.match(result.notes.join(' '), /observed 2026\.4 and 2026\.11 hosts/);
-    assert.match(result.notes.join(' '), /does not claim every version/);
+    assert.equal(result.permission, 'blocked', name);
+    assert.equal(result.family_id, 'private-api');
+    assert.match(result.notes.join(' '), /Private API has not been enabled in this session/);
   }
-  assert.equal(getCapabilityForCommand('SetTrackControlBreakpoints')!.availability, 'notverified');
   const unsupported = getCapabilityForCommand('GetDynamicProperties')!;
   assert.equal(unsupported.availability, 'known-host-limitation');
   assert.match(unsupported.notes.join(' '), /Pro Tools 26\.11\.1 \(PTSL 2026\.11\).*CEType_PT_UnsupportedCommand/);
-  for (const name of ['InstallMenuHandler', 'UninstallMenuHandler', 'GetBatchJobStatus', 'ShowRendererWindow']) {
+  for (const name of ['GetBatchJobStatus', 'ShowRendererWindow']) {
     const result = getCapabilityForCommand(name)!;
     assert.equal(result.availability, 'known-host-limitation');
     assert.match(result.notes.join(' '), /Pro Tools 26\.11\.1 \(PTSL 2026\.11\)/);
-  }
-  for (const name of ['InstallMenuHandler', 'UninstallMenuHandler']) {
-    assert.match(getCapabilityForCommand(name)!.notes.join(' '),
-      /CEType_PT_CannotBeDone: Private API has not been enabled in this session\./);
   }
   assert.match(getCapabilityForCommand('GetBatchJobStatus')!.notes.join(' '), /CEType_PT_InvalidParameter/);
   assert.match(getCapabilityForCommand('ShowRendererWindow')!.notes.join(' '),
@@ -142,7 +138,6 @@ test('CreateSignalPath carries the observed 26.11.1 host limitation and points t
   assert.match(notes, /SPType_RendererObject\/RendererBed.*internal global renderer/);
   assert.match(notes, /New Track/);
   assert.match(notes, /create_signal_path_experimental/);
-  assert.match(getCapabilityForCommand('SetTrackControlBreakpoints')!.notes.join(' '), /set_track_automation_curve_experimental/);
 });
 
 test('Pro Tools 26.11.1 host observations include scoped outcomes and safe next steps', () => {
@@ -151,7 +146,6 @@ test('Pro Tools 26.11.1 host observations include scoped outcomes and safe next 
     assert.equal(capability.availability, 'known-host-limitation', command);
     return capability.notes.join(' ');
   };
-  assert.match(notesFor('BeginScrub'), /CEType_PT_CannotBeDone.*Private API.*ContinueScrub and EndScrub were not measured/);
   assert.match(notesFor('ClearSpecial'), /complete clip.*Slip mode.*CEType_PT_Forbidden.*Use Clear/);
   assert.match(notesFor('RefreshTargetAudioFiles'), /success_count 0.*failure_count 1.*no per-item error code/);
   assert.match(notesFor('DeleteSignalPaths'), /CEType_PT_CannotBeDone.*CEType_PT_InvalidParameter warning.*verify the exact current name/);

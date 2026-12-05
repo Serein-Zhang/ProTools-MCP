@@ -10,6 +10,10 @@
 
 ## 记录
 
+- 2026-12-05 `main` [新增/流程] `ui_track_structure_experimental` 新增动作 `move_to_top_level`（把文件夹里的轨道移出到顶级，无额外参数，实机跑通）。`reorder` 改为发送前一律拒绝（`reorder_unavailable`）：Pro Tools 不认程序发出的拖拽，同级重排请用户手动拖。轨道在折叠文件夹里时报新错误码 `track_in_closed_folder` 并给出要展开的文件夹 ID。路由文件夹勾分配时新增读回 `readback.folder_routing`，核对上才 `verified:true`。
+- 2026-12-05 `main` [流程] `media_command export_clips` 现在返回 `output_check`（写出的文件、声道、采样率、位深、时长）；一个文件都没写时带 `CLIP_EXPORT_WROTE_NOTHING` 警告。导出前先用 `select_tracks` 的 `select_all_clips` 选中片段，时间线范围选区不够。
+- 2026-12-05 `main` [删除/改权限] 删除五个工具，工具总数 81→76：`get_playlist_elements`、`get_track_automation_curve`、`export_track_automation_curve`、`set_track_automation_curve_experimental`、`inspect_automation_curve_file`；`transport_command` 去掉 `begin_scrub`/`continue_scrub`/`end_scrub`，`event_command` 去掉 `install_menu_handler`/`uninstall_menu_handler`。对应的 9 条 PTSL 命令（`GetPlaylistElements`、`GetTrackControlInfo`、`GetTrackControlBreakpoints`、`SetTrackControlBreakpoints`、`BeginScrub`、`ContinueScrub`、`EndScrub`、`InstallMenuHandler`、`UninstallMenuHandler`）改为 `blocked`，`execute_command` 也发不出去；能力表归到 `private-api` 组（功能组 27→26）。
+  原因：它们要 Avid Private API，Pro Tools 26.11.1 与 26.11.2 实机都回“Private API has not been enabled in this session”，普通用户用不了。写音量自动化改用 `hui_write_fader_ramp`；看播放列表里的片段改用 `get_timeline_clips`。`get_track_playlists` 不变。错误码 `private_api_not_enabled` 不再由工具返回。
 - 2026-12-05 `main` [改参数] `ui_clip_gain_experimental`、`ui_send_experimental`、`ui_plugin_experimental`、`ui_track_structure_experimental` 的工具清单现在带完整参数定义（此前是空参数表，带对象或数组的参数会被客户端当成字符串）。字段和取值没有变，各 `action` 需要哪些字段写在 `action` 的说明里。
 - 2026-12-05 `main` [流程] `play` 发出后最多等 2.5 秒确认播放；超时报“已发送、未确认”，不要重发。`edit_timeline` 的 `paste` + `clear_first:true` 现在可用于范围选区。`create_tracks` 建基础文件夹不再误报 `insertion_unverified`。
 - 2026-12-05 `main` [流程] 实验界面工作流在 26.11.2 中文界面上能通过走带检查了，但尚无一个实机走到写入；首次切前台的调用可能报 `session_changed`（什么都没发）。

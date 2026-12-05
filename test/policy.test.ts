@@ -21,15 +21,23 @@ test('internal registration, authorization, API activation, and batch wrappers c
   assert.equal(commandPolicy('GetBatchJobStatus').permission, 'read');
 });
 
+test('commands that need the Avid Private API are blocked before sending', () => {
+  for (const name of ['GetPlaylistElements', 'GetTrackControlInfo', 'GetTrackControlBreakpoints', 'SetTrackControlBreakpoints',
+    'BeginScrub', 'ContinueScrub', 'EndScrub', 'InstallMenuHandler', 'UninstallMenuHandler']) {
+    assert.equal(commandPolicy(name).permission, 'blocked', name);
+    assert.match(commandPolicy(name).reason, /Private API/);
+  }
+});
+
 test('commands with non-session side effects still require their explicit state-changing category', () => {
   const cases = {
     Copy: 'editing', ClearUndoQueue: 'editing', UndoAll: 'editing',
     ExportSessionInfoAsText: 'export', Import: 'export', WriteSelectedTranscriptionToJSONFile: 'export',
     SetTrackInputMonitorState: 'recording', ToggleRecordEnable: 'recording',
     SelectMemoryLocation: 'navigation', SetTrackFrozenState: 'tracks',
-    SetTrackControlBreakpoints: 'mix', DeleteSignalPaths: 'routing',
-    PollEvents: 'advanced', SubscribeToEvents: 'advanced', InstallMenuHandler: 'advanced',
-    ClearAllMemoryLocations: 'markers', BeginScrub: 'transport', SaveSession: 'session',
+    DeleteSignalPaths: 'routing',
+    PollEvents: 'advanced', SubscribeToEvents: 'advanced',
+    ClearAllMemoryLocations: 'markers', PlayHalfSpeed: 'transport', SaveSession: 'session',
   } as const;
   for (const [name, expected] of Object.entries(cases)) assert.equal(commandPolicy(name).permission, expected, name);
 });

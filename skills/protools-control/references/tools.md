@@ -1,6 +1,6 @@
 # 工具说明
 
-81 个工具，按用途分组。客户端里的全名带服务前缀，例如 `mcp__protools_mcp_control__get_session_info`；这里只写短名。
+76 个工具，按用途分组。客户端里的全名带服务前缀，例如 `mcp__protools_mcp_control__get_session_info`；这里只写短名。
 
 同一个客户端里如果出现两套前缀（`protools_mcp_control` 和 `protools-mcp-control` 各一套），说明这个服务被登记了两次，起了两个互不相通的进程：整个任务只用其中一套，并把这件事告诉用户。
 
@@ -8,11 +8,7 @@
 
 - [通用约定](#通用约定)
 - [开工与服务状态](#开工与服务状态)
-- [get_track_automation_curve](#get_track_automation_curve)
-- [export_track_automation_curve](#export_track_automation_curve)
-- [inspect_automation_curve_file](#inspect_automation_curve_file)
 - [`get_track_playlists`](#get_track_playlists)
-- [`get_playlist_elements`](#get_playlist_elements)
 - [只读：轨道、片段、时间线、报告](#只读轨道片段时间线报告)
 - [轨道：建、删、改名、属性、状态](#轨道建删改名属性状态)
 - [路由](#路由)
@@ -31,13 +27,9 @@
 
 ## 实验写入与界面工作流
 
-七个工具始终注册。2026-12-05 在 26.11.2 实机跑过一轮：两个原生写入被主机拒绝（建总线未实现、自动化断点需 Private API）；界面工作流能通过工程、走带和前台检查，但还没有一个走到真正写入，`ui_send_experimental` 的 `read_level` 在定位发送槽时以 `unsupported_ui_structure` 拒绝，其余未测到。首次把 Pro Tools 切到前台的那次调用可能报 `session_changed`，此时什么都没发；只读动作可在确认状态后再调一次。调用前按 `get_session_info` 原样传入 `expected_session_path`，确保 stopped 且未 armed。写入范围以用户交代的为准，直接执行并在汇报里列出写了什么；界面工具会切到前台，要在汇报里说明。`delivered`、`host_accepted` 与 `verified` 是不同证据；`outcome_unknown` 或部分送达时先观察，绝不重放。
+六个工具始终注册。2026-12-05 在 26.11.2 实机跑过一轮：原生的建总线被主机拒绝（未实现）；界面工作流能通过工程、走带和前台检查，但还没有一个走到真正写入，`ui_send_experimental` 的 `read_level` 在定位发送槽时以 `unsupported_ui_structure` 拒绝，其余未测到。首次把 Pro Tools 切到前台的那次调用可能报 `session_changed`，此时什么都没发；只读动作可在确认状态后再调一次。调用前按 `get_session_info` 原样传入 `expected_session_path`，确保 stopped 且未 armed。写入范围以用户交代的为准，直接执行并在汇报里列出写了什么；界面工具会切到前台，要在汇报里说明。`delivered`、`host_accepted` 与 `verified` 是不同证据；`outcome_unknown` 或部分送达时先观察，绝不重放。
 
 主机报错原样透出，不改写。
-
-### `set_track_automation_curve_experimental`
-
-需 `mix`。`acknowledge_unverified_write_semantics` 可省略，传入时须为 `true`。`params` 包含 `track_id` / `track_name` 二选一、原生 `control_id`、`track_role` 与最多 1024 个原样 `{time:{location,time_type},value}`；`start_time` 和 `end_time` 成对给或省略。空点数组不解释为清除，值的单位由宿主决定。返回原始宿主回包、前后快照和核对范围；局部范围不能证明范围外未变化。
 
 ### `create_signal_path_experimental`
 
@@ -57,7 +49,7 @@
 
 ### `ui_track_structure_experimental`
 
-需 `tracks` 与 `navigation`、前台确认、1–16 个不重复 `track_ids`。`move_to_new_folder` 给 `folder_name` 和 `folder_type`；routing 文件夹另给 `folder_format`、`assign_tracks_to_folder`，选择分配时还需 `routing`。`move_to_folder` 给 `folder_id`；`reorder` 给同父级的 `anchor_track_id` 与 `position:\"before\"|\"after\"`。`reorder` 只接受一条轨，不拆成多次。实机状态（26.11.2 中文界面）：`move_to_new_folder` 已跑通，单轨、多轨、基本与路由文件夹（立体声、5.1）、中文名、不分配都读回一致；它会切前台、开对话框、用键盘输入名称，期间不要动鼠标键盘，失败时自己取消对话框。`move_to_folder` 走轨道右键菜单的“移动...”子菜单，单轨、多轨进已有基本文件夹、进路由文件夹、进嵌套文件夹、把文件夹移进文件夹都已跑通，目标文件夹重名时报 `target_ambiguous`。`reorder` 仍靠拖拽，轨道行不在可见区域时以 `unsupported_ui_structure` 拒绝。
+需 `tracks` 与 `navigation`、前台确认、1–16 个不重复 `track_ids`。`move_to_new_folder` 给 `folder_name` 和 `folder_type`；routing 文件夹另给 `folder_format`、`assign_tracks_to_folder`，选择分配时还需 `routing`。`move_to_folder` 给 `folder_id`；`move_to_top_level` 不需要其他字段，要求每条轨都在文件夹里；`reorder` 参数保留（同父级的 `anchor_track_id` 与 `position`），但发送前一律以 `reorder_unavailable` 拒绝。实机状态（26.11.2 中文界面）：`move_to_new_folder` 已跑通，单轨、多轨、基本与路由文件夹（立体声、5.1）、中文名、不分配都读回一致；它会切前台、开对话框、用键盘输入名称，期间不要动鼠标键盘，失败时自己取消对话框。`move_to_folder` 走轨道右键菜单的“移动...”子菜单，单轨、多轨进已有基本文件夹、进路由文件夹、进嵌套文件夹、把文件夹移进文件夹都已跑通，`move_to_top_level` 已跑通，轨道落在它离开的文件夹整块之后。路由文件夹勾分配时，`readback.folder_routing` 会核对成员轨是否都改输出到同一条新路径（就是 Pro Tools 新建的同名内部总线），核对上才算 `verified`；移进已有路由文件夹不改输出。轨道在折叠的文件夹里时报 `track_in_closed_folder`，先展开。`reorder` 做不到，见 [界面与限制](ui-and-limits.md)。
 
 ### `ui_atmos_object_experimental`
 
@@ -152,17 +144,6 @@
 - 按返回的行数推进 `offset`；满页不能仅因 `total` 等于本页行数就判断结束。遇到无效分页或宿主回包会报错，不把部分回包当成功。
 - `GetTrackPlaylists` 在 Pro Tools 26.11.1 曾实机读取成功；新工具封装和分页行为尚未在本机实测。
 
-### `get_playlist_elements`
-
-只读。读取一个播放列表的原生片段元素，每次只请求一页；需要宿主授予 Avid Private API entitlement。
-
-参数：`playlist_id` / `playlist_name` 二选一；`start_time` 和 `end_time` 必须同时提供或同时省略，二者各为严格的 `{ "location": "...", "time_type": "TLType_*" }` 对象，位置单位必须一致。可选 `time_format` 与范围端点独立，是 PTSL 的八种具名时间类型：`TLType_Samples`、`TLType_Ticks`、`TLType_Frames`、`TLType_MinSecs`、`TLType_TimeCode`、`TLType_BarsBeats`、`TLType_FeetFrames`、`TLType_Seconds`；默认 `TLType_Samples`。分页参数同 `get_track_playlists`。
-
-- 优先用 `playlist_id`。`playlist_name` 原样交给宿主，不保证全工程唯一。
-- 返回实际选择器、`time_format`、原样 `elements_list`、原样 `pagination_response`，以及 `offset`、`limit`、`has_more`、`next_offset`；服务在请求前后核对会话身份，并补 `session`、`warnings`。
-- 按本页实际行数推进 `offset`；以 `has_more` / `next_offset` 判断是否继续，不用 `total` 和本页行数的相等关系猜结束。
-- 只有 `GetPlaylistElements` 的结果为 `Failed` + `CannotBeDone` 且宿主提示精确为 `Private API has not been enabled in this session` 时才分类为 `private_api_not_enabled`；`UnsupportedCommand` 单独分类，并保留 PTSL 错误明细。明确拒绝后不要改走 `execute_command`。
-
 ### `get_clip_list`
 
 片段列表（素材库），含未使用的片段。行字段：`clip_id`、`clip_full_name`、`clip_root_name`、`clip_type`、`is_online`、`file_id`、`start_point`、`end_point`、`sync_point`、`original_timestamp_point`、`user_timestamp_point`、`src_start_point`、`src_end_point`。
@@ -187,64 +168,6 @@
 - 只有音频轨。MIDI、片段增益、音频内容都不在里面。
 - 多声道轨每个声道一行，数行数时注意。
 - 大工程一次导出要几秒，别在循环里反复调；用 `track_ids` 加范围一次取够。
-
-### `get_track_automation_curve`
-
-只读，始终注册。读取一条轨道的自动化断点；不需要 `expected_session_path` 或写权限。需要版本匹配的完整命令目录和 Avid 私有接口授权。工具唯一解析轨道后调用 `GetTrackControlInfo` 和 `GetTrackControlBreakpoints`，并核对会话有没有改变。
-
-参数：
-
-| 参数 | 说明 |
-| --- | --- |
-| `track_id` / `track_name` | 必须且只能提供一个。轨道名必须唯一；优先使用刚读取的轨道 ID |
-| `control_type` | 可选；目前可指定 `"volume"`。不传 `control_type` 和 `control_id` 时默认主输出音量 |
-| `control_id` | 可选；必须是当前命令描述符验证通过的原生控件对象，与 `control_type` 互斥。对象至少包含描述符定义的 `section`、`control_type`；`pan`、`plugin` 等字段仅在该版本目录明确支持时照抄，不要自行拼造 |
-
-```json
-{ "track_id": "<TRACK_ID>" }
-```
-
-上例读取主输出音量；也可明确选择音量控件：
-
-```json
-{ "track_name": "DX_01", "control_type": "volume" }
-```
-
-选择其他控件时，先从匹配的完整命令目录查看 `GetTrackControlInfo` / `GetTrackControlBreakpoints` 的描述符（`list_commands` 的完整详情或 `describe_command`），再把经描述符验证的对象传给 `control_id`。没有匹配目录或无法唯一解析命令时不要发送请求。
-
-返回 `track_id`、`track_name`、`control_id`、原始 `control_info`、`breakpoints`、`source:"ptsl"`、`exact:true`、`value_unit:"host_unspecified"`、`ptsl`、`session`、`warnings`。`ptsl` 是宿主的 PTSL 版本，不是 Pro Tools 应用版本。断点升序排列；需要统一时间单位时，宿主换算出的样本位置只用于排序，同一排序位置仍按宿主顺序保留全部断点。原始 `TimelineLocation` 和数值不变，没有断点时返回 `[]`。宿主没有声明数值单位，不要按 dB 解释。
-
-失败时查看 MCP `isError:true` 与可用的 `structuredContent.error_code`；错误和授权处理见[轨道自动化曲线工具报错](errors.md#轨道自动化曲线工具报错)。不要改用 HUI 读取。
-
-### `export_track_automation_curve`
-
-把指定轨道主输出 Volume 的自动化断点导出为一个新的 JSON 文件。它不改 Pro Tools 工程、不覆盖目标文件，也不提供 PTSL 曲线写入。
-
-权限为 `export`。必须在 Pro Tools 中打开与 `expected_session_path` 完全匹配的已保存工程；路径照抄刚读到的 `get_session_info.session.path`。参数：
-
-| 参数 | 说明 |
-| --- | --- |
-| `expected_session_path` | 当前打开工程的绝对 `.ptx` 路径，必须完全匹配 |
-| `track_id` / `track_name` | 必须且只能提供一个。名称必须唯一；优先用新鲜的轨道 ID |
-| `output_directory` | 已存在的绝对目录 |
-| `file_name` | 单层文件名，必须以 `.json` 结尾；不得是路径或覆盖已有文件 |
-
-```json
-{
-  "expected_session_path": "/absolute/path/to/session.ptx",
-  "track_id": "<fresh-track-id>",
-  "output_directory": "/absolute/path/to/curves",
-  "file_name": "DX_01-volume.json"
-}
-```
-
-```sh
-npm run call -- export_track_automation_curve '{"expected_session_path":"/absolute/path/to/session.ptx","track_id":"<fresh-track-id>","output_directory":"/absolute/path/to/curves","file_name":"DX_01-volume.json"}'
-```
-
-版本 1 只导出主输出 Volume。文件遵循仓库中的 `contract/automation-curve.v1.schema.json`，包含工程名与 NFC 路径 SHA-256（不是宿主 GUID 或匿名化），不包含工程绝对路径。点位以十进制样本字符串表示；原始宿主位置和数值保留，`value_unit:"host_unspecified"`，不能按 dB 解释。非样点位置由 Pro Tools 换算，只用于排序/样点坐标，不替代原始 `host_location`。`exact:true` 表示断点集合和值来自 PTSL，不意味着主机声明了值单位。
-
-工具使用 Avid Private API；没有授权时返回 `private_api_not_enabled`，按[曲线工具报错](errors.md#轨道自动化曲线工具报错)处理。不尝试启用或绕过，也不以 HUI 代替读取/导出。授权后的在线读取和文件导出尚未实机验证。更新仓库后，在客户端重装/更新 Skill 并重启客户端。
 
 ### `get_session_report`
 
@@ -500,7 +423,7 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 | `import_video` | `ImportVideo` | 导视频 |
 | `export_mix` | `ExportMix` | 按总线/输出导出混音（并轨到磁盘）|
 | `bounce_track` | `BounceTrack` | 单条轨并轨 |
-| `export_clips` | `ExportClipsAsFiles` | 把**当前选中的**片段导出成文件 |
+| `export_clips` | `ExportClipsAsFiles` | 把**当前选中的**片段导出成文件。时间线上的范围选区不算选中片段，先用 `select_tracks` 的 `select_all_clips`；没有写出任何文件时 `output_check.files` 为空并带 `CLIP_EXPORT_WROTE_NOTHING` 警告 |
 | `export_aaf_omf` | `ExportSelectedTracksAsAAFOMF` | 把选中的轨导成 AAF/OMF |
 | `export_session_text` | `ExportSessionInfoAsText` | 工程信息导成文本文件 |
 | `export_transcription` | `WriteSelectedTranscriptionToJSONFile` | 导出所选的转写 |
@@ -540,7 +463,7 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 - 64 位整数：安全整数范围内用 JSON 数字（时间运算类命令主机只收数字），超过才用字符串。
 - 结果永远 `verified:false`，自己读回。
 - 被禁止的：`QuitProTools`、API 激活与授权类、批处理作业。有工程打开时的 `OpenSession`（用 `session_command open`）。未分类的命令按 `advanced` 处理，发送前要求 Pro Tools 停带、未录音待命，返回 policy 注明未分类。
-- 主机拒绝或受限的：`GetPlaylistElements`、轨道自动化读取和实验写入仍受宿主授权与版本限制。`SetTrackControlBreakpoints`、`CreateSignalPath` 必须使用专用实验入口；通用入口拒绝这两个写命令及其别名，不能用它绕过宿主拒绝。
+- 需要 Avid Private API 的命令一律拦截，不发送：`GetPlaylistElements`、`GetTrackControlInfo`、`GetTrackControlBreakpoints`、`SetTrackControlBreakpoints`、`BeginScrub`、`ContinueScrub`、`EndScrub`、`InstallMenuHandler`、`UninstallMenuHandler`。26.11.1 与 26.11.2 实机都返回 `Private API has not been enabled in this session`，普通 Pro Tools 用不了。`CreateSignalPath` 必须使用专用实验入口，通用入口拒绝它及其别名。
 - 目录里有某个命令，只说明结构存在，不说明这台主机允许。
 
 ## 界面命令 ui_*
@@ -594,20 +517,6 @@ CMX3600 EDL。`frame_rate` 必填（EDL 文件里不写帧率）：`23.976`、`2
 ### `delivery_manifest`
 
 `folder`，可选 `recursive`、`name_pattern`（文件名正则）、`expected_names`、`checksum`（`sha256` / `md5` / `none`）、`manifest_path`（写 JSON 清单，不覆盖已有文件）。返回每个文件的大小、校验和、WAV 格式，以及缺失、多余、重名。
-
-### `inspect_automation_curve_file`
-
-只读检查一个本地自动化曲线 JSON 文件（格式同 `export_track_automation_curve` 的导出）。不连 Pro Tools，不需要权限，不读取工程，不写文件。
-
-| 参数 | 说明 |
-| --- | --- |
-| `file_path` | 必填。绝对本地路径，以 `.json` 结尾 |
-
-```sh
-npm run call -- inspect_automation_curve_file '{"file_path":"/absolute/path/to/curves/DX_01-volume.json"}'
-```
-
-成功返回 `ok:true` 与 `validation:{valid:true,...}`，并给出 `source`、`exact`、`session`、`track`、`control`、`timebase`、`value_unit`、`point_count`、`sample_range`、`value_range`、`segment_count`、`warnings`、`limitations`。这些字段都来自文件内容，不读工程，也不证明文件与当前工程仍然一致。`value_unit` 通常为 `host_unspecified`，不能按 dB 解释；`exact:true` 的含义同导出工具。非法文件返回 `ok:false` 与 `validation:{valid:false,...}`，原因写在 `validation` 里，照实报告给用户，不要替它修正文件。
 
 ## 已保存的工程文件与缓存
 
@@ -738,9 +647,9 @@ npm run call -- read_waveform_cache '{"file_path":"/Volumes/Work/Show/WaveCache.
 - 媒体：`get_media_info`（action `get_file_location`、`get_media_file_info`），只读。
 - 信号路径：`delete_signal_paths`（action `delete`），破坏性，批量删除需 `confirm:true`，带 `expected_session_path`。
 - 26.11.1 实测：删除不存在的路径名返回 `CEType_PT_CannotBeDone`，并带 `CEType_PT_InvalidParameter` 警告。重读 `get_signal_paths` 确认准确名称后再决定是否删除。
-- 走带：`transport_command`（`play_half_speed`、`toggle_record_enable`、`record_half_speed`、`begin_scrub`、`continue_scrub`、`end_scrub`）。录音相关动作需 `confirm:true`；实机走通的录音顺序是：`set_track_state record_enabled` → `toggle_record_enable`（读回 `record_armed:true`）→ `record_half_speed` → `stop`（结束录音并保留已录内容）。走带待录之后不能再改选区，范围要在待录之前设好；scrub 按 begin → continue → end 收尾。26.11.1 上 `BeginScrub` 因 Avid Private API 未启用而返回 `CEType_PT_CannotBeDone`，停止调用，不尝试启用或绕过；`ContinueScrub` / `EndScrub` 未能实测。
-- 事件：`event_command`（`subscribe`、`poll`、`unsubscribe`、`install_menu_handler`、`uninstall_menu_handler`）。`subscribe` / `unsubscribe` 的 `events` 必须是非空数组，每项包含 `event_id`，可选 `event_data_json`。实测接受的 11 种 ID 为 `EId_SessionOpened`、`EId_SessionCreated`、`EId_SessionClosed`、`EId_MenuItemSelected`，以及七个轨道事件（`EId_TrackRecordEnabledStateChanged`、`EId_TrackInputMonitorStateChanged`、`EId_TrackSoloStateChanged`、`EId_TrackMuteStateChanged`、`EId_TrackNameChanged`、`EId_TrackMainOutChanged`、`EId_TrackDeleted`）。`EId_BatchJobStatusChanged` 保留在参数枚举中，但尚未验证；`EId_Unknown` 不支持。
+- 走带：`transport_command`（`play_half_speed`、`toggle_record_enable`、`record_half_speed`）。录音相关动作需 `confirm:true`；实机走通的录音顺序是：`set_track_state record_enabled` → `toggle_record_enable`（读回 `record_armed:true`）→ `record_half_speed` → `stop`（结束录音并保留已录内容）。走带待录之后不能再改选区，范围要在待录之前设好。没有 scrub：PTSL 的 scrub 命令需要 Avid Private API，已不提供。
+- 事件：`event_command`（`subscribe`、`poll`、`unsubscribe`）。`subscribe` / `unsubscribe` 的 `events` 必须是非空数组，每项包含 `event_id`，可选 `event_data_json`。实测接受的 11 种 ID 为 `EId_SessionOpened`、`EId_SessionCreated`、`EId_SessionClosed`、`EId_MenuItemSelected`，以及七个轨道事件（`EId_TrackRecordEnabledStateChanged`、`EId_TrackInputMonitorStateChanged`、`EId_TrackSoloStateChanged`、`EId_TrackMuteStateChanged`、`EId_TrackNameChanged`、`EId_TrackMainOutChanged`、`EId_TrackDeleted`）。`EId_BatchJobStatusChanged` 保留在参数枚举中，但尚未验证；`EId_Unknown` 不支持。
 - 轨道事件必须带 `track_id` 过滤，可直接传 `{ "event_id": "EId_TrackNameChanged", "track_id": "<轨道 ID>" }`，工具会编码为 `event_data_json:"{\"track_id\":\"<轨道 ID>\"}"`；也可直接传该编码 JSON 字符串。二者不能同时给。
 - 在线实测：有效轨道过滤下 `subscribe` / `unsubscribe` 均成功。26.11.1 上订阅被接受，但对已订阅轨道的改名、删除操作，`PollEvents` 和流式通道都没有收到事件；事件投递尚未观察到，不要依赖事件通知，改用相应只读工具核对当前状态。
-- `install_menu_handler` 与 `uninstall_menu_handler` 的返回表明 Avid 私有 API 未获授权，不能当作可用的菜单集成。
+- 没有菜单回调：`InstallMenuHandler` / `UninstallMenuHandler` 需要 Avid Private API，已不提供。
 - 批处理：`get_batch_job_status`（action `get_status`），只读。批处理的 create / complete / cancel 仍然硬拦截。

@@ -15,15 +15,11 @@ import { huiToolNames, type HuiTools } from './ui/hui-tools.js';
 import { MarkerTools, type MarkerContext } from './tools/marker-tools.js';
 import { WorkflowTools, type WorkflowContext } from './tools/workflow-tools.js';
 import { InspectionTools, fieldList, pickField, type InspectionContext } from './tools/inspection-tools.js';
-import { AutomationCurveError, readAutomationCurve } from './automation/automation-tools.js';
 import { PlaylistError, readPlaylistPage, type PlaylistCommand, type PlaylistTool } from './tools/playlist-tools.js';
-import { createPtslCurveDocument } from './automation/automation-curve-document.js';
-import { prepareCurveDestination, publishCurveFile } from './automation/automation-curve-file.js';
-import { encodeCurveDocument } from './automation/automation-curve-schema.js';
 import { TrackStateTools, trackState, type TrackStateContext } from './tools/track-state-tools.js';
 import { samePath } from './lib/session-path.js';
 import { experimentalFailure, experimentalToolDefinitions, experimentalToolNames } from './tools/experimental-contract.js';
-import { createSignalPath, ExperimentalError, writeAutomation } from './ptsl/experimental-ptsl.js';
+import { createSignalPath, ExperimentalError } from './ptsl/experimental-ptsl.js';
 import { runUiWorkflow } from './ui/ui-workflow-tools.js';
 import { SessionChangeTracker } from './tools/change-tools.js';
 import { encodeEventParams, findNativeAction, nativeActionToolNames, nativeInput, nativeOnlyTools, resolveNativeAction, type NativeAction, type NativeEventParams } from './ptsl/ptsl-native-actions.js';
@@ -33,6 +29,8 @@ export type CatalogAccess = Pick<PtslCatalog, 'search' | 'describe' | 'describeT
 export interface ServiceOptions {
   permissions?: Permission[]; expectedSessionPath?: string; catalog?: CatalogAccess; ui?: UiTools; hui?: HuiTools; host?: HostProbe;
   uiWorkflowLock?: () => Promise<() => Promise<void>>
+  /** Delay between track-structure readback attempts; tests set 0. */
+  uiStructureSettleMs?: number
 }
 type Row = Record<string, unknown>;
 type CommandName = Parameters<PtslGateway['request']>[0];
@@ -47,7 +45,6 @@ const permissionFor: Record<string, Permission> = {
   create_tracks: 'tracks', delete_tracks: 'tracks', set_track_outputs: 'routing', clear_track_outputs: 'routing',
   set_editor_settings: 'navigation', set_session_settings: 'session',
   select_tracks: 'navigation', set_timeline_range: 'navigation', rename_clip: 'editing', edit_timeline: 'editing', spot_clips: 'editing',
-  export_track_automation_curve: 'export',
 };
 const STOP_READBACK_INTERVAL_MS = 100;
 const STOP_READBACK_TIMEOUT_MS = 2500;
@@ -56,11 +53,11 @@ const timeTypes = {
   timecode: 'TLType_TimeCode', bars_beats: 'TLType_BarsBeats', feet_frames: 'TLType_FeetFrames', seconds: 'TLType_Seconds'
 } as const;
 // Pin read-only native IDs independently of the configured descriptor.
-const playlistCommandIds: Record<PlaylistCommand, number> = { GetTrackPlaylists: 154, GetPlaylistElements: 158 };
+const playlistCommandIds: Record<PlaylistCommand, number> = { GetTrackPlaylists: 154 };
 const tools = new Set(['get_session_info', 'get_track_list', 'get_timeline_clips', 'get_session_report', 'get_timeline_selection',
   'get_markers', 'get_transport_state', 'get_session_changes', 'get_clip_list', 'convert_time', 'get_task_status', 'set_track_state',
-  'get_capabilities', 'get_track_outputs', 'get_track_automation_curve', 'get_signal_paths', 'set_track_properties', 'get_edit_selection',
-  'get_track_playlists', 'get_playlist_elements',
+  'get_capabilities', 'get_track_outputs', 'get_signal_paths', 'set_track_properties', 'get_edit_selection',
+  'get_track_playlists',
   ...nativeActionToolNames,
   'session_command', 'media_command', 'history_command', ...settingsToolNames,
   'list_commands', 'describe_command', 'execute_command', ...uiToolNames, ...huiToolNames, ...experimentalToolNames, ...Object.keys(permissionFor)]);
@@ -101,6 +98,7 @@ export class ProToolsService {
   private readonly changes = new SessionChangeTracker();
   private readonly host: HostProbe;
   private readonly uiWorkflowLock?: () => Promise<() => Promise<void>>;
+  private readonly uiStructureSettleMs?: number;
 
   constructor(private readonly gateway: PtslGateway, options: ServiceOptions = {}) {
     this.permissions = new Set(options.permissions ?? []);
@@ -108,6 +106,7 @@ export class ProToolsService {
     this.hui = options.hui;
     this.configuredPath = options.expectedSessionPath === undefined ? undefined : validPath(options.expectedSessionPath);
     this.uiWorkflowLock = options.uiWorkflowLock;
+    this.uiStructureSettleMs = options.uiStructureSettleMs;
     this.catalog = options.catalog;
     this.host = options.host ?? systemHost;
   }
@@ -207,8 +206,7 @@ export class ProToolsService {
       };
     }
     if (toolName === 'get_task_status') return this.getTaskStatus(args);
-    if (toolName === 'get_track_automation_curve') return this.trackAutomationCurve(args);
-    if (toolName === 'get_track_playlists' || toolName === 'get_playlist_elements') return this.playlistPage(toolName, args);
+    if (toolName === 'get_track_playlists') return this.playlistPage(toolName, args);
     const ui = (uiToolNames as readonly string[]).includes(toolName) ? this.requireUi() : undefined;
     // UI state and the permission prompt do not depend on PTSL or an open session.
     if (ui && (toolName === 'ui_get_state' || toolName === 'ui_request_permission')) return { ...await ui.execute(toolName, args, this.uiContext()), warnings: this.warnings };
@@ -250,7 +248,6 @@ export class ProToolsService {
       assertIdentity: () => this.assertIdentity(session), requireStopped: () => this.requireStopped(),
     };
     switch (toolName) {
-      case 'export_track_automation_curve': return this.exportTrackAutomationCurve(args, session);
       case 'ui_invoke': case 'ui_adjust': result = await ui!.execute(toolName, args, this.uiContext(session)); break;
       case 'hui_set_fader': case 'hui_write_fader_ramp': case 'hui_strip_switch': case 'hui_bank': result = await hui!.execute(toolName, args, this.uiContext(session)); break;
       case 'create_tracks': case 'delete_tracks': case 'set_track_properties': case 'get_track_outputs': case 'set_track_outputs': case 'clear_track_outputs': case 'get_signal_paths':
@@ -485,14 +482,9 @@ export class ProToolsService {
     const parsed = definition.schema.safeParse(args);
     const isUi = toolName.startsWith('ui_');
     const extra = isUi ? { stages: [], foreground_effect: false }
-      : toolName === 'set_track_automation_curve_experimental'
-        ? {
-          command: 'SetTrackControlBreakpoints', command_id: 150, track_id: null, track_name: null, value_unit: 'host_unspecified',
-          host_accepted: null, raw_host_response: null, snapshot_before: null, snapshot_after: null
-        }
-        : { command: 'CreateSignalPath', command_id: 146, host_accepted: null, raw_host_response: null, signalpath_info: null };
+      : { command: 'CreateSignalPath', command_id: 146, host_accepted: null, raw_host_response: null, signalpath_info: null };
     if (!parsed.success) return experimentalFailure('invalid_request', 'Invalid experimental tool arguments.', extra);
-    const permissions: Permission[] = toolName === 'set_track_automation_curve_experimental' || toolName === 'ui_plugin_experimental' ? ['mix']
+    const permissions: Permission[] = toolName === 'ui_plugin_experimental' ? ['mix']
       : toolName === 'ui_clip_gain_experimental' ? ['editing', 'navigation']
         : toolName === 'ui_track_structure_experimental' ? ['tracks', 'navigation']
           : toolName === 'ui_atmos_object_experimental' ? ['routing', 'navigation'] : ['routing'];
@@ -527,7 +519,7 @@ export class ProToolsService {
             this.uiWorkflowPending = true;
             void settled.then(() => { this.uiWorkflowPending = false; }, () => { this.uiWorkflowPending = false; });
           },
-          acquireLock: this.uiWorkflowLock,
+          acquireLock: this.uiWorkflowLock, structureSettleMs: this.uiStructureSettleMs,
           editSelection: () => this.requestNative('GetEditSelection', { location_type: 'TLType_Samples' }),
           trackOutputs: ids => this.requestNative('GetTrackMainOutputAssignments', { track_ids: ids }),
           beginWrite: () => this.beginWrite(),
@@ -589,8 +581,7 @@ export class ProToolsService {
             }
           },
         };
-        result = toolName === 'set_track_automation_curve_experimental'
-          ? await writeAutomation(args.params as Row, context) : await createSignalPath(args.params as Row, context);
+        result = await createSignalPath(args.params as Row, context);
       }
       return { ...result, warnings: this.warnings };
     } catch (error) {
@@ -632,7 +623,7 @@ export class ProToolsService {
     if (!catalog || !this.gateway.requestKnownCommand) {
       throw new PlaylistError('catalog_unavailable', 'Playlist reads require the validated PTSL catalog transport and a command catalog matching Pro Tools.');
     }
-    const name: PlaylistCommand = tool === 'get_track_playlists' ? 'GetTrackPlaylists' : 'GetPlaylistElements';
+    const name: PlaylistCommand = 'GetTrackPlaylists';
     let command: CatalogCommand;
     try { command = catalog.getCommand(name); }
     catch (error) {
@@ -658,14 +649,11 @@ export class ProToolsService {
         catch (error) {
           throw new PlaylistError('catalog_unavailable', `The configured PTSL catalog rejected the ${name} request shape.`, name, error);
         }
-        if (tool === 'get_track_playlists') await assertSession();
+        await assertSession();
         this.preflightSignal?.throwIfAborted();
         try { return await this.dispatchNative(command, params, 'read'); }
         catch (error) {
           const rejection = ptslReadRejection(error, name);
-          if (rejection === 'private_api_not_enabled') {
-            throw new PlaylistError(rejection, `Pro Tools denied ${name}: Private API is not enabled for this PTSL session. Obtain access through Avid; no fallback was used.`, name, error);
-          }
           if (rejection === 'unsupported_command') {
             throw new PlaylistError(rejection, `This Pro Tools host does not support ${name}.`, name, error);
           }
@@ -675,45 +663,6 @@ export class ProToolsService {
     });
     await assertSession();
     return { session, ...result, warnings: this.warnings };
-  }
-
-  private async trackAutomationCurve(args: Row, initialSession?: Identity, includeSamplePositions = false): Promise<Row> {
-    if (!this.catalog || !this.gateway.requestKnownCommand) throw new AutomationCurveError('catalog_unavailable',
-      'Track automation requires the validated PTSL catalog transport and a command catalog matching Pro Tools (PTSL_CATALOG_PATH or .local/ptsl-descriptor.json).');
-    const session = initialSession ?? await this.identity();
-    const result = await readAutomationCurve(args, {
-      catalog: this.catalog,
-      tracks: () => this.trackSnapshot(),
-      assertIdentity: async () => {
-        const current = await this.identityOrNone();
-        if (!current || !same(session, current)) throw new AutomationCurveError('session_changed',
-          'Session changed during the automation read; discard this result and inspect the current session.');
-      },
-      nativeRead: (command, body) => {
-        this.preflightSignal?.throwIfAborted();
-        return this.dispatchNative(command, body, 'read');
-      },
-      request: (command, body) => this.request(command, body),
-    }, includeSamplePositions);
-    return { session, ...result, warnings: this.warnings };
-  }
-
-  private async exportTrackAutomationCurve(args: Row, session: Identity): Promise<Row> {
-    const destination = await prepareCurveDestination(args.output_directory, args.file_name);
-    const curve = await this.trackAutomationCurve({ track_id: args.track_id, track_name: args.track_name }, session, true);
-    const rate = sampleRate((await this.request('GetSessionSampleRate')).sample_rate);
-    const document = createPtslCurveDocument(curve, session, Number(rate), this.warnings);
-    const bytes = encodeCurveDocument(document);
-    const { cleanupWarning } = await publishCurveFile(destination, bytes, async () => {
-      await this.assertIdentity(session);
-      this.preflightSignal?.throwIfAborted();
-    });
-    return {
-      output_path: destination.outputPath,
-      point_count: document.points.length,
-      bytes: bytes.length, schema_version: document.schema_version,
-      warnings: cleanupWarning ? [...this.warnings, { code: 'CURVE_TEMP_CLEANUP_FAILED', message: cleanupWarning }] : this.warnings,
-    };
   }
 
   private requireCatalog(): CatalogAccess {
@@ -807,9 +756,7 @@ export class ProToolsService {
     assertCatalogCommandAllowed(command.name, command.id);
     const routed = findNativeAction(command.name, command.id) ?? findNativeAction(name);
     if (routed?.write) throw new Error(`Use ${routed.tool} action ${routed.action}; execute_command cannot bypass its preflight.`);
-    const dedicated = command.id === 150 || command.name.replace(/^CId_/, '') === 'SetTrackControlBreakpoints'
-      ? 'set_track_automation_curve_experimental'
-      : command.id === 146 || command.name.replace(/^CId_/, '') === 'CreateSignalPath' ? 'create_signal_path_experimental' : undefined;
+    const dedicated = command.id === 146 || command.name.replace(/^CId_/, '') === 'CreateSignalPath' ? 'create_signal_path_experimental' : undefined;
     if (dedicated) throw new ExperimentalError('dedicated_tool_required', `Use ${dedicated}; the generic command cannot bypass its safety checks.`);
     const policy = commandPolicy(command.name);
     // Already rejected by the hard-block check; this narrows the effect for the transport.

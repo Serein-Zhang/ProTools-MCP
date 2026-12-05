@@ -316,210 +316,6 @@
       }
     },
     {
-      "name": "get_playlist_elements",
-      "description": "Read one native PTSL page of playlist elements. Give exactly one of playlist_id or playlist_name (prefer ID). Supply both start_time and end_time in the same native time unit or omit both. The independent time_format defaults to TLType_Samples. Requires Avid Private API entitlement; never substitutes an edit-timeline export or UI result.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "playlist_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 256
-          },
-          "playlist_name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 256
-          },
-          "start_time": {
-            "type": "object",
-            "properties": {
-              "location": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 256
-              },
-              "time_type": {
-                "type": "string",
-                "enum": [
-                  "TLType_Samples",
-                  "TLType_Ticks",
-                  "TLType_Frames",
-                  "TLType_MinSecs",
-                  "TLType_TimeCode",
-                  "TLType_BarsBeats",
-                  "TLType_FeetFrames",
-                  "TLType_Seconds"
-                ]
-              }
-            },
-            "required": [
-              "location",
-              "time_type"
-            ],
-            "additionalProperties": false
-          },
-          "end_time": {
-            "type": "object",
-            "properties": {
-              "location": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 256
-              },
-              "time_type": {
-                "type": "string",
-                "enum": [
-                  "TLType_Samples",
-                  "TLType_Ticks",
-                  "TLType_Frames",
-                  "TLType_MinSecs",
-                  "TLType_TimeCode",
-                  "TLType_BarsBeats",
-                  "TLType_FeetFrames",
-                  "TLType_Seconds"
-                ]
-              }
-            },
-            "required": [
-              "location",
-              "time_type"
-            ],
-            "additionalProperties": false
-          },
-          "time_format": {
-            "type": "string",
-            "enum": [
-              "TLType_Samples",
-              "TLType_Ticks",
-              "TLType_Frames",
-              "TLType_MinSecs",
-              "TLType_TimeCode",
-              "TLType_BarsBeats",
-              "TLType_FeetFrames",
-              "TLType_Seconds"
-            ]
-          },
-          "offset": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 2147483647
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 500
-          }
-        },
-        "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false
-      },
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "execution": {
-        "taskSupport": "forbidden"
-      }
-    },
-    {
-      "name": "get_track_automation_curve",
-      "description": "Read exact track control automation breakpoints through PTSL. Give track_id or track_name, not both. Defaults to main-output volume; use control_id for another native control, not together with control_type. Requires a matching command catalog and Avid Private API entitlement. Returns raw timeline locations and values, never HUI samples.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "track_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 256
-          },
-          "track_name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 256
-          },
-          "control_type": {
-            "type": "string",
-            "const": "volume"
-          },
-          "control_id": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string"
-            },
-            "additionalProperties": {}
-          }
-        },
-        "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false
-      },
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "execution": {
-        "taskSupport": "forbidden"
-      }
-    },
-    {
-      "name": "export_track_automation_curve",
-      "description": "Export exact main-output Volume automation breakpoints to a caller-selected local JSON file. Give exactly one of track_id or track_name; no control selector is accepted. Requires export permission, no pending writes, an open matching session, a matching PTSL command catalog, and Avid PTSL Private API entitlement. Publishes atomically without replacing an existing file; refuses filesystems that cannot provide atomic no-overwrite publication. Does not change the Pro Tools session or transport. The file contains only a local session identity hint, not its absolute path.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "track_id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 256
-          },
-          "track_name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 256
-          },
-          "expected_session_path": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 4096,
-            "description": "Exact path returned by get_session_info. Required on every state-changing call."
-          },
-          "output_directory": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 4096,
-            "description": "Absolute path to an existing output directory."
-          },
-          "file_name": {
-            "type": "string",
-            "minLength": 6,
-            "maxLength": 255,
-            "pattern": "^[^/\\\\]+\\.json$",
-            "description": "Single-level file name ending in .json."
-          }
-        },
-        "required": [
-          "expected_session_path",
-          "output_directory",
-          "file_name"
-        ],
-        "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false
-      },
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": false
-      },
-      "execution": {
-        "taskSupport": "forbidden"
-      }
-    },
-    {
       "name": "get_signal_paths",
       "description": "List signal-path names by kind (bus, output, physical_out, renderer; from the export source list) and the output IDs tracks use, with the tracks per ID and likely_folder_input when all of them sit in one routing folder. PTSL offers no name↔ID mapping, so names and IDs are reported side by side; the folder link is inferred. One host read per track. Dedicated PTSL actions: get_monitor_output (GetMonitorOutputPath); get_renderer_output (GetRendererOutSignalPath). Pass native fields under params; host support and verification are reported separately.",
       "inputSchema": {
@@ -3456,7 +3252,7 @@
     },
     {
       "name": "hui_get_state",
-      "description": "Read the virtual HUI control surface: whether Pro Tools is connected to it, and for the eight tracks in the current bank the 4-character name, fader position (raw 0–16383), and select/mute/solo/record/automation lights. This is the public substitute for the private track-control query. Returns the one-time Peripherals setup steps when Pro Tools is not connected.",
+      "description": "Read the virtual HUI control surface: whether Pro Tools is connected to it, and for the eight tracks in the current bank the 4-character name, fader position (raw 0–16383), and select/mute/solo/record/automation lights. Returns the one-time Peripherals setup steps when Pro Tools is not connected.",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -3522,7 +3318,7 @@
     },
     {
       "name": "hui_write_fader_ramp",
-      "description": "Write a volume automation curve in real time: holds the fader touched and moves it through {ms, value} points (raw 0–16383) while Pro Tools plays. Public substitute for the private breakpoint writer. Put the track in Touch or Latch and start playback first; the call lasts as long as the curve (max 10 minutes). Refused when not playing unless while_stopped is true. Result is not verified; inspect the volume lane. Requires mix permission.",
+      "description": "Write a volume automation curve in real time: holds the fader touched and moves it through {ms, value} points (raw 0–16383) while Pro Tools plays. Put the track in Touch or Latch and start playback first; the call lasts as long as the curve (max 10 minutes). Refused when not playing unless while_stopped is true. Result is not verified; inspect the volume lane. Requires mix permission.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -4291,7 +4087,7 @@
     },
     {
       "name": "transport_command",
-      "description": "Operate half-speed playback or recording, toggle recording arm, or control scrubbing. Playback and scrub require transport permission; recording requires recording permission and confirm: true. Dedicated PTSL actions: play_half_speed (PlayHalfSpeed); toggle_record_enable (ToggleRecordEnable, confirm: true); record_half_speed (RecordHalfSpeed, confirm: true); begin_scrub (BeginScrub); continue_scrub (ContinueScrub); end_scrub (EndScrub). Pass native fields under params; host support and verification are reported separately.",
+      "description": "Operate half-speed playback or recording, or toggle recording arm. Playback requires transport permission; recording requires recording permission and confirm: true. Dedicated PTSL actions: play_half_speed (PlayHalfSpeed); toggle_record_enable (ToggleRecordEnable, confirm: true); record_half_speed (RecordHalfSpeed, confirm: true). Pass native fields under params; host support and verification are reported separately.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -4300,10 +4096,7 @@
             "enum": [
               "play_half_speed",
               "toggle_record_enable",
-              "record_half_speed",
-              "begin_scrub",
-              "continue_scrub",
-              "end_scrub"
+              "record_half_speed"
             ]
           },
           "params": {
@@ -4325,51 +4118,6 @@
                 "properties": {},
                 "additionalProperties": false,
                 "description": "record_half_speed: RecordHalfSpeed"
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "start_position": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "minimum": -9007199254740991,
-                        "maximum": 9007199254740991
-                      },
-                      {
-                        "type": "string",
-                        "maxLength": 20,
-                        "pattern": "^-?(?:0|[1-9]\\d*)$"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "start_position"
-                ],
-                "additionalProperties": false,
-                "description": "begin_scrub: BeginScrub"
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "velocity": {
-                    "type": "integer",
-                    "minimum": -2147483648,
-                    "maximum": 2147483647
-                  }
-                },
-                "required": [
-                  "velocity"
-                ],
-                "additionalProperties": false,
-                "description": "continue_scrub: ContinueScrub"
-              },
-              {
-                "type": "object",
-                "properties": {},
-                "additionalProperties": false,
-                "description": "end_scrub: EndScrub"
               }
             ]
           },
@@ -4405,7 +4153,7 @@
     },
     {
       "name": "event_command",
-      "description": "Subscribe, receive one event, unsubscribe or manage an application menu handler on this PTSL connection. Use the same MCP process for every action. Poll waits on the bounded server stream. Requires advanced permission. Dedicated PTSL actions: subscribe (SubscribeToEvents); poll (PollEvents); unsubscribe (UnsubscribeFromEvents); install_menu_handler (InstallMenuHandler); uninstall_menu_handler (UninstallMenuHandler). Pass native fields under params; host support and verification are reported separately.",
+      "description": "Subscribe, receive one event or unsubscribe on this PTSL connection. Use the same MCP process for every action. Poll waits on the bounded server stream. Requires advanced permission. Dedicated PTSL actions: subscribe (SubscribeToEvents); poll (PollEvents); unsubscribe (UnsubscribeFromEvents). Pass native fields under params; host support and verification are reported separately.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -4414,9 +4162,7 @@
             "enum": [
               "subscribe",
               "poll",
-              "unsubscribe",
-              "install_menu_handler",
-              "uninstall_menu_handler"
+              "unsubscribe"
             ]
           },
           "params": {
@@ -4541,76 +4287,6 @@
                 ],
                 "additionalProperties": false,
                 "description": "unsubscribe: UnsubscribeFromEvents"
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "menu_info": {
-                    "type": "object",
-                    "properties": {
-                      "menu_area": {
-                        "type": "string",
-                        "enum": [
-                          "MArea_Import",
-                          "MArea_Export"
-                        ]
-                      },
-                      "menu_label": {
-                        "minItems": 1,
-                        "maxItems": 32,
-                        "type": "array",
-                        "items": {
-                          "type": "object",
-                          "properties": {
-                            "locale": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 256,
-                              "pattern": "^[^\\0]+$"
-                            },
-                            "ui_string": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 256,
-                              "pattern": "^[^\\0]+$"
-                            }
-                          },
-                          "required": [
-                            "locale",
-                            "ui_string"
-                          ],
-                          "additionalProperties": false
-                        }
-                      }
-                    },
-                    "required": [
-                      "menu_area",
-                      "menu_label"
-                    ],
-                    "additionalProperties": false
-                  }
-                },
-                "required": [
-                  "menu_info"
-                ],
-                "additionalProperties": false,
-                "description": "install_menu_handler: InstallMenuHandler"
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "menu_item_id": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 256,
-                    "pattern": "^[^\\0]+$"
-                  }
-                },
-                "required": [
-                  "menu_item_id"
-                ],
-                "additionalProperties": false,
-                "description": "uninstall_menu_handler: UninstallMenuHandler"
               }
             ]
           },
@@ -4678,315 +4354,6 @@
         "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "execution": {
-        "taskSupport": "forbidden"
-      }
-    },
-    {
-      "name": "set_track_automation_curve_experimental",
-      "description": "Experimental native breakpoint write. Requires mix permission and a stopped, unarmed session. Host acceptance is not proof of write semantics; no retry or save.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "expected_session_path": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 4096
-          },
-          "acknowledge_unverified_write_semantics": {
-            "type": "boolean",
-            "const": true
-          },
-          "params": {
-            "type": "object",
-            "properties": {
-              "track_id": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 256
-              },
-              "track_name": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 256
-              },
-              "control_id": {
-                "type": "object",
-                "properties": {
-                  "section": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 256
-                      },
-                      {
-                        "type": "integer",
-                        "minimum": -2147483648,
-                        "maximum": 2147483647
-                      }
-                    ]
-                  },
-                  "control_type": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 256
-                      },
-                      {
-                        "type": "integer",
-                        "minimum": -2147483648,
-                        "maximum": 2147483647
-                      }
-                    ]
-                  },
-                  "pan": {
-                    "type": "object",
-                    "properties": {
-                      "pan_space": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 256
-                          },
-                          {
-                            "type": "integer",
-                            "minimum": -2147483648,
-                            "maximum": 2147483647
-                          }
-                        ]
-                      },
-                      "parameter": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 256
-                          },
-                          {
-                            "type": "integer",
-                            "minimum": -2147483648,
-                            "maximum": 2147483647
-                          }
-                        ]
-                      },
-                      "channel": {
-                        "anyOf": [
-                          {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 256
-                          },
-                          {
-                            "type": "integer",
-                            "minimum": -2147483648,
-                            "maximum": 2147483647
-                          }
-                        ]
-                      }
-                    },
-                    "additionalProperties": false
-                  },
-                  "plugin": {
-                    "type": "object",
-                    "properties": {
-                      "multimono_index": {
-                        "type": "integer",
-                        "minimum": -2147483648,
-                        "maximum": 2147483647
-                      },
-                      "control_id": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 256
-                      },
-                      "control_name": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 256
-                      }
-                    },
-                    "additionalProperties": false
-                  }
-                },
-                "required": [
-                  "section",
-                  "control_type"
-                ],
-                "additionalProperties": false
-              },
-              "breakpoints": {
-                "maxItems": 1024,
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "time": {
-                      "type": "object",
-                      "properties": {
-                        "location": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 256
-                        },
-                        "time_type": {
-                          "anyOf": [
-                            {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 8
-                            },
-                            {
-                              "type": "string",
-                              "enum": [
-                                "TLType_Samples",
-                                "TLType_Ticks",
-                                "TLType_Frames",
-                                "TLType_MinSecs",
-                                "TLType_TimeCode",
-                                "TLType_BarsBeats",
-                                "TLType_FeetFrames",
-                                "TLType_Seconds"
-                              ]
-                            }
-                          ]
-                        }
-                      },
-                      "required": [
-                        "location",
-                        "time_type"
-                      ],
-                      "additionalProperties": false
-                    },
-                    "value": {
-                      "type": "number"
-                    }
-                  },
-                  "required": [
-                    "time",
-                    "value"
-                  ],
-                  "additionalProperties": false
-                }
-              },
-              "track_role": {
-                "anyOf": [
-                  {
-                    "type": "number",
-                    "const": 0
-                  },
-                  {
-                    "type": "number",
-                    "const": 1
-                  },
-                  {
-                    "type": "string",
-                    "const": "TRole_Unknown"
-                  },
-                  {
-                    "type": "string",
-                    "const": "TRole_Renderer"
-                  }
-                ]
-              },
-              "start_time": {
-                "type": "object",
-                "properties": {
-                  "location": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 256
-                  },
-                  "time_type": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 8
-                      },
-                      {
-                        "type": "string",
-                        "enum": [
-                          "TLType_Samples",
-                          "TLType_Ticks",
-                          "TLType_Frames",
-                          "TLType_MinSecs",
-                          "TLType_TimeCode",
-                          "TLType_BarsBeats",
-                          "TLType_FeetFrames",
-                          "TLType_Seconds"
-                        ]
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "location",
-                  "time_type"
-                ],
-                "additionalProperties": false
-              },
-              "end_time": {
-                "type": "object",
-                "properties": {
-                  "location": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 256
-                  },
-                  "time_type": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 8
-                      },
-                      {
-                        "type": "string",
-                        "enum": [
-                          "TLType_Samples",
-                          "TLType_Ticks",
-                          "TLType_Frames",
-                          "TLType_MinSecs",
-                          "TLType_TimeCode",
-                          "TLType_BarsBeats",
-                          "TLType_FeetFrames",
-                          "TLType_Seconds"
-                        ]
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "location",
-                  "time_type"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "required": [
-              "control_id",
-              "breakpoints",
-              "track_role"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "expected_session_path",
-          "params"
-        ],
-        "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false
-      },
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "idempotentHint": false,
         "openWorldHint": false
       },
       "execution": {
@@ -5453,9 +4820,10 @@
             "enum": [
               "move_to_new_folder",
               "move_to_folder",
+              "move_to_top_level",
               "reorder"
             ],
-            "description": "move_to_new_folder needs folder_name and folder_type (routing also needs folder_format and assign_tracks_to_folder); move_to_folder needs folder_id; reorder needs anchor_track_id and position."
+            "description": "move_to_new_folder needs folder_name and folder_type (routing also needs folder_format and assign_tracks_to_folder); move_to_folder needs folder_id; move_to_top_level takes no extra field and moves tracks out of their folders; reorder needs anchor_track_id and position."
           },
           "folder_name": {
             "type": "string",
@@ -5896,35 +5264,6 @@
       },
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "execution": {
-        "taskSupport": "forbidden"
-      }
-    },
-    {
-      "name": "inspect_automation_curve_file",
-      "description": "Validate a local automation-curve.v1 JSON file and report its source, precision, track, control, point count, sample and value ranges, and segment statistics. Reads the file only; no Pro Tools connection or permission required.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "file_path": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 4096,
-            "description": "Absolute path to the local .json curve file."
-          }
-        },
-        "required": [
-          "file_path"
-        ],
-        "$schema": "http://json-schema.org/draft-07/schema#",
-        "additionalProperties": false
-      },
-      "annotations": {
-        "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false

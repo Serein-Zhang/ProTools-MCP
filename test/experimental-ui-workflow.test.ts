@@ -22,6 +22,7 @@ class Host implements PtslGateway {
   selectError?: PtslCommandError;
   afterSelect?: () => void;
   taskStatusCalls: string[] = [];
+  outputs?: string[];
   taskStatusResponses = new Map<string, Row>();
   close(): void {}
   async request(command: Parameters<PtslGateway['request']>[0], body: Row = {}): Promise<PtslResult> {
@@ -54,6 +55,7 @@ class Host implements PtslGateway {
       return ok({});
     }
     if (command.name === 'GetEditSelection') return ok({ in_time: '0', out_time: '100' });
+    if (command.name === 'GetTrackMainOutputAssignments' && this.outputs) return ok({ signalpath_ids: this.outputs });
     throw new Error(`Unexpected native command ${command.name}`);
   }
 }
@@ -155,7 +157,7 @@ function folderFixture(actualFormat: string | undefined, nativeVerified = false)
     host.parentFolderId = 'folder-new';
   };
   const service = new ProToolsService(host, { permissions: ['tracks', 'navigation', 'routing'], catalog: selectionCatalog,
-    ui: new UiTools(bridge, []), uiWorkflowLock: async () => async () => { released++; } });
+    ui: new UiTools(bridge, []), uiWorkflowLock: async () => async () => { released++; }, uiStructureSettleMs: 0 });
   return { host, bridge, service, releases: () => released };
 }
 
@@ -179,6 +181,50 @@ test('routing folder creation stays unverified without actual routing readback e
   assert.deepEqual((result.readback as Row).folder_format, { status: 'matched', evidence: { format: 'TFormat_Stereo' } });
   assert.equal(((result.readback as Row).folder_routing as Row).status, 'unavailable');
   assert.deepEqual(result.verification_scope, []);
+  f.bridge.settled.resolve();
+});
+
+test('reorder is refused before anything is selected or sent', async () => {
+  const f = folderFixture('TFormat_Stereo');
+  f.host.additionalTracks = [{ id: 'track-2', name: 'Other' }];
+  const result = await f.service.execute('ui_track_structure_experimental', { expected_session_path: path, action: 'reorder',
+    track_ids: ['track-1'], anchor_track_id: 'track-2', position: 'before' });
+  assert.equal(result.error_code, 'reorder_unavailable');
+  assert.equal(f.bridge.sent.length, 0);
+  assert.equal(f.host.selectedWrites, 0);
+});
+
+test('a track inside a closed folder is refused before selection with the folder to open', async () => {
+  const f = folderFixture('TFormat_Stereo');
+  f.host.folder = { id: 'folder-old', name: 'Old Folder', type: 'TType_BasicFolder', index: 0, parent_folder_id: '',
+    track_attributes: { is_selected: 'TAState_None', is_open: false } };
+  f.host.parentFolderId = 'folder-old';
+  const result = await f.service.execute('ui_track_structure_experimental', folderArgs);
+  assert.equal(result.error_code, 'track_in_closed_folder');
+  assert.match(String(result.error), /Old Folder.*folder-old/);
+  assert.equal(f.bridge.sent.length, 0);
+  assert.equal(f.host.selectedWrites, 0);
+});
+
+test('routing folder assignment verifies when the moved tracks switch to one new output path', async () => {
+  const f = folderFixture('TFormat_Stereo');
+  f.host.outputs = ['bus-old'];
+  const onDispatch = f.bridge.onDispatch!;
+  f.bridge.onDispatch = () => { onDispatch(); f.host.outputs = ['bus-folder']; };
+  const result = await f.service.execute('ui_track_structure_experimental', folderArgs);
+  assert.deepEqual((result.readback as Row).folder_routing, { status: 'matched', evidence: { signalpath_id: 'bus-folder' } });
+  assert.equal(result.verified, true);
+  assert.equal(result.outcome, 'verified');
+  f.bridge.settled.resolve();
+});
+
+test('routing folder assignment that leaves the old output is a mismatch, not success', async () => {
+  const f = folderFixture('TFormat_Stereo');
+  f.host.outputs = ['bus-old'];
+  const result = await f.service.execute('ui_track_structure_experimental', folderArgs);
+  assert.equal(((result.readback as Row).folder_routing as Row).status, 'mismatch');
+  assert.equal(result.ok, false);
+  assert.equal(result.error_code, 'readback_mismatch');
   f.bridge.settled.resolve();
 });
 
@@ -250,7 +296,7 @@ test('MCP registers every experimental workflow, accepts omitted acknowledgement
   const [a, b] = InMemoryTransport.createLinkedPair(); await server.connect(a); await client.connect(b);
   try {
     const tools = (await client.listTools()).tools;
-    for (const name of ['ui_clip_gain_experimental', 'ui_send_experimental', 'ui_plugin_experimental', 'ui_track_structure_experimental', 'ui_atmos_object_experimental', 'set_track_automation_curve_experimental', 'create_signal_path_experimental']) {
+    for (const name of ['ui_clip_gain_experimental', 'ui_send_experimental', 'ui_plugin_experimental', 'ui_track_structure_experimental', 'ui_atmos_object_experimental', 'create_signal_path_experimental']) {
       const definition = tools.find(tool => tool.name === name); assert.ok(definition); assert.equal(definition.annotations?.idempotentHint, false);
     }
     const omitted = await client.callTool({ name: 'ui_send_experimental', arguments: args });

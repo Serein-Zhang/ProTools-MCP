@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { compareEdlFiles, parseEdlFile } from './edl.js';
 import { deliveryManifest } from './manifest.js';
 import { QC_PRESETS, qcAudioFiles } from './qc.js';
-import { inspectAutomationCurveFile } from '../automation/automation-curve-file.js';
 import { readTranscripts } from './transcripts.js';
 import { readWaveformCache } from './waveform-cache.js';
 import { SESSION_COMPARE_SECTIONS, SESSION_FILE_SECTIONS, compareSessionFiles, inspectSessionFile, listSessionBackups } from './session-file.js';
@@ -26,8 +25,6 @@ export const offlineToolDefinitions = [
   { name: 'delivery_manifest', description: 'List a delivery folder with size, checksum and WAV format for every file, and check it against a file-name pattern and/or an expected list of names (missing, unexpected, duplicates). Reads files only; optionally writes a JSON manifest that never overwrites an existing file.',
     schema: z.strictObject({ folder: absolute, recursive: z.boolean().optional(), name_pattern: z.string().max(300).optional(), expected_names: z.array(z.string().min(1)).max(2000).optional(),
       checksum: z.enum(['sha256', 'md5', 'none']).optional(), manifest_path: absolute.optional(), max_files: z.number().int().min(1).max(2000).optional() }) },
-  { name: 'inspect_automation_curve_file', description: 'Validate a local automation-curve.v1 JSON file and report its source, precision, track, control, point count, sample and value ranges, and segment statistics. Reads the file only; no Pro Tools connection or permission required.',
-    schema: z.strictObject({ file_path: absolute.describe('Absolute path to the local .json curve file.') }) },
   { name: 'read_transcripts', description: 'Read the speech-to-text cache of a Pro Tools session (AnalysisData.ptadb in the session folder) without Pro Tools: per media file the recognised text, languages and word count, or with query every place a word or phrase is spoken with its position in the media file. A saved cache, not live state; positions are samples from the start of the media file, not the timeline. Reads the file only.',
     schema: z.strictObject({ file_path: absolute.describe('Absolute path to AnalysisData.ptadb.'), query: z.string().min(1).max(256).optional().describe('Word or phrase to find. Ignores case, full/half width and line breaks; matches across word boundaries.'),
       media: z.string().min(1).max(512).optional().describe('Only media files whose name contains this text.'), include_words: z.boolean().optional().describe('Add every word with start_sample, duration_ms, score, phrase, language and label. Large; combine with media or a small limit.'),
@@ -57,7 +54,6 @@ export async function executeOfflineTool(name: string, args: Row, signal?: Abort
     case 'parse_edl': return parseEdlFile(args, signal);
     case 'compare_edl': return compareEdlFiles(args, signal);
     case 'delivery_manifest': return deliveryManifest(args, signal);
-    case 'inspect_automation_curve_file': return inspectAutomationCurveFile(args.file_path as string);
     case 'read_transcripts': return readTranscripts(args, signal);
     case 'read_waveform_cache': return readWaveformCache(args, signal);
     case 'inspect_session_file': return inspectSessionFile(args, signal);

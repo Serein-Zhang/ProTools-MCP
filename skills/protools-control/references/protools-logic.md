@@ -116,7 +116,7 @@ MyFilm/
 - `get_clip_list` 读片段列表。字段：`clip_id`、`clip_full_name`、`clip_root_name`、`clip_type`、`is_online`、`file_id`、`start_point`、`end_point`、`original_timestamp_point`。这里的 ID 是**素材** ID。
 - `get_timeline_clips` 读时间线。字段：`track_name`、`track_id`、`channel`、`name`、`start_sample`、`end_sample`、`duration_samples`、`start_timecode`、`end_timecode`、`kind`（`clip` 或淡变）、`muted`、`timestamp_sample`。多声道轨每个声道一行。时间线上的每次摆放没有自己的 ID。
 - 这两个列表的数量对不上是正常的：一个是素材，一个是摆放。
-- 备选播放列表元数据用 `get_track_playlists` 读取；原生 `GetTrackPlaylists` 在 26.11.1 曾实机读取。播放列表元素用 `get_playlist_elements` 读取，但依赖 Avid Private API entitlement；`GetPlaylistElements` 在 26.11.1 曾被精确拒绝，拒绝时不要改走通用命令。
+- 备选播放列表元数据用 `get_track_playlists` 读取；原生 `GetTrackPlaylists` 在 26.11.1 曾实机读取。播放列表里的片段元素读不到：`GetPlaylistElements` 要 Avid Private API，普通 Pro Tools 不开放；要看当前目标播放列表的摆放，用 `get_timeline_clips`。
 - `rename_clip` 改的是片段名，不改磁盘上的文件名。
 
 ## 两个选区
@@ -259,7 +259,7 @@ Pro Tools 里叫内存位置（Memory Location）。分两种：点标记（Mark
 
 在 MCP 里：
 
-- `set_track_automation_curve_experimental` 是实验性轨道自动化断点写入口，要求匹配工程、`mix` 权限及走带停止、未录音待命。替换/合并、范围端点、空数组与角色语义仍未确定；宿主接受不等于独立验证，也没有实机写入验证。私有接口授权不证明 setter 可用，未知结果不要重放。
+- 按断点读写自动化的 PTSL 命令要 Avid Private API，普通 Pro Tools 不开放，本服务不提供。
 - `ui_invoke` 能切所选轨道的模式（`automation_read`、`automation_touch`、`automation_latch`、`automation_off` 等）和各类写入开关（`automation_enable_volume` 等）。命令表里故意没有 Write。
 - `hui_write_fader_ramp` 可以在播放中实时“推”出一条音量曲线，前提是用户已经配置了虚拟 HUI，见 [界面与限制](ui-and-limits.md#虚拟-hui)。
 - 轨道处于 Touch/Latch 且在播放时，任何推子动作（`ui_adjust selected_fader`、`hui_set_fader`）都会被记成自动化。

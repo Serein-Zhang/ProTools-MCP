@@ -17,33 +17,13 @@ export class ExperimentalError extends Error {
 }
 const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const axis = (status: string, evidence?: Row): Row => evidence ? { status, evidence } : { status };
-const ids: Record<string, number> = { CreateSignalPath: 146, GetTrackControlInfo: 148, GetTrackControlBreakpoints: 149, SetTrackControlBreakpoints: 150,
+const ids: Record<string, number> = { CreateSignalPath: 146,
   GetExportMixSourceList: 128, GetRendererOutSignalPath: 163, GetTrackMainOutputAssignments: 165 };
 type DescriptorField = readonly [name: string, type: string, typeName?: string, repeated?: boolean];
 const descriptorFields: Record<string, readonly DescriptorField[]> = {
   'ptsl.CreateSignalPathRequestBody': [
     ['signalpath_name', 'string'], ['signalpath_type', 'enum', 'ptsl.SignalPathType'], ['signalpath_format', 'enum', 'ptsl.StemFormat'],
   ],
-  'ptsl.GetTrackControlInfoRequestBody': [
-    ['track_ids', 'string', undefined, true], ['track_names', 'string', undefined, true], ['control_id', 'message', 'ptsl.TrackControlId'],
-  ],
-  'ptsl.GetTrackControlBreakpointsRequestBody': [
-    ['track_id', 'string'], ['track_name', 'string'], ['control_id', 'message', 'ptsl.TrackControlId'],
-  ],
-  'ptsl.SetTrackControlBreakpointsRequestBody': [
-    ['track_id', 'string'], ['track_name', 'string'], ['control_id', 'message', 'ptsl.TrackControlId'],
-    ['breakpoints', 'message', 'ptsl.TrackControlBreakpoint', true], ['start_time', 'message', 'ptsl.TimelineLocation'],
-    ['end_time', 'message', 'ptsl.TimelineLocation'], ['track_role', 'enum', 'ptsl.TrackRole'],
-  ],
-  'ptsl.TrackControlId': [
-    ['section', 'enum', 'ptsl.TrackSectionId'], ['control_type', 'enum', 'ptsl.TrackControlType'],
-    ['pan', 'message', 'ptsl.PanControlInfo'], ['plugin', 'message', 'ptsl.PluginControlInfo'],
-  ],
-  'ptsl.PanControlInfo': [
-    ['pan_space', 'enum', 'ptsl.PanSpace'], ['parameter', 'enum', 'ptsl.PanControlParameter'], ['channel', 'enum', 'ptsl.StemChannel'],
-  ],
-  'ptsl.PluginControlInfo': [['multimono_index', 'int32'], ['control_id', 'string'], ['control_name', 'string']],
-  'ptsl.TrackControlBreakpoint': [['time', 'message', 'ptsl.TimelineLocation'], ['value', 'float']],
   'ptsl.TimelineLocation': [['location', 'string'], ['time_type', 'enum', 'ptsl.TimelineLocationType']],
 };
 function assertDescriptor(catalog: Catalog, type: string): void {
@@ -114,88 +94,6 @@ async function observe(context: ExperimentalPtslContext, cmd: CatalogCommand, pa
 function summary(info: Observation, points: Observation): Row {
   return { control_info: { status: info.status, count: info.count, error_code: info.error_code },
     breakpoints: { status: points.status, count: points.count, error_code: points.error_code } };
-}
-function matchesPoints(actual: Row[], submitted: Row[]): boolean {
-  if (actual.length !== submitted.length) return false;
-  const types = ['TLType_Unknown', 'TLType_Samples', 'TLType_Ticks', 'TLType_Frames', 'TLType_MinSecs', 'TLType_TimeCode', 'TLType_BarsBeats', 'TLType_FeetFrames', 'TLType_Seconds'];
-  return actual.every((point, index) => {
-    const expected = submitted[index]!, a = object(point.time), b = object(expected.time);
-    const an = typeof a.time_type === 'number' ? a.time_type : types.indexOf(String(a.time_type));
-    const bn = typeof b.time_type === 'number' ? b.time_type : types.indexOf(String(b.time_type));
-    return typeof point.value === 'number' && typeof expected.value === 'number' && Number.isFinite(point.value) &&
-      Math.fround(point.value) === Math.fround(expected.value) && typeof a.location === 'string' && a.location === b.location && an > 0 && an === bn;
-  });
-}
-export async function writeAutomation(params: Row, context: ExperimentalPtslContext): Promise<Row> {
-  const write = command(context.catalog, 'SetTrackControlBreakpoints', 'ptsl.SetTrackControlBreakpointsRequestBody');
-  const info = command(context.catalog, 'GetTrackControlInfo', 'ptsl.GetTrackControlInfoRequestBody');
-  const points = command(context.catalog, 'GetTrackControlBreakpoints', 'ptsl.GetTrackControlBreakpointsRequestBody');
-  validate(context.catalog, write, params);
-  const tracks = await context.tracks();
-  const selected = tracks.filter(track => params.track_id !== undefined ? track.id === params.track_id : track.name === params.track_name);
-  if (!selected.length) throw new ExperimentalError('target_not_found', 'The exact track selector was not found.');
-  if (selected.length !== 1) throw new ExperimentalError('target_ambiguous', 'The exact track selector matches multiple tracks.');
-  const track = selected[0]!;
-  if (typeof track.id !== 'string' || !track.id || track.id.includes('\0') || tracks.filter(row => row.id === track.id).length !== 1) {
-    throw new ExperimentalError('target_ambiguous', 'The track does not have a unique, usable ID.');
-  }
-  const { track_name: _name, ...writeFields } = params;
-  const writeParams = { ...writeFields, track_id: track.id };
-  const infoParams = { track_ids: [track.id], control_id: params.control_id };
-  const pointParams = { track_id: track.id, control_id: params.control_id };
-  validate(context.catalog, write, writeParams);
-  validate(context.catalog, info, infoParams); validate(context.catalog, points, pointParams);
-  const beforeInfo = await observe(context, info, infoParams, 'control_info');
-  const beforePoints = await observe(context, points, pointParams, 'breakpoints');
-  const base: Row = { experimental: true, command: write.name, command_id: 150, track_id: track.id, track_name: track.name,
-    value_unit: 'host_unspecified', host_accepted: null, raw_host_response: null, snapshot_before: summary(beforeInfo, beforePoints), snapshot_after: null,
-    verification_scope: [], readback: { submitted_points: axis('unavailable'), outside_interval_unchanged: axis('unavailable') } };
-  await context.assertSession(); await context.requireStopped();
-  const current = (await context.tracks()).filter(row => row.id === track.id);
-  if (current.length !== 1 || current[0]!.name !== track.name) throw new ExperimentalError('target_changed', 'Track identity changed before the breakpoint write.');
-  await context.assertSession(); await context.requireStopped();
-  let response: PtslResult;
-  try { response = await context.send(write, writeParams, 'mix'); }
-  catch (error) { return failureAfterSend(error, base); }
-  base.host_accepted = true; base.raw_host_response = { header: response.header, body: response.body, warnings: response.warnings };
-  try {
-    await context.assertSession();
-    const afterInfo = await observe(context, info, infoParams, 'control_info');
-    const afterPoints = await observe(context, points, pointParams, 'breakpoints');
-    await context.assertSession(); await context.requireStopped();
-    const afterTracks = (await context.tracks()).filter(row => row.id === track.id && row.name === track.name);
-    if (afterTracks.length !== 1) throw new ExperimentalError('target_changed', 'Track identity changed during readback.');
-    base.snapshot_after = summary(afterInfo, afterPoints);
-    const submitted = params.breakpoints as Row[];
-    const sameControl = (observation: Observation) => observation.items?.length === 1 && isDeepStrictEqual(observation.items[0]?.control_id, params.control_id);
-    const evidence = params.track_role !== 1 && params.track_role !== 'TRole_Renderer' && beforePoints.status === 'observed' &&
-      sameControl(beforeInfo) && sameControl(afterInfo) && afterPoints.status === 'observed' && submitted.length > 0;
-    const range = params.start_time !== undefined;
-    const claimed = new Set<number>();
-    const matches = evidence && (range
-      ? submitted.every(point => {
-        let match = -1;
-        for (let index = 0; index < afterPoints.items!.length; index++) {
-          if (!matchesPoints([afterPoints.items![index]!], [point])) continue;
-          if (match !== -1) return false;
-          match = index;
-        }
-        if (match === -1 || claimed.has(match)) return false;
-        claimed.add(match);
-        return true;
-      })
-      : matchesPoints(afterPoints.items!, submitted));
-    base.readback = { submitted_points: axis(evidence ? matches ? 'matched' : 'mismatch' : 'unavailable', evidence ? { count: submitted.length } : undefined),
-      outside_interval_unchanged: axis('unavailable') };
-    if (evidence && !matches) return { ...base, ok: false, delivered: true, verified: false, outcome: 'outcome_unknown', error_code: 'readback_mismatch', error: 'The readable curve differs from the submitted points.' };
-    if (matches && !range) return { ...base, ok: true, delivered: true, verified: true, outcome: 'verified', error_code: null, verification_scope: ['submitted_points'] };
-    return { ...base, ok: true, delivered: true, verified: false, outcome: 'delivered_unverified', error_code: null,
-      verification_scope: matches ? ['submitted_points'] : [] };
-  } catch (error) {
-    return { ...base, snapshot_after: null, readback: { submitted_points: axis('unavailable'), outside_interval_unchanged: axis('unavailable') },
-      ok: false, delivered: true, verified: false, outcome: 'outcome_unknown', error_code: 'outcome_unknown',
-      cause_code: error instanceof ExperimentalError ? error.code : 'session_changed', error: error instanceof Error ? error.message : String(error) };
-  }
 }
 async function signalSnapshot(context: ExperimentalPtslContext): Promise<Row> {
   const names: Row = {};

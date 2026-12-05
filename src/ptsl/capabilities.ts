@@ -56,7 +56,7 @@ export const CAPABILITY_FAMILIES: readonly CapabilityFamily[] = [
     reads: ['GetSessionSystemDelayInfo'], writes: [], deletes: [] },
   { id: 'playback', title: 'Playback and scrubbing', description: 'Inspect transport and control playback. Armed recording is a separate risk and permission.',
     reads: ['GetPlaybackMode', 'GetTransportState'],
-    writes: ['SetPlaybackMode', 'TogglePlayState', 'PlayHalfSpeed', 'BeginScrub', 'ContinueScrub', 'EndScrub'], deletes: [] },
+    writes: ['SetPlaybackMode', 'TogglePlayState', 'PlayHalfSpeed'], deletes: [] },
   { id: 'recording', title: 'Recording mode and arm state', description: 'Recording and monitoring controls require recording permission.',
     reads: ['GetRecordMode', 'GetTransportArmed'], writes: ['SetRecordMode', 'ToggleRecordEnable', 'RecordHalfSpeed'], deletes: [] },
   { id: 'editor-settings', title: 'Editor modes and counters', description: 'Read and change edit modes, tools, options, counters and zoom.',
@@ -74,8 +74,8 @@ export const CAPABILITY_FAMILIES: readonly CapabilityFamily[] = [
       'SetTrackMuteState', 'SetTrackSoloState', 'SetTrackSoloSafeState', 'SetTrackRecordEnableState', 'SetTrackRecordSafeEnableState',
       'SetTrackInputMonitorState', 'SetTrackSmartDspState', 'SetTrackHiddenState', 'SetTrackInactiveState', 'SetTrackFrozenState',
       'SetTrackOnlineState', 'SetTrackOpenState', 'SetTrackDSPModeSafeState'], deletes: ['DeleteTracks'] },
-  { id: 'playlists', title: 'Playlists and clip instances', description: 'Inspect track playlist metadata and read playlist elements when Avid Private API access permits it. No direct public playlist-ID editing command is established by this inventory.',
-    reads: ['GetTrackPlaylists', 'GetPlaylistElements'], writes: [], deletes: [] },
+  { id: 'playlists', title: 'Playlists and clip instances', description: 'Inspect track playlist metadata. No direct public playlist-ID editing command is established by this inventory.',
+    reads: ['GetTrackPlaylists'], writes: [], deletes: [] },
   { id: 'clip-library', title: 'Session clip library', description: 'Inspect clip IDs, rename by unique name or create audio clip definitions. This catalog has no RenameClipByID or DeleteClipByID.',
     reads: ['GetClipList'], writes: ['RenameTargetClip', 'CreateAudioClips'], deletes: [] },
   { id: 'clip-editing', title: 'Selected clip and timeline editing', description: 'These commands use an established edit selection, except SpotClipsByID which accepts source clip IDs and a destination track. Clear removes selected content; it is not a clip-library delete-by-ID API.',
@@ -91,9 +91,6 @@ export const CAPABILITY_FAMILIES: readonly CapabilityFamily[] = [
   { id: 'routing', title: 'Output routing', description: 'Inspect routing and assign track outputs. A monitor/renderer path query is not evidence of a corresponding direct setter.',
     reads: ['GetTrackMainOutputAssignments', 'GetMonitorOutputPath', 'GetRendererOutSignalPath'],
     writes: ['CreateSignalPath', 'SetTrackMainOutputAssignments', 'ShowRendererWindow'], deletes: ['ClearTrackMainOutputAssignments', 'DeleteSignalPaths'] },
-  { id: 'control-automation', title: 'Track and plugin control automation', description: 'Read exact control breakpoints with get_track_automation_curve when the host grants Private API access. Schema presence does not establish entitlement or plugin parameter support.',
-    mcp_read_tool: 'get_track_automation_curve',
-    reads: ['GetTrackControlInfo', 'GetTrackControlBreakpoints'], writes: ['SetTrackControlBreakpoints'], deletes: [] },
   { id: 'color-palette', title: 'Available colors', description: 'Read palette choices; SetTrackColor applies a choice without changing the palette.',
     reads: ['GetColorPalette'], writes: [], deletes: [] },
   { id: 'dynamic-properties', title: 'Dynamic property descriptions', description: 'Query dynamic descriptors. This command was rejected as unsupported in the observed host; that is not a private-API diagnosis.',
@@ -102,8 +99,9 @@ export const CAPABILITY_FAMILIES: readonly CapabilityFamily[] = [
     reads: [], writes: ['Undo', 'Redo', 'UndoAll', 'RedoAll'], deletes: ['ClearUndoQueue'] },
   { id: 'events', title: 'Connection event subscriptions', description: 'Subscribe, consume queued events and unsubscribe; polling is not a pure state query.',
     reads: [], writes: ['SubscribeToEvents', 'PollEvents'], deletes: ['UnsubscribeFromEvents'] },
-  { id: 'menu-integration', title: 'Application menu integration', description: 'Install and remove application menu handlers on the event connection. Menu selections are a separate EId_MenuItemSelected subscription.',
-    reads: [], writes: ['InstallMenuHandler'], deletes: ['UninstallMenuHandler'] },
+  { id: 'private-api', title: 'Avid Private API commands (not offered)', description: 'Playlist elements, control automation breakpoints, scrubbing and menu handlers. Avid enables these only for Private API developers; ordinary Pro Tools installations reject them, so this server blocks them before sending.',
+    reads: [], writes: ['GetPlaylistElements', 'GetTrackControlInfo', 'GetTrackControlBreakpoints', 'SetTrackControlBreakpoints',
+      'BeginScrub', 'ContinueScrub', 'EndScrub', 'InstallMenuHandler'], deletes: ['UninstallMenuHandler'] },
   { id: 'video-integration', title: 'Specialized video integration', description: 'Control a specialized video integration whose effects are not verified by this registry.',
     reads: [], writes: ['EnableCueProVideoPlugIn', 'UpdateVideo'], deletes: [] },
   { id: 'batch-jobs', title: 'Compound batch jobs', description: 'Batch status is a read; batch execution/control remains blocked until all nested operations have the same policy validation.',
@@ -143,7 +141,7 @@ pair('GetSessionStartTime', 'SetSessionStartTime');
 pair('GetSessionLength', 'SetSessionLength');
 pair('GetSessionTempoMode', 'SetSessionTempoMode');
 pair('GetPlaybackMode', 'SetPlaybackMode');
-read('GetTransportState', 'writable-counterpart', ['TogglePlayState', 'PlayHalfSpeed', 'BeginScrub', 'ContinueScrub', 'EndScrub', 'ToggleRecordEnable', 'RecordHalfSpeed'], [],
+read('GetTransportState', 'writable-counterpart', ['TogglePlayState', 'PlayHalfSpeed', 'ToggleRecordEnable', 'RecordHalfSpeed'], [],
   'Playback and recording controls change transport state under different permission categories. A state query never arms or starts either.');
 pair('GetRecordMode', 'SetRecordMode');
 pair('GetTransportArmed', 'ToggleRecordEnable', 'The counterpart is a toggle, not an idempotent arm setter; inspect and guard the current record state.');
@@ -162,8 +160,6 @@ read('GetTrackList', 'writable-counterpart', CAPABILITY_FAMILIES.find(f => f.id 
   'Track IDs support specific commands under tracks, navigation, mix or recording permissions. A family is not one permission grant.');
 read('GetTrackPlaylists', 'no-public-counterpart', [], [],
   'get_track_playlists reads native metadata for a uniquely resolved track. No direct playlist-ID create, switch or delete API is established; editing the current playlist is a separate selection-based workflow.');
-read('GetPlaylistElements', 'no-public-counterpart', [], [],
-  'get_playlist_elements reads native elements only, subject to host entitlement; timeline export is not a substitute. SpotClipsByID creates placements from clip IDs rather than editing returned elements.');
 read('GetClipList', 'writable-counterpart', ['RenameTargetClip', 'CreateAudioClips', 'ImportAudioToClipList'], [],
   'RenameTargetClip accepts a name, not a clip ID. An ID-facing wrapper must verify a unique current name and read back the original ID. No clip-library delete-by-ID command is present.');
 read('GetMediaFileInfo', 'no-public-counterpart', [], [],
@@ -176,22 +172,17 @@ read('GetTrackMainOutputAssignments', 'writable-counterpart', ['SetTrackMainOutp
   'Assign/clear existing track outputs by fresh IDs. Deleting a signal path is a separate global routing operation.');
 read('GetMonitorOutputPath', 'no-public-counterpart', [], [], 'No direct monitor-output-path setter is present in this catalog.');
 read('GetRendererOutSignalPath', 'no-public-counterpart', [], [], 'No direct renderer-output-path setter is present; ShowRendererWindow only controls window visibility.');
-pair('GetTrackControlInfo', 'SetTrackControlBreakpoints', 'Control information can identify a target for breakpoint writes. It does not grant access or modify plugin metadata; the writer has not been verified by this mapping.');
-pair('GetTrackControlBreakpoints', 'SetTrackControlBreakpoints', 'The schema contains a breakpoint writer. Its replace/delete semantics and entitlement require dedicated verification; no delete operation is inferred from an empty list.');
 pair('GetColorPalette', 'SetTrackColor', 'The writer applies a palette choice to tracks; it does not modify the palette itself.');
 read('GetDynamicProperties', 'no-public-counterpart', [], [],
   'There is no generic dynamic-property setter here. This query was observed to return UnsupportedCommand, which differs from a private-API gate.');
 
-const hostPrivateGate = new Set(['GetPlaylistElements', 'GetTrackControlInfo', 'GetTrackControlBreakpoints']);
+const privateApiCommands = new Set(CAPABILITY_FAMILIES.find(f => f.id === 'private-api')!.writes.concat(['UninstallMenuHandler']));
 /** Observed host behavior that callers should know before trying the command. */
 const hostLimitations = new Map([
   ['CreateSignalPath', 'Observed on Pro Tools 26.11.1 (PTSL 2026.11): SPType_Bus returned CEType_PT_UnsupportedCommand. For a bus, use Pro Tools itself, e.g. a send selector "New Track…" creates the aux track, its bus and the sends in one step. SPType_RendererObject/RendererBed also need the internal global renderer to be active.'],
   ['GetDynamicProperties', 'Observed on Pro Tools 26.11.1 (PTSL 2026.11): the host returned CEType_PT_UnsupportedCommand. This observation is scoped to that host and does not establish support in other versions.'],
-  ['InstallMenuHandler', 'Observed on Pro Tools 26.11.1 (PTSL 2026.11): CEType_PT_CannotBeDone: Private API has not been enabled in this session. Stop; do not attempt to enable or bypass the private API.'],
-  ['UninstallMenuHandler', 'Observed on Pro Tools 26.11.1 (PTSL 2026.11): CEType_PT_CannotBeDone: Private API has not been enabled in this session. Stop; do not attempt to enable or bypass the private API.'],
   ['GetBatchJobStatus', 'Observed on Pro Tools 26.11.1 (PTSL 2026.11): an arbitrary or unrecognized batch ID returned CEType_PT_InvalidParameter (invalid ID format or task not found). Only query IDs for jobs created in your own workflow.'],
   ['ShowRendererWindow', 'Observed on Pro Tools 26.11.1 (PTSL 2026.11): when the external Dolby Atmos Renderer is not connected, this command opens a modal I/O Setup window on the Renderer page instead of the Renderer window; the page shows Renderer Host, Connection Status, and Monitor Path. The sample stack confirms the PTSL main thread blocks in runModalForWindow until dismissed. A timeout leaves the result unknown. Click Cancel in I/O Setup (not Esc); do not retry or send further PTSL commands until it closes. GetRendererOutSignalPath only returns signal-path metadata and does not report Renderer connection state, so it cannot safely preflight this condition.'],
-  ['BeginScrub', 'Observed on Pro Tools 26.11.1 (PTSL 2026.11): CEType_PT_CannotBeDone because the Avid Private API was not enabled. Stop on this authorization refusal; do not attempt to enable or bypass it. ContinueScrub and EndScrub were not measured.'],
   ['ClearSpecial', 'Observed on Pro Tools 26.11.1 (PTSL 2026.11): with a complete clip selected in Slip mode, ClearSpecial returned CEType_PT_Forbidden because the command was disabled in the current state. Use Clear for the selected timeline content instead.'],
   ['RefreshTargetAudioFiles', 'Observed on Pro Tools 26.11.1 (PTSL 2026.11): refreshing an unmodified file returned success_count 0 and failure_count 1; the host supplied no per-item error code. Do not infer a specific cause from those counts or blindly retry an unchanged file.'],
   ['DeleteSignalPaths', 'Observed on Pro Tools 26.11.1 (PTSL 2026.11): a nonexistent path name returned CEType_PT_CannotBeDone and a CEType_PT_InvalidParameter warning. Refresh the signal-path list and verify the exact current name before deciding whether to retry.'],
@@ -223,12 +214,11 @@ export function getCapabilityForCommand(name: string): CommandCapability | undef
   if (!entry) return undefined;
   const policy = commandPolicy(command);
   const mapping = readMappings.get(command);
-  const privateGate = hostPrivateGate.has(command);
   const limitation = hostLimitations.get(command);
+  const privateGate = privateApiCommands.has(command);
   const native = findNativeAction(command);
   const legacy = legacyPtslCoverage[command];
-  const experimentalTool = command === 'SetTrackControlBreakpoints' ? 'set_track_automation_curve_experimental'
-    : command === 'CreateSignalPath' ? 'create_signal_path_experimental' : undefined;
+  const experimentalTool = command === 'CreateSignalPath' ? 'create_signal_path_experimental' : undefined;
   return {
     command, family_id: entry.family.id, family_title: entry.family.title, operation: entry.operation,
     read_only: policy.permission === 'read', permission: policy.permission,
@@ -238,8 +228,7 @@ export function getCapabilityForCommand(name: string): CommandCapability | undef
     write_counterparts: [...mapping?.writes ?? []], delete_counterparts: [...mapping?.deletes ?? []],
     availability: privateGate ? 'known-host-private-gate' : limitation ? 'known-host-limitation' : 'notverified',
     notes: [mapping?.note ?? entry.family.description,
-      privateGate
-        ? 'The observed 2026.4 and 2026.11 hosts rejected this query because their private API was not enabled. This is scoped to those hosts and does not claim every version or account has the same gate.'
+      privateGate ? 'Pro Tools 26.11.1 and 26.11.2 rejected this command with CEType_PT_CannotBeDone: Private API has not been enabled in this session. Not offered; use the public tools instead.'
         : limitation ?? 'This registry does not establish host acceptance or semantic correctness. Consult separate validation evidence before relying on an operation.',
       ...(experimentalTool ? [`Use ${experimentalTool}; execute_command cannot invoke this write. Experimental: host acceptance is not independent verification, and no live validation is claimed.`] : []),
       ...(policy.permission === 'blocked' ? [policy.reason] : [])],

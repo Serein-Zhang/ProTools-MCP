@@ -101,12 +101,11 @@ The date, test method, and every pitfall behind each cell are in the [validation
 - macOS system permissions are separate: missing permissions are requested automatically only when the UI bridge is first used; virtual HUI and pure offline tools do not trigger this. macOS decides whether to grant access, and the user must approve it in System Settings. Set `PT_MCP_REQUEST_PERMISSIONS=0` or `false` to disable automatic requests; manually calling `ui_request_permission` can still reopen the permission flow. Full Disk Access settings are opened automatically at most once.
 - When groups are active in the session, mute and solo follow the group. In one test, a group covering every track turned "mute one track" into "mute everything". Suspend groups before changing these states.
 - "Read-back matches" only means the fields it checked line up. Whether it sounds right is still up to your ears.
-- Online automation curves: `get_track_automation_curve` and `export_track_automation_curve` depend on Avid Private API entitlement. Host values have unspecified units and there is no HUI fallback; known private queries are still sent to the host, and an authorization refusal is never bypassed. `set_track_automation_curve_experimental` attempts a single native write; replacement/merge, range endpoints and empty-array semantics remain unknown. Host acceptance is not verification; no live validation is claimed.
-- Offline curve statistics: `inspect_automation_curve_file` accepts one required absolute local `.json` path and does not connect to a Pro Tools session. It reports the source, exactness flag, curve metadata, point/segment counts, sample/value ranges, warnings and limitations; invalid files return an invalid validation result.
+- PTSL commands that need the Avid Private API are not offered: reading playlist elements, reading or writing automation breakpoints, scrubbing, and menu handlers. Pro Tools 26.11.1 and 26.11.2 both answered "Private API has not been enabled in this session", so an ordinary Pro Tools installation can't use them, and the server blocks them before sending. Write volume automation with the virtual HUI's `hui_write_fader_ramp`; reading an automation curve back over time is not possible yet.
 - The five tools that read from disk (`inspect_session_file`, `compare_session_files`, `list_session_backups`, `read_transcripts`, `read_waveform_cache`) see what the files held when they were last written, never unsaved edits. They only read. Automation, plug-in settings, sends, clip gain and tempo are not decoded. Word positions in transcripts are samples inside the media file; the unit was confirmed on 48 kHz media only.
 - `get_session_changes` compares two reads: Pro Tools 26.11.1 accepts event subscriptions but was not seen to deliver events, so a change that was made and undone between calls is not reported.
-- Playlist reads have two read-only layers: `get_track_playlists` selects a track by `track_id` or by an exact, unique `track_name` match in the full track snapshot; `get_playlist_elements` selects by `playlist_id` or passes `playlist_name` to the host as-is (names are not guaranteed unique across the session). Supply both `start_time` and `end_time`, or neither; each is `{location,time_type}` in the same input unit. Pagination defaults to `offset=0`, `limit=50` (maximum 500); advance by the number of rows returned, since a full page does not mean the end. Only a target command's `Failed` + `CannotBeDone` response with the host's exact authorization prompt is classified as `private_api_not_enabled`; the host's `UnsupportedCommand` maps separately to `unsupported_command`. MCP errors use `isError:true`, `verified:false` and preserve the original PTSL details. Authorization is never bypassed.
-- `create_signal_path_experimental` attempts native creation: Pro Tools 26.11 previously reported Bus creation as unimplemented and required the built-in renderer for Object/Bed. It does not create an external Atmos mapping. Five experimental UI workflows address clip gain, sends, plug-ins, track structure and external Renderer Objects; foreground interaction requires the user's consent and stops when Accessibility controls cannot be identified. `acknowledge_foreground_control`, `acknowledge_unverified_write_semantics` and `acknowledge_host_limitations` may be omitted, but must be `true` when supplied. Omitting `confirm_audio_processing` means consent; explicit `false` refuses. None has been live-verified. `QuitProTools` remains hard-blocked.
+- Playlist reads are read-only: `get_track_playlists` selects a track by `track_id` or by an exact, unique `track_name` match in the full track snapshot and returns that track's playlist metadata. Pagination defaults to `offset=0`, `limit=50` (maximum 500); advance by the number of rows returned, since a full page does not mean the end. The host's `UnsupportedCommand` maps to `unsupported_command`; MCP errors use `isError:true`, `verified:false` and preserve the original PTSL details. The clips inside a playlist can't be read; use `get_timeline_clips` for what sits on the timeline.
+- `create_signal_path_experimental` attempts native creation: Pro Tools 26.11 previously reported Bus creation as unimplemented and required the built-in renderer for Object/Bed. It does not create an external Atmos mapping. Five experimental UI workflows address clip gain, sends, plug-ins, track structure and external Renderer Objects; foreground interaction requires the user's consent and stops when Accessibility controls cannot be identified. `acknowledge_foreground_control` and `acknowledge_host_limitations` may be omitted, but must be `true` when supplied. Omitting `confirm_audio_processing` means consent; explicit `false` refuses. None has been live-verified. `QuitProTools` remains hard-blocked.
 - Descriptions of new tools and parameters are not claims of new live-session tests. Offline checks and historical host records do not count as live Pro Tools verification for this round; see the [validation log](docs/validation.md) for status.
 - The server itself never goes online, but the track names, markers, and paths it reads are passed through your agent to the model behind it.
 - This is an independent project, not an official Avid product.
@@ -118,9 +117,9 @@ The date, test method, and every pitfall behind each cell are in the [validation
 
 | Use case | What it does |
 | :--- | :--- |
-| Taking over a session | Reads the session format, tracks, playlists and their elements, Clip List, timeline clips, markers, selection, and transport state; generates a session report listing offline files and plug-ins in use |
+| Taking over a session | Reads the session format, tracks, playlists, Clip List, timeline clips, markers, selection, and transport state; generates a session report listing offline files and plug-ins in use |
 | Batch cleanup | Creates, renames and deletes tracks and changes track states; new tracks can be inserted at an explicit position. An experimental UI workflow attempts to move existing tracks into folders or reorder them when the controls can be identified |
-| Playlists | `get_track_playlists` reads a track's raw playlists; `get_playlist_elements` reads the selected playlist's raw elements, with pagination and an optional time range |
+| Playlists | `get_track_playlists` reads a track's raw playlist metadata, with pagination |
 | Locating and routing | Sets selections by timecode or samples; shows and changes track main outputs |
 | Conforming to a recut | Parses EDLs, compares old and new versions, and generates a conform change list |
 | Delivery QC | Checks loudness, true peak, silent stretches, and file formats, and generates a delivery manifest; runs offline, no Pro Tools needed |
@@ -129,10 +128,9 @@ The date, test method, and every pitfall behind each cell are in the [validation
 | Change tracking | `get_session_changes` reports what changed in the open session since you last looked: tracks, track state, markers, selection, transport, the clip list and optionally timeline placements |
 | Menu commands | Runs 129 menu, window, and AudioSuite commands that PTSL doesn't expose, including RX Connect send and render |
 | Fader control | Controls faders, selection, mute, and solo through a virtual HUI, and writes volume automation live during playback. Not yet verified on a live session |
-| Automation curves | `get_track_automation_curve` reads and `export_track_automation_curve` exports; `inspect_automation_curve_file` analyzes a local JSON file offline; `set_track_automation_curve_experimental` attempts a native write. Online access remains subject to host entitlement and unknown semantics; units are unspecified |
 
-- 81 tools are registered, including seven experimental tools. These have not been validated in a live Pro Tools session and may be refused because of host entitlement or UI structure.
-- Of the 168 PTSL commands in the Pro Tools 26.11.1 descriptor, 161 have a dedicated tool or action and seven remain hard-blocked. Run `npm run ptsl:coverage` to see the routes and version differences against your local descriptor. Coverage does not imply host authorization or live validation.
+- 76 tools are registered, including six experimental tools. These have not been validated in a live Pro Tools session and may be refused because of the host or UI structure.
+- Of the 168 PTSL commands in the Pro Tools 26.11.1 descriptor, 152 have a dedicated tool or action and 16 are hard-blocked (nine of them need the Avid Private API). Run `npm run ptsl:coverage` to see the routes and version differences against your local descriptor. Coverage does not imply host authorization or live validation.
 </details>
 
 <details>
@@ -204,7 +202,7 @@ Connecting the tools doesn't mean the AI knows how to use them. It has to know h
 npm run install-skill -- --client codex      # or claude, antigravity, omp, agents; separate several with commas
 ```
 
-Restart the client afterwards. The skill covers Pro Tools, all 81 tools, parameters, UI limits and error handling. After updating the repo or adding a tool, reinstall/update the skill in your client with `npm run install-skill -- --client <client>`, then restart the client. Add `--check` to see whether the installed copy is current.
+Restart the client afterwards. The skill covers Pro Tools, all 76 tools, parameters, UI limits and error handling. After updating the repo or adding a tool, reinstall/update the skill in your client with `npm run install-skill -- --client <client>`, then restart the client. Add `--check` to see whether the installed copy is current.
 
 ### First query
 
@@ -233,7 +231,7 @@ All of the UI bridge's source lives in this repository under `native/ui-bridge/`
 
 The virtual HUI's MIDI port is created and destroyed with the MCP process, so it disappears when the client quits. Until there's a persistent setup, don't add this controller under Pro Tools' Peripherals; otherwise Pro Tools may complain that it can't communicate with the HUI when the client quits.
 
-Limits of the virtual HUI: fader values are raw HUI positions (0–16383), not dB; it has no sampling entry, so it can't read back an existing automation curve, and neither `get_track_automation_curve` nor `export_track_automation_curve` falls back to HUI; volume automation can only be written live during playback. None of this has been verified on a live session yet.
+Limits of the virtual HUI: fader values are raw HUI positions (0–16383), not dB; it has no sampling entry, so it can't read back an existing automation curve; volume automation can only be written live during playback. None of this has been verified on a live session yet.
 
 ## Development
 

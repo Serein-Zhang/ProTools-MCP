@@ -84,7 +84,7 @@ codex mcp list
 | args | 项目内 `scripts/launch.mjs` 的绝对路径，作为一个参数 |
 | cwd（若客户端提供） | 项目目录的绝对路径 |
 
-保存后重连服务；现有会话可能保留旧进程。服务身份应为 `protools-mcp-control`，当前列出 **81 个工具**，其中七项为未实机验证的实验入口。登记成功只证明配置存在，下一步还要实际查询。
+保存后重连服务；现有会话可能保留旧进程。服务身份应为 `protools-mcp-control`，当前列出 **76 个工具**，其中六项为未实机验证的实验入口。登记成功只证明配置存在，下一步还要实际查询。
 
 配置方法已对照本机 CLI 帮助与 [OpenAI Docs 的 MCP 文档](https://developers.openai.com/codex/mcp)核对。本项目使用本机 stdio；`127.0.0.1:31416` 是 Pro Tools 的 PTSL 端口，不能填成远端 MCP 网页地址。
 
@@ -162,7 +162,6 @@ PT_MCP_PERMISSIONS=tracks
 | 查看片段 | “查询 DX 轨道的音频片段位置，用工程时间基准说明；不要移动片段。” |
 | 精确定位 | “先读取时间基准和片段位置，再用样本选区定位到指定范围。” |
 | 判断可行性 | “先查 get_capabilities 和命令结构，说明这个版本能否做，不要试写生产素材。” |
-| 离线曲线统计 | “读取 `/absolute/path/to/curve.json`，用 `inspect_automation_curve_file` 汇总点数、段数、样本和值范围，并列出警告与限制；不连接 Pro Tools。” |
 
 ## 遇到问题，从这里看
 
@@ -174,7 +173,7 @@ PT_MCP_PERMISSIONS=tracks
 | 服务 ready，但读不到工程 | ready 仅表示 MCP 启动；打开已保存工程后查询 `get_session_info` |
 | `catalog unavailable` / 缺目录 | 重新生成描述符，检查 `PTSL_CATALOG_PATH` 是否为绝对路径 |
 | 工具存在但写入被拒绝 | 检查权限、工程路径、播放/录音状态与参数，不要直接开启全部权限 |
-| private API / unsupported | 主机或授权未开放功能；目录有命令不等于有执行资格 |
+| private API / unsupported | 需要 Avid Private API 的命令服务已直接拦截，普通 Pro Tools 用不了；unsupported 表示这台主机不支持。目录有命令不等于有执行资格 |
 | 更新后还是旧名称、旧工具 | 重新构建、重连客户端，并核对实际启动路径 |
 | 启动命令一直等待 | stdio 在等待客户端请求，属于正常行为；用 doctor 或 call 验证 |
 
@@ -182,7 +181,7 @@ PT_MCP_PERMISSIONS=tracks
 
 ## 现在不要期待它做什么
 
-自动化断点写入、SignalPath 创建、Clip Gain、Send、插件挂载与静态参数、已有轨移动或排序及外部 Atmos Object 映射已有实验入口，但均未实机验证。界面工作流可能切前台，仍核对工程、走带、控件和写后状态；调用失败或结果未知时不要重试。在线自动化曲线读取和导出依赖 Avid 私有接口授权；`inspect_automation_curve_file` 只检查绝对本地 JSON，不读取工程。AudioSuite、RX Connect 的完整自动化仍不能当作已支持。主输出 ID 查询无法单独判断 Atmos 实际扬声器顺序或听感。详见[能力表](capabilities.md)和[验证记录](validation.md)。
+SignalPath 创建、Clip Gain、Send、插件挂载与静态参数、已有轨移动或排序及外部 Atmos Object 映射已有实验入口，但均未实机验证。界面工作流可能切前台，仍核对工程、走带、控件和写后状态；调用失败或结果未知时不要重试。按断点读写自动化、读播放列表元素要 Avid Private API，普通 Pro Tools 不开放，已不提供；写音量自动化只能用虚拟 HUI 在播放时实时写。AudioSuite、RX Connect 的完整自动化仍不能当作已支持。主输出 ID 查询无法单独判断 Atmos 实际扬声器顺序或听感。详见[能力表](capabilities.md)和[验证记录](validation.md)。
 
 ---
 
