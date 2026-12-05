@@ -97,7 +97,7 @@ oi！帮我装一下 https://github.com/Serein-Zhang/ProTools-MCP ，然后以�
 
 - 11 类工程写权限默认全开。只想让它看、不想让它改，在 `.env.local` 里写一行 `PT_MCP_PERMISSIONS=`（值留空），重连客户端。
 - macOS 系统权限与工程写权限分开：首次进入界面桥时才自动请求所需系统权限；虚拟 HUI 和纯离线工具不会触发。是否授权由 macOS 决定，用户必须在系统设置中手动授予。设置 `PT_MCP_REQUEST_PERMISSIONS=0` 或 `false` 可关闭自动请求；手动调用 `ui_request_permission` 仍可重新打开授权入口。完全磁盘访问设置页的自动打开最多一次。
-- 工程里开着编组时，静音、独奏会跟着编组走。实测里一个覆盖全部轨道的编组，让“静音一条”变成了“静音全部”。动这类状态前先挂起编组。
+- 工程里开着编组时，静音、独奏会跟着编组走。实测里一个覆盖全部轨道的编组，让“静音一条”变成了“静音全部”。现在写静音、独奏前，服务会先读编辑窗口的编组列表，有启用中的编组就拒绝、什么都不发；在 Pro Tools 里挂起编组并确认后，带 `groups_suspended:true` 再调。万一还是扩散了，报错里会列出每条被带动的轨原来的状态，方便逐条恢复。（这一层目前只有离线测试。）
 - “读回一致”只说明查过的字段对上了。声音对不对，还得你自己听。
 - 需要 Avid Private API 的 PTSL 命令不提供：读播放列表元素、按断点读写自动化、scrub、菜单回调。Pro Tools 26.11.1 和 26.11.2 实机都返回“Private API has not been enabled in this session”，普通用户的 Pro Tools 用不了，服务在发送前直接拦截。写音量自动化用虚拟 HUI 的 `hui_write_fader_ramp`；按时间读回自动化曲线目前做不到。
 - 播放列表读取只读：`get_track_playlists` 用 `track_id` 或在完整轨道快照中唯一精确匹配的 `track_name` 选轨，返回该轨的播放列表元数据。分页默认 `offset=0`、`limit=50`，`limit` 最大 500；按实际返回行数推进，满页不代表结束。宿主 `UnsupportedCommand` 映射为 `unsupported_command`；MCP 错误为 `isError:true`、`verified:false` 并保留原始 PTSL 明细。播放列表里的片段元素读不到，看时间线摆放用 `get_timeline_clips`。
@@ -105,8 +105,6 @@ oi！帮我装一下 https://github.com/Serein-Zhang/ProTools-MCP ，然后以�
 - 读磁盘的五个工具（`inspect_session_file`、`compare_session_files`、`list_session_backups`、`read_transcripts`、`read_waveform_cache`）看到的是文件上次落盘的内容，不含没保存的改动；它们只读，不改任何文件。自动化、插件参数、发送、片段增益、速度不解码。转写里的词位置是素材文件内的 samples，单位只在 48 kHz 素材上核实过。
 - `get_session_changes` 比较的是两次读取：Pro Tools 26.11.1 接受事件订阅但实测不推送，所以改了又改回去的变化看不到。
 - 新工具和参数的说明不等于新增实机验证；离线检查或历史版本记录不代表本轮已在 Pro Tools 实机验证，状态以[验证记录](docs/validation.md)为准。
-- 服务本身不联网，但它读到的轨道名、标记、路径，会经你的智能体发给背后的模型。
-- 独立项目，不是 Avid 官方产品。
 - 服务本身不联网，但它读到的轨道名、标记、路径，会经你的智能体发给背后的模型。
 - 独立项目，不是 Avid 官方产品。
 
@@ -151,10 +149,12 @@ oi！帮我装一下 https://github.com/Serein-Zhang/ProTools-MCP ，然后以�
 | --- | --- |
 | `READONLY` | 只读，所有写操作都拒绝 |
 | `GUARDED`（默认） | 全部检查都开：写操作要带工程路径、走带要停、失败不重试；AI 按 Skill 的规矩先确认、对不上就停 |
-| `RELAXED` | 少打扰：工程路径自动补；界面动作在发出前被拒（失焦、你动了鼠标、菜单没收起）自动重试 3 次；AI 不再逐项确认、不先另存备份，遇到对不上的先跳过，最后一并汇报 |
+| `RELAXED` | 少打扰：工程路径自动补；界面动作在发出前被拒（失焦、你动了鼠标、菜单没收起）自动重试 3 次；AI 不再逐项确认、不再自己另存备份（服务替它留写前快照，见下），遇到对不上的先跳过，最后一并汇报 |
 | `FULL` | 完全放权：再加上走带在播或待录时也能写、上一条写入结果未知不再挡后面、被策略禁止的命令（退出 Pro Tools、批处理、Private API 命令）交给主机裁决、界面重试 8 次；AI 全程自己拿主意 |
 
 `PT_MCP_SECURITY` 设启动时的默认档位，`PT_MCP_SECURITY_MAX` 设上限（运行时调不过它）。任何档位都不变：结果未知的写入不会自动重发；界面桥自己的检查只重试、不跳过；连接注册与 API 激活不经工具。`FULL` 的各项放开目前只有离线测试，没有实机跑过。
+
+写前快照：只要档位允许写，服务在写入每个“已存盘版本”之前，先把磁盘上的 `.ptx` 复制到 `~/.protools-mcp-control/snapshots/`（每个工程留最近 20 份；`PT_MCP_SNAPSHOTS=off` 关掉）。它保住的是上次保存时的状态，不含没保存的改动；返回的 `warnings` 里有 `PRE_WRITE_SNAPSHOT`，可以拿 `compare_session_files` 对比。复制失败只给警告，不拦写入。这一层目前只有离线测试。
 
 ## 手动安装
 

@@ -10,6 +10,7 @@ import { UiTools, loadUiCatalog } from './ui/ui-tools.js';
 import { HuiTools } from './ui/hui-tools.js';
 import { SecurityState, defaultSecurityFile } from './security.js';
 import { dirname, resolve } from 'node:path';
+import { SessionSnapshots, defaultSnapshotDir } from './lib/session-snapshots.js';
 
 if (process.env.PT_MCP_PERMISSIONS === undefined) {
   process.env.PT_MCP_PERMISSIONS = permissionNames.join(',');
@@ -31,7 +32,9 @@ const huiBinary = uiLocation ? resolve(dirname(uiLocation.binary), '../../../PTH
 const huiBridge = huiBinary && existsSync(huiBinary) ? new UiBridge({ binary: huiBinary, launcher: null }) : undefined;
 const hui = huiBridge ? new HuiTools(huiBridge) : undefined;
 const security = new SecurityState({ initial: config.securityDefaults?.level, max: config.securityDefaults?.max, file: defaultSecurityFile() });
-const service = new ProToolsService(gateway, { ...config, catalog, ui, hui, security });
+const snapshotDir = defaultSnapshotDir();
+const snapshots = snapshotDir ? new SessionSnapshots(snapshotDir) : undefined;
+const service = new ProToolsService(gateway, { ...config, catalog, ui, hui, security, snapshots });
 const server = createServer(service, config, security);
 const transport = new StdioServerTransport();
 let closing = false;

@@ -67,7 +67,8 @@
 | `Mutations blocked: Pro Tools may still be opening …` | 上一条的后续：所有写操作被挡住 | `get_session_info`。它看到工程打开（或确认打开已经失败）后自动解除 |
 | `Mutations blocked: <命令> is still pending or waiting for user input` | 主机报告任务在排队或在等人 | 有 `task_id` 就 `get_task_status`，查到终态才解除。没有 `task_id` 就请用户看 Pro Tools。不要靠重启服务绕过去 |
 | `… readback mismatch` / `readback did not match` | 命令发了，读回和预期不一样。**改动可能已经部分生效** | 报错通常写了是哪个字段、现在的值。用只读工具看清实际状态再决定 |
-| `Collateral changes detected` | 目标改成功了，同时别的轨也被改了（多半是编组）| 不要发相反的指令。把被波及的轨告诉用户，见 [编组](ui-and-limits.md#编组) |
+| `Collateral changes detected` | 目标改成功了，同时别的轨也被改了（多半是编组）| 编组还开着时不要发相反的指令。把被波及的轨告诉用户；报错里的 `Pre-write states` 是各轨原状态，挂起编组后逐条设回，见 [编组](ui-and-limits.md#编组) |
+| `Refused before sending anything: … group(s) are enabled` | 写 mute/solo 前读到编组列表里有启用的编组，什么都没发 | 问用户要不要跟着编组走；只改这一条就请用户挂起编组、确认变灰，再带 `groups_suspended:true` |
 | `… was accepted, but the edit selection lost all its tracks` | 编辑被接受，但很可能没生效（收起的文件夹、隐藏的轨）| `get_timeline_clips` 看时间线有没有变 |
 | `Clear was done, but … Paste was not sent` | `clear_first` 的清除做了，粘贴没做。清除后选区收成起点处的插入点属于正常，不会触发这条；触发说明选区挪到了别处或轨道变了 | 报告目标范围现在是空的。只读核对当前状态；不要自动重发原调用 |
 | `Play was sent, but the playing transport state was unconfirmed` | 播放指令发了，2.5 秒内没读到播放状态；选区极短时播放可能已经播完 | 用 `get_transport_state` 看现状，不要重发 |

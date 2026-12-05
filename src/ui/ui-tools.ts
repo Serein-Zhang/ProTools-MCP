@@ -108,6 +108,21 @@ export class UiTools {
     } catch { return { modal: null, titles: null, running: null }; }
   }
 
+  /**
+   * Passive read of the Edit window Group List (EdGp): which mix/edit groups are enabled. Never opens a menu,
+   * never throws. known:false when the helper cannot read the list (no helper answer, no Edit window, an
+   * unrecognisable row). Whether Suspend All Groups (⌘⇧G) is on is not visible here.
+   */
+  async activeMixGroups(): Promise<{ known: boolean; active: Array<{ name: string; all_group: boolean }> }> {
+    try {
+      const state = await this.snapshot();
+      if (!Array.isArray(state.mixGroups)) return { known: false, active: [] };
+      const active = state.mixGroups.map(entry => rec(entry)).filter(row => row.active === true && typeof row.name === 'string' && row.name.length > 0)
+        .map(row => ({ name: String(row.name), all_group: row.allGroup === true }));
+      return { known: true, active };
+    } catch { return { known: false, active: [] }; }
+  }
+
   private dialogTitles(raw: unknown): string[] | null {
     if (!Array.isArray(raw)) return null;
     return raw.map(entry => typeof entry === 'string' ? entry : String(rec(entry).title ?? '')).filter(Boolean);
