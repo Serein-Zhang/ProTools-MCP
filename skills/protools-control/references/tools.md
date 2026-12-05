@@ -498,6 +498,14 @@
 
 **默认不要用。** 它需要用户在 Pro Tools 的 Peripherals 里添加一个 HUI 控制器，而这个虚拟控制器会随 AI 客户端退出而消失，届时 Pro Tools 可能弹“无法与 HUI 通讯”打断用户干活。只有用户明确说已经配置好并要你用时才用。细节见 [界面与限制](ui-and-limits.md#虚拟-hui)。
 
+2026-12-05 在 26.11.2 上用客户端常驻服务实测通过：
+- 连接：周边设备 ▸ MIDI 控制器加一行 HUI。接收列表里没有 `Pro Tools MCP HUI (to Pro Tools)` 时，先在“设置 ▸ MIDI ▸ MIDI 输入设备”里勾上它。配了多个 HUI 时，按控制器顺序每个管接下来的 8 条可见轨，隐藏轨跳过。轨名只显示前 4 个字符，非 ASCII 名显示为空串。
+- `hui_bank`：左右各移一条，读回名字正确。
+- `hui_set_fader`：Pro Tools 回显的位置都是 32 的整数倍（512 级），与请求值相差 0–48，容差取 64。
+- `hui_strip_switch`：mute、solo、select 都是开关；select 会替换当前选中，可用 `get_session_info` 交叉核对是哪条轨。
+- `hui_write_fader_ramp`：Touch 模式下播放时写出的音量自动化，切回 Read 后在曲线中段读到的推子回显随之降低。工具本身仍报 `verified:false`。
+- 用每次调用都新起进程的方式测不了 HUI：端口会跟着进程反复出现、消失。
+
 ## 离线文件工具
 
 不连 Pro Tools，不需要权限，不需要工程打开。路径都要绝对路径。源文件只读。

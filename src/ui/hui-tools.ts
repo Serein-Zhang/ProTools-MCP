@@ -10,7 +10,7 @@ export interface HuiContext {
   assertIdentity(): Promise<void>;
   beginWrite?(): void;
 }
-const SETUP = 'In Pro Tools open Setup > Peripherals > MIDI Controllers and add one controller: Type HUI, Receive From "Pro Tools MCP HUI (to Pro Tools)", Send To "Pro Tools MCP HUI (from Pro Tools)", # Ch\'s 8. The two ports exist only while this server is running.';
+const SETUP = 'In Pro Tools open Setup > Peripherals > MIDI Controllers and add one controller: Type HUI, Receive From "Pro Tools MCP HUI (to Pro Tools)", Send To "Pro Tools MCP HUI (from Pro Tools)", # Ch\'s 8. If "Pro Tools MCP HUI (to Pro Tools)" is missing from the Receive list, first tick it in Setup > MIDI > MIDI Input Devices. With several HUIs configured, each covers the next eight visible tracks in controller order. The two ports exist only while this server is running.';
 
 /**
  * A virtual HUI control surface, not an automation-curve reader. Pro Tools shows
@@ -115,7 +115,8 @@ export class HuiTools {
       await new Promise(resolve => setTimeout(resolve, 300));
       const after = await this.readback(state, args, revision, 'fader');
       // HUI faders resolve about ten bits, so Pro Tools echoes a nearby value rather than the exact one.
-      return { ...sent, fader_before: before ?? null, fader_after: after, verified: typeof after === 'number' && Math.abs(after - value) <= 32,
+      return { ...sent, fader_before: before ?? null, fader_after: after, // 26.11.2 实机：Pro Tools 回显的推子位置都是 32 的整数倍（512 级），与请求值相差 0–48（如 10000→9952、14000→13952），容差取两级。
+        verified: typeof after === 'number' && Math.abs(after - value) <= 64,
         note: 'With the track in an automation write mode and transport playing this writes automation; otherwise it sets the current level only.' };
     }
     if (tool === 'hui_write_fader_ramp') {

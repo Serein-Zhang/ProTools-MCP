@@ -2,6 +2,11 @@
 
 ## 未发布
 
+### 2026-12-05 · 虚拟 HUI 实测
+
+- 在 Pro Tools 周边设备里加了第 3 个 HUI，指向本服务的两个虚拟端口；接收端口要先在“MIDI 输入设备”里启用。按用户要求关掉了未连接的 X-Touch One，它原来会触发“找不到 MIDI 设备”的提示。
+- `hui_bank`、`hui_set_fader`、`hui_strip_switch`（mute、solo、select）、`hui_write_fader_ramp`（Touch 模式写出音量自动化，Read 回放中段推子随之降低）实机通过。推子回显 512 级，核对容差改为 64。
+
 ### 2026-12-05 · 新建与关闭工程的核对、AudioSuite 实测
 
 - `session_command create` 自动补 `is_cloud_project:false`，并按工程名与文件位置核对；`close` 按“之后没有工程打开”核对。实机：关闭、新建两次（含不带该字段）、重开原工程，全部 `verified`。
