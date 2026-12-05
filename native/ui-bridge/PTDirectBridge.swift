@@ -1130,9 +1130,17 @@ private final class Bridge {
         // The host's AXValue is an internal scale; display its own description,
         // rather than assuming a dB conversion or writing that internal scale.
         let description = text(node, kAXValueDescriptionAttribute)
-        if !description.isEmpty { return description }
+        if !description.isEmpty { return plainSign(description) }
         let help = text(node, kAXHelpAttribute).split(separator: "\n").last.map(String.init) ?? ""
-        return help.isEmpty ? nil : help
+        return help.isEmpty ? nil : plainSign(help)
+    }
+    /// 中文界面把负号读成“减”（26.11.1 实测 "减0.3"）。只在后面紧跟数字时换成 ASCII 符号，其余原样返回。
+    private func plainSign(_ value: String) -> String {
+        for (word, sign) in [("减", "-"), ("负", "-"), ("−", "-"), ("加", "+"), ("正", "+")] where value.hasPrefix(word) {
+            let rest = value.dropFirst(word.count)
+            if let first = rest.first, first.isNumber { return sign + rest }
+        }
+        return value
     }
     private func adjustmentState(_ control: String, track: SelectedTrack?, ready: Bool, reason: String) -> [String: Any] {
         if control == "clip_gain" {

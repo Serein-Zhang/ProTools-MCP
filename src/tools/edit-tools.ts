@@ -226,7 +226,15 @@ export class EditTools {
     let cleared: Row | undefined;
     if (clearFirst) {
       cleared = await this.ctx.request('Clear', {});
-      try { await this.preflight(); await match(); }
+      // 26.11.1 实测：Clear 之后范围选区会收成起点处的插入点，轨道不变；两种读回都算目标未变。
+      const stillOnTarget = async () => {
+        const s = await this.getSelection();
+        const tracksMatch = isDeepStrictEqual(sorted(s.track_ids as string[]), wanted.track_ids);
+        const sameRange = s.in_sample === wanted.in_sample && s.out_sample === wanted.out_sample;
+        const collapsedToStart = s.in_sample === wanted.in_sample && s.out_sample === wanted.in_sample;
+        if (!tracksMatch || !(sameRange || collapsedToStart)) throw new Error('Edit selection does not match expected sample range and track IDs; no edit sent');
+      };
+      try { await this.preflight(); await stillOnTarget(); }
       catch (error) { throw new Error(`Clear was done, but ${error instanceof Error ? error.message : String(error)}; Paste was not sent. Inspect the timeline; nothing was undone.`); }
     }
     const response = await this.ctx.request(EDIT_ACTIONS[action], params);

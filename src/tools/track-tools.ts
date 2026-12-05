@@ -281,8 +281,12 @@ export class TrackTools {
     }
     let mismatch = created.length !== count || after.length !== before.length + count;
     if (response.number_of_tracks !== undefined && response.number_of_tracks !== count) mismatch = true;
+    // 26.11.1 实测：基础文件夹没有声道格式和时基，读回是 TFormat_None / TTimebase_None，与请求值无关。
+    const basicFolder = type === 'TType_BasicFolder';
     for (const track of created) {
-      if (!String(track.name).startsWith(name) || canonical(track.type, 'type') !== type || canonical(track.format, 'format') !== format || canonical(track.timebase, 'timebase') !== timebase) mismatch = true;
+      const formatOk = canonical(track.format, 'format') === format || (basicFolder && track.format === 'TFormat_None');
+      const timebaseOk = canonical(track.timebase, 'timebase') === timebase || (basicFolder && track.timebase === 'TTimebase_None');
+      if (!String(track.name).startsWith(name) || canonical(track.type, 'type') !== type || !formatOk || !timebaseOk) mismatch = true;
     }
     for (const [field, key] of [['created_track_ids', 'id'], ['created_track_names', 'name']] as const) {
       if (response[field] !== undefined) {

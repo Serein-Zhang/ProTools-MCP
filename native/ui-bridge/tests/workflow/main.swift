@@ -465,3 +465,14 @@ let duplicate: WorkflowRecord = ["action": "set_envelope_points", "expected_clip
                                  "points": [["sample": "10", "gain_db": 1.0], ["sample": "10", "gain_db": 2.0]]]
 rejects(request(duplicate), code: "invalid_request")
 print("workflow parser and state machine fixtures passed")
+
+// 走带按钮取值：Pro Tools 26.11.1 实机读到的字符串形态。
+precondition(workflowTransportToggleOn("loop") == false)
+precondition(workflowTransportToggleOn("loop selected") == true)
+precondition(workflowTransportToggleOn("") == false)
+precondition(workflowTransportToggleOn("Record Button") == false)
+precondition(workflowTransportToggleOn("Record Button Selected") == true)
+precondition(workflowTransportToggleOn(NSNumber(value: true)) == true)
+precondition(workflowTransportToggleOn(NSNumber(value: false)) == false)
+precondition(workflowTransportToggleOn(NSNumber(value: 0.5)) == nil)
+precondition(workflowTransportToggleOn(nil) == nil)

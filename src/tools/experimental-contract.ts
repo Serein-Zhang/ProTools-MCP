@@ -66,6 +66,24 @@ const trackSchema = z.union([
 ]);
 const atmosSchema = z.strictObject({ ...guard, action: z.literal('create_map_and_assign'), track_id: text, output_name: text,
   object_name: text, renderer_id: z.number().int().min(1).max(128), object_group: text.optional(), acknowledge_track_is_not_lfe: z.literal(true) });
+// MCP 的工具清单要求顶层是 object；上面四个按 action 分支的联合类型直接发布会变成空参数表，
+// 客户端就没法传对象和数组。这里给清单用一份摊平的定义，真正的校验仍由上面的联合类型在调用时完成。
+const clipPublished = z.strictObject({ ...clipBase,
+  action: z.enum(['read', 'set_absolute', 'set_display', 'set_bypass', 'clear_envelope', 'set_envelope_points'])
+    .describe('read and clear_envelope take no extra field; set_absolute needs gain_db; set_display needs view and visible; set_bypass needs bypassed; set_envelope_points needs points.'),
+  gain_db: finite.optional(), view: z.enum(['line', 'info']).optional(), visible: z.boolean().optional(), bypassed: z.boolean().optional(),
+  points: z.array(clipPoint).min(1).max(16).optional().describe('Ascending samples inside the clip.') });
+const sendPublished = z.strictObject({ ...sendBase,
+  action: z.enum(['assign', 'read_level', 'set_level']).describe('assign needs destination; read_level takes no extra field; set_level needs value and value_unit.'),
+  destination: destination.optional(), value: finite.optional(), value_unit: z.enum(['db', 'ax_value']).optional() });
+const pluginPublished = z.strictObject({ ...pluginBase,
+  action: z.enum(['insert', 'remove', 'open', 'read_parameter', 'set_parameter']).describe('read_parameter needs parameter_label; set_parameter needs parameter_label and value.'),
+  parameter_label: text.optional(), value: z.union([finite, z.boolean(), text]).optional() });
+const trackPublished = z.strictObject({ ...trackBase,
+  action: z.enum(['move_to_new_folder', 'move_to_folder', 'reorder'])
+    .describe('move_to_new_folder needs folder_name and folder_type (routing also needs folder_format and assign_tracks_to_folder); move_to_folder needs folder_id; reorder needs anchor_track_id and position.'),
+  folder_name: text.optional(), folder_type: z.enum(['basic', 'routing']).optional(), folder_format: z.enum(TRACK_FORMATS as [string, ...string[]]).optional(),
+  assign_tracks_to_folder: z.boolean().optional(), folder_id: text.optional(), anchor_track_id: text.optional(), position: z.enum(['before', 'after']).optional() });
 const pan = z.strictObject({ pan_space: nativeEnum.optional(), parameter: nativeEnum.optional(), channel: nativeEnum.optional() });
 const plugin = z.strictObject({ multimono_index: z.number().int().min(-2147483648).max(2147483647).optional(), control_id: text.optional(), control_name: text.optional() });
 const control = z.strictObject({ section: nativeEnum, control_type: nativeEnum, pan: pan.optional(), plugin: plugin.optional() });
@@ -83,10 +101,10 @@ const signalSchema = z.strictObject({ expected_session_path: path, acknowledge_h
 export const experimentalToolDefinitions = [
   { name: 'set_track_automation_curve_experimental', description: 'Experimental native breakpoint write. Requires mix permission and a stopped, unarmed session. Host acceptance is not proof of write semantics; no retry or save.', schema: curveSchema, read: false, destructive: true },
   { name: 'create_signal_path_experimental', description: 'Experimental native signal-path creation. Requires routing permission. Does not create external Atmos mappings; no retry or save.', schema: signalSchema, read: false },
-  { name: 'ui_clip_gain_experimental', description: 'Experimental foreground Clip Gain read or edit bound to an exact selected clip. Requires editing and navigation permissions. Unsupported structures fail closed.', schema: clipSchema, read: false, destructive: true },
-  { name: 'ui_send_experimental', description: 'Experimental foreground Send assignment or static level on the selected track and slot. Requires routing permission.', schema: sendSchema, read: false, destructive: true },
-  { name: 'ui_plugin_experimental', description: 'Experimental foreground insert or parameter operation bound to the selected track, insert slot and plugin. Requires mix permission.', schema: pluginSchema, read: false, destructive: true },
-  { name: 'ui_track_structure_experimental', description: 'Experimental foreground move to folder or reorder. Requires tracks and navigation permissions; routing permission is additionally required for routing folder assignment.', schema: trackSchema, read: false },
+  { name: 'ui_clip_gain_experimental', description: 'Experimental foreground Clip Gain read or edit bound to an exact selected clip. Requires editing and navigation permissions. Unsupported structures fail closed.', schema: clipSchema, published: clipPublished, read: false, destructive: true },
+  { name: 'ui_send_experimental', description: 'Experimental foreground Send assignment or static level on the selected track and slot. Requires routing permission.', schema: sendSchema, published: sendPublished, read: false, destructive: true },
+  { name: 'ui_plugin_experimental', description: 'Experimental foreground insert or parameter operation bound to the selected track, insert slot and plugin. Requires mix permission.', schema: pluginSchema, published: pluginPublished, read: false, destructive: true },
+  { name: 'ui_track_structure_experimental', description: 'Experimental foreground move to folder or reorder. Requires tracks and navigation permissions; routing permission is additionally required for routing folder assignment.', schema: trackSchema, published: trackPublished, read: false },
   { name: 'ui_atmos_object_experimental', description: 'Experimental foreground external Renderer output mapping and Object assignment. Requires routing and navigation permissions and verification that the track is not LFE.', schema: atmosSchema, read: false },
 ] as const;
 export const experimentalToolNames: readonly string[] = experimentalToolDefinitions.map(definition => definition.name);

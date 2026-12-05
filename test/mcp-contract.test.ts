@@ -54,6 +54,12 @@ test('MCP initialize and 81-tool tools/list contract match snapshot', async () =
     assert.equal(actualTools.length, 81);
     assert.equal(snapshot.tools.length, 81);
     assert.deepEqual(actualTools, snapshot.tools);
+    // 实机发现：顶层是联合类型的实验工具曾发布成空参数表，客户端传不了对象和数组。
+    for (const name of ['ui_clip_gain_experimental', 'ui_send_experimental', 'ui_plugin_experimental', 'ui_track_structure_experimental']) {
+      const schema = actualTools.find(t => t.name === name)!.inputSchema as { properties: Record<string, { enum?: string[] }>; required: string[] };
+      assert.ok(schema.required.includes('expected_session_path') && schema.required.includes('action'), name);
+      assert.ok((schema.properties.action?.enum?.length ?? 0) >= 3, name);
+    }
   } finally {
     await client.close();
     await server.close();

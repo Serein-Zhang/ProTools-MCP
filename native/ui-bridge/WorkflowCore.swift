@@ -339,3 +339,15 @@ func workflowChoose(_ run: WorkflowRun, _ node: WorkflowNode, labels: [String], 
     guard let after = try run.observe(node) as? String, labels.contains(after) else { throw WorkflowIssue("readback_mismatch") }
     return true
 }
+
+/// 走带按钮是否点亮。布尔值按原样；字符串里带 "selected" 一词算点亮（26.11.1 播放键实测），
+/// 其他字符串（空串、"loop"、"Record Button"）算未点亮；读不到值返回 nil，由调用方拒绝。
+/// 录音键点亮时的取值未实机确认，按同一约定判断；录音待命另由 PTSL 读回把关。
+func workflowTransportToggleOn(_ value: Any?) -> Bool? {
+    if let number = value as? NSNumber, !(value is String) {
+        guard number.doubleValue == 0 || number.doubleValue == 1 else { return nil }
+        return number.boolValue
+    }
+    guard let string = value as? String else { return nil }
+    return string.lowercased().split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" }).contains("selected")
+}

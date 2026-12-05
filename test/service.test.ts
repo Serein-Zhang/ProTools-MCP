@@ -1415,3 +1415,18 @@ test('a full snapshot at the safety limit distinguishes exactly 10,000 rows from
   assert.equal((overflow.context as Row).marker_count, 10001);
   assert.ok((overflow.warnings as Row[]).some(warning => warning.code === 'READ_LIMIT'));
 });
+
+test('play waits for the transport to reach the playing state instead of reading once', async () => {
+  // Pro Tools 26.11.1 实机：TogglePlayState 返回后立刻读，走带还是停止。
+  const f = new Fixture(); const s = new ProToolsService(f, { permissions: ['transport'] });
+  let toggled = false, readsAfterToggle = 0;
+  f.ignoreMutation = true;
+  f.hook = command => {
+    if (command === 'TogglePlayState') toggled = true;
+    else if (toggled && command === 'GetTransportState' && ++readsAfterToggle === 2) f.state = 'TState_TransportPlaying';
+  };
+  const result = await s.execute('play', { expected_session_path: sessionPath });
+  assert.equal(result.changed, true);
+  assert.equal((result.transport as Row).state, 'TState_TransportPlaying');
+  assert.equal(f.calls.filter(c => c.command === 'TogglePlayState').length, 1);
+});

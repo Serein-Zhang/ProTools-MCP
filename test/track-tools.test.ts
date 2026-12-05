@@ -506,3 +506,20 @@ test('create reports default outputs and warns when they land on another folder 
   const failed = await new TrackTools(h).execute('create_tracks', createArgs);
   assert.equal(failed.verified, true); assert.equal(failed.default_outputs, null); assert.match(String(failed.routing_note), /could not be read/);
 });
+
+test('create accepts the None format and timebase a basic folder reads back with', async () => {
+  // Pro Tools 26.11.1 实机：基础文件夹读回 TFormat_None / TTimebase_None，与请求值无关。
+  const asHostReports = (f: Fixture) => {
+    f.afterRequest = command => {
+      if (command !== 'CreateNewTracks') return;
+      for (const row of f.rows) if (String(row.id).startsWith('created-')) { row.format = 'TFormat_None'; row.timebase = 'TTimebase_None'; }
+    };
+  };
+  const folder = new Fixture(); asHostReports(folder);
+  const result = await new TrackTools(folder).execute('create_tracks', { ...createArgs, count: 1, type: 'TType_BasicFolder', insertion_point_position: 'TIPoint_Last' });
+  assert.equal(result.verified, true);
+  assert.equal((result.created_tracks as Row[])[0]!.type, 'TType_BasicFolder');
+  // 音频轨读回 None 仍然算不符。
+  const audio = new Fixture(); asHostReports(audio);
+  await assert.rejects(new TrackTools(audio).execute('create_tracks', { ...createArgs, count: 1 }), /readback did not match/);
+});

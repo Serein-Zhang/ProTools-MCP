@@ -2,6 +2,16 @@
 
 ## 未发布
 
+### 2026-12-05 · 实机补测发现的六处修复
+
+- `create_tracks`：基础文件夹读回的 `TFormat_None` / `TTimebase_None` 不再算读回不符（此前轨道已建出却报 `insertion_unverified`）。
+- `edit_timeline` 的 `paste` + `clear_first:true`：Clear 之后选区收成起点处的插入点算目标未变，粘贴照常发出；选区挪到别处或轨道变了仍然拒绝。
+- `play`：发出后最多等 2.5 秒读到播放状态，不再只读一次就报读回不符。
+- `ui_clip_gain_experimental`、`ui_send_experimental`、`ui_plugin_experimental`、`ui_track_structure_experimental`：工具清单里发布摊平后的参数定义（此前是空参数表）；调用时的严格校验不变。
+- 界面桥的走带检查改按 26.11.1 的实际界面识别：走带区 `Transport View Cluster`，录音键 `Rec ` / “录音启用”，按钮点亮与否看 `AXValue` 里有没有 `selected`。此前五个实验界面工作流都过不了这一步。
+- 界面桥的推子读数把中文界面的“减”“加”前缀规范成 `-` / `+`。
+- 验证：`npm run check` 436/436，`native/build.sh --test` 通过；实机情况见 `docs/validation.md` 当日条目。界面桥改了 `PTDirectBridge.swift`、`WorkflowAX.swift`、`WorkflowCore.swift`，ProTools-Deck 那边要重编。
+
 ### 2026-12-05 · 为插件化分发整理打包目录
 
 - 本工程今后按插件来做（服务 + Skill + 原生组件 + 各客户端清单），仓库名与服务名不改。新增 `packaging/`，集中放各客户端的清单和共用图标，说明见 `packaging/README.md`。

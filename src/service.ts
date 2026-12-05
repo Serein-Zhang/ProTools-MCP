@@ -1202,8 +1202,13 @@ export class ProToolsService {
       if (!readback.confirmed) throw new Error(`Stop was sent, but the stopped transport state was unconfirmed after ${STOP_READBACK_TIMEOUT_MS} ms; inspect Pro Tools and do not resend.`);
       return { changed: true, transport: readback.transport };
     }
-    const after = await this.transport();
-    if (after.state !== target || after.record_armed) throw new Error('Transport readback did not match the request; inspect Pro Tools before retrying');
+    // 26.11.1 实测：发出后立刻读，走带还没进入播放状态；和停止一样等它到位。
+    const readback = await this.waitForTransportReadback(state => state.state === target || state.record_armed === true);
+    const after = readback.transport;
+    if (after.record_armed) throw new Error('Transport readback did not match the request; inspect Pro Tools before retrying');
+    if (after.state !== target) {
+      throw new Error(`Play was sent, but the playing transport state was unconfirmed after ${STOP_READBACK_TIMEOUT_MS} ms (a very short selection may already have finished playing); inspect Pro Tools and do not resend.`);
+    }
     return { changed: true, transport: after };
   }
 

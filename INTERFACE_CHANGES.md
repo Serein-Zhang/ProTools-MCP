@@ -10,6 +10,9 @@
 
 ## 记录
 
+- 2026-12-05 `main` [改参数] `ui_clip_gain_experimental`、`ui_send_experimental`、`ui_plugin_experimental`、`ui_track_structure_experimental` 的工具清单现在带完整参数定义（此前是空参数表，带对象或数组的参数会被客户端当成字符串）。字段和取值没有变，各 `action` 需要哪些字段写在 `action` 的说明里。
+- 2026-12-05 `main` [流程] `play` 发出后最多等 2.5 秒确认播放；超时报“已发送、未确认”，不要重发。`edit_timeline` 的 `paste` + `clear_first:true` 现在可用于范围选区。`create_tracks` 建基础文件夹不再误报 `insertion_unverified`。
+- 2026-12-05 `main` [流程] 实验界面工作流在 26.11.1 中文界面上能通过走带检查了，但尚无一个实机走到写入；首次切前台的调用可能报 `session_changed`（什么都没发）。
 - 2026-12-04 `main` [新增] 六个只读工具，工具总数 75→81，既有工具的名称、参数和权限都没有变。五个离线工具不连 Pro Tools、不需要权限：`inspect_session_file`（读已保存的 `.ptx` 与备份：`section` 为 `summary`/`tracks`/`placements`/`clips`/`media`/`markers`/`io`）、`compare_session_files`（`old_path`、`new_path`，轨道按 ID 配对）、`list_session_backups`（`session_path`，可选 `summarize`）、`read_transcripts`（`AnalysisData.ptadb`，可选 `query` 检索）、`read_waveform_cache`（`WaveCache.wfm`，按 `index`/`media_id`/`filename` 取峰值，可选 `active_above_dbfs`）。
   它们读到的是文件上次落盘的内容，不含未保存的改动；工程开着时现状仍以 `get_*` 工具为准。`inspect_session_file` 返回的轨道 `id` 与 `get_track_list` 的 ID 相同。转写里的 `start_sample` 是素材文件内的位置，不是时间线位置。
 - 2026-12-04 `main` [新增/流程] `get_session_changes`（只读，无需权限）：报告打开的工程从上一次调用到现在的变化。第一次调用、换工程后的第一次调用和 `reset:true` 只记基线。默认比较 `transport`、`selection`、`tracks`、`markers`、`clips`；`timeline` 需显式列出（会跑一次工程文本导出，只含音频轨）。因 26.11.1 不投递事件，需要“变了什么”时用它，不要依赖 `event_command`。基线存在服务进程里，重启后重记。

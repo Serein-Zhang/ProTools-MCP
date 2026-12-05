@@ -98,7 +98,7 @@ private final class WorkflowAXHost: WorkflowHost {
             guard standalone.isEmpty, edits.count == 1, let direct = workflowChildren(edits[0]) else { throw unavailable }
             func isTransport(_ item: AXUIElement) -> Bool {
                 [kAXGroupRole, kAXToolbarRole].contains(text(item, kAXRoleAttribute)) &&
-                    named(item, ["transport", "transport controls", "走带控制", "走带控制栏"])
+                    named(item, ["transport", "transport controls", "transport view cluster", "走带控制", "走带控制栏"])
             }
             var candidates: [AXUIElement] = []
             for item in direct {
@@ -123,12 +123,13 @@ private final class WorkflowAXHost: WorkflowHost {
         }
         guard let stop = control(["stop", "停止"]),
               let play = control(["play", "播放"]),
-              let record = control(["record", "record enable", "录音", "启用录音", "录音准备"]),
+              let record = control(["rec", "record", "record enable", "录音", "启用录音", "录音启用", "录音准备"]),
               !CFEqual(stop, play), !CFEqual(stop, record), !CFEqual(play, record) else { throw unavailable }
         try bridge.workflowSelection(request)
-        guard boolean(attr(stop, kAXValueAttribute)) == true,
-              boolean(attr(play, kAXValueAttribute)) == false,
-              boolean(attr(record, kAXValueAttribute)) == false else { throw unavailable }
+        // Pro Tools 26.11.1 实机：这三个按钮的 AXValue 是字符串而不是布尔值。停止键恒为空串，不携带状态；
+        // 播放键停止时是 "loop" 之类的模式词，播放时多一个 "selected"。所以只看播放键和录音键是否点亮。
+        guard workflowTransportToggleOn(attr(play, kAXValueAttribute)) == false,
+              workflowTransportToggleOn(attr(record, kAXValueAttribute)) == false else { throw unavailable }
         guard bridge.workflowHasUniqueProcess(request.pid) else { throw WorkflowIssue("target_changed") }
         guard Int64(Date().timeIntervalSince1970 * 1000) < request.deadline else { throw WorkflowIssue("expired_deadline") }
     }

@@ -61,7 +61,8 @@
 | `… readback mismatch` / `readback did not match` | 命令发了，读回和预期不一样。**改动可能已经部分生效** | 报错通常写了是哪个字段、现在的值。用只读工具看清实际状态再决定 |
 | `Collateral changes detected` | 目标改成功了，同时别的轨也被改了（多半是编组）| 不要发相反的指令。把被波及的轨告诉用户，见 [编组](ui-and-limits.md#编组) |
 | `… was accepted, but the edit selection lost all its tracks` | 编辑被接受，但很可能没生效（收起的文件夹、隐藏的轨）| `get_timeline_clips` 看时间线有没有变 |
-| `Clear was done, but … Paste was not sent` | `clear_first` 的清除做了，粘贴没做 | 报告目标范围现在是空的。只读核对当前状态；不要自动重发原调用 |
+| `Clear was done, but … Paste was not sent` | `clear_first` 的清除做了，粘贴没做。清除后选区收成起点处的插入点属于正常，不会触发这条；触发说明选区挪到了别处或轨道变了 | 报告目标范围现在是空的。只读核对当前状态；不要自动重发原调用 |
+| `Play was sent, but the playing transport state was unconfirmed` | 播放指令发了，2.5 秒内没读到播放状态；选区极短时播放可能已经播完 | 用 `get_transport_state` 看现状，不要重发 |
 | `The track was activated for this change and has been left ACTIVE` | `activate_temporarily` 中途失败 | 轨道现在是激活的。查清输出后用 `set_track_state state:"inactive" enabled:true` 恢复 |
 | `The native helper did not answer in time; the action may have been performed` | 界面动作发出后桥没回话 | `ui_get_state` 加 PTSL 读回，确认状态后再决定 |
 | `Session changed during the operation` | 操作期间工程被换了 | 结果作废。`get_session_info` 看现在是哪个工程，问用户 |

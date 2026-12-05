@@ -31,7 +31,7 @@
 
 ## 实验写入与界面工作流
 
-七个工具始终注册，但尚未在 Pro Tools 实机验证；调用前按 `get_session_info` 原样传入 `expected_session_path`，确保 stopped 且未 armed。写入范围以用户交代的为准，直接执行并在汇报里列出写了什么；界面工具会切到前台，要在汇报里说明。`delivered`、`host_accepted` 与 `verified` 是不同证据；`outcome_unknown` 或部分送达时先观察，绝不重放。
+七个工具始终注册。2026-12-05 在 26.11.1 实机跑过一轮：两个原生写入被主机拒绝（建总线未实现、自动化断点需 Private API）；界面工作流能通过工程、走带和前台检查，但还没有一个走到真正写入，`ui_send_experimental` 的 `read_level` 在定位发送槽时以 `unsupported_ui_structure` 拒绝，其余未测到。首次把 Pro Tools 切到前台的那次调用可能报 `session_changed`，此时什么都没发；只读动作可在确认状态后再调一次。调用前按 `get_session_info` 原样传入 `expected_session_path`，确保 stopped 且未 armed。写入范围以用户交代的为准，直接执行并在汇报里列出写了什么；界面工具会切到前台，要在汇报里说明。`delivered`、`host_accepted` 与 `verified` 是不同证据；`outcome_unknown` 或部分送达时先观察，绝不重放。
 
 主机报错原样透出，不改写。
 
@@ -313,7 +313,8 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 - `count` 大于 1 时 Pro Tools 自己加序号后缀，实际名字看 `created_tracks`。
 - 插入前会检查会话路径、走带已停止且未录音待命，并核对完整轨道快照；前置条件不符时不发送写请求。单次发送，不自动重试。
 - 显式定位后，服务按完整轨道列表核对新轨的父文件夹、精确同级位置、原有轨道顺序及父文件夹未变；返回原字段加 `insertion: {insertion_point_position, insertion_point_track_id?, insertion_point_track_name?}`，并在 `verification_scope` 说明读回范围。核对不符报 `insertion_unverified`；先只读查清现状，绝不重发。
-- 2026-11 的历史原生验证只覆盖 `After`：锚定现有文件夹成员时新轨进入已有非空文件夹；锚定文件夹本身时新轨与文件夹并排。此处新封装及 `Before` / `First` / `Last` 尚未实机验证。
+- 2026-11 的历史原生验证只覆盖 `After`：锚定现有文件夹成员时新轨进入已有非空文件夹；锚定文件夹本身时新轨与文件夹并排。2026-12-05 在 26.11.1 上实机建过 `First`、`Before`、`After`、`Last`（根层级），位置读回一致。
+- 基础文件夹没有声道格式和时基，读回是 `TFormat_None` / `TTimebase_None`；`format`、`timebase` 仍要按参数表填一个合法值，工具不拿它们和读回比较。
 - 新轨的输出仍由 Pro Tools 挑选，可能落到别的路由文件夹总线上。看 `default_outputs` 和 `routing_warnings`，再用 `set_track_outputs` 明确设好。
 - 不会移动或重排已有轨道，也不会建出“已接好总线”的新轨。
 
@@ -452,7 +453,7 @@ npm run call -- export_track_automation_curve '{"expected_session_path":"/absolu
 
 权限 `transport`。`play` 和 `stop` 只带 `expected_session_path`。
 
-- `play`：只在停止且未待录时启动播放，从时间线选区的播放起点开始。
+- `play`：只在停止且未待录时启动播放，从时间线选区的播放起点开始。发出后最多等 2.5 秒读到播放状态。选区极短（零点几秒）且不循环时，播放可能在读回之前就结束，这时报“已发送、未确认”，不要重发。
 - `stop`：停止播放。正在录音时拒绝，不干预录音。
 - 播放是给用户听的。播放期间别发别的写操作。
 

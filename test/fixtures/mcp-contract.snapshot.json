@@ -5075,7 +5075,108 @@
       "description": "Experimental foreground Clip Gain read or edit bound to an exact selected clip. Requires editing and navigation permissions. Unsupported structures fail closed.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "expected_session_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "acknowledge_foreground_control": {
+            "type": "boolean",
+            "const": true
+          },
+          "expected_clip": {
+            "type": "object",
+            "properties": {
+              "track_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "start_sample": {
+                "type": "string",
+                "maxLength": 19,
+                "pattern": "^(?:0|[1-9]\\d*)$"
+              },
+              "end_sample": {
+                "type": "string",
+                "maxLength": 19,
+                "pattern": "^(?:0|[1-9]\\d*)$"
+              }
+            },
+            "required": [
+              "track_id",
+              "name",
+              "start_sample",
+              "end_sample"
+            ],
+            "additionalProperties": false
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "read",
+              "set_absolute",
+              "set_display",
+              "set_bypass",
+              "clear_envelope",
+              "set_envelope_points"
+            ],
+            "description": "read and clear_envelope take no extra field; set_absolute needs gain_db; set_display needs view and visible; set_bypass needs bypassed; set_envelope_points needs points."
+          },
+          "gain_db": {
+            "type": "number"
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "line",
+              "info"
+            ]
+          },
+          "visible": {
+            "type": "boolean"
+          },
+          "bypassed": {
+            "type": "boolean"
+          },
+          "points": {
+            "description": "Ascending samples inside the clip.",
+            "minItems": 1,
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sample": {
+                  "type": "string",
+                  "maxLength": 19,
+                  "pattern": "^(?:0|[1-9]\\d*)$"
+                },
+                "gain_db": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "sample",
+                "gain_db"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "expected_session_path",
+          "expected_clip",
+          "action"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -5092,7 +5193,133 @@
       "description": "Experimental foreground Send assignment or static level on the selected track and slot. Requires routing permission.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "expected_session_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "acknowledge_foreground_control": {
+            "type": "boolean",
+            "const": true
+          },
+          "track_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "slot": {
+            "type": "string",
+            "enum": [
+              "A",
+              "B",
+              "C",
+              "D",
+              "E",
+              "F",
+              "G",
+              "H",
+              "I",
+              "J"
+            ]
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "assign",
+              "read_level",
+              "set_level"
+            ],
+            "description": "assign needs destination; read_level takes no extra field; set_level needs value and value_unit."
+          },
+          "destination": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "bus"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "output"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "new_aux"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "format": {
+                    "type": "string",
+                    "enum": [
+                      "mono",
+                      "stereo"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name",
+                  "format"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "value": {
+            "type": "number"
+          },
+          "value_unit": {
+            "type": "string",
+            "enum": [
+              "db",
+              "ax_value"
+            ]
+          }
+        },
+        "required": [
+          "expected_session_path",
+          "track_id",
+          "slot",
+          "action"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -5109,7 +5336,82 @@
       "description": "Experimental foreground insert or parameter operation bound to the selected track, insert slot and plugin. Requires mix permission.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "expected_session_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "acknowledge_foreground_control": {
+            "type": "boolean",
+            "const": true
+          },
+          "track_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "slot": {
+            "type": "string",
+            "enum": [
+              "A",
+              "B",
+              "C",
+              "D",
+              "E",
+              "F",
+              "G",
+              "H",
+              "I",
+              "J"
+            ]
+          },
+          "plugin_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "insert",
+              "remove",
+              "open",
+              "read_parameter",
+              "set_parameter"
+            ],
+            "description": "read_parameter needs parameter_label; set_parameter needs parameter_label and value."
+          },
+          "parameter_label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            ]
+          }
+        },
+        "required": [
+          "expected_session_path",
+          "track_id",
+          "slot",
+          "plugin_name",
+          "action"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -5126,7 +5428,117 @@
       "description": "Experimental foreground move to folder or reorder. Requires tracks and navigation permissions; routing permission is additionally required for routing folder assignment.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "expected_session_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "acknowledge_foreground_control": {
+            "type": "boolean",
+            "const": true
+          },
+          "track_ids": {
+            "minItems": 1,
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "move_to_new_folder",
+              "move_to_folder",
+              "reorder"
+            ],
+            "description": "move_to_new_folder needs folder_name and folder_type (routing also needs folder_format and assign_tracks_to_folder); move_to_folder needs folder_id; reorder needs anchor_track_id and position."
+          },
+          "folder_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "folder_type": {
+            "type": "string",
+            "enum": [
+              "basic",
+              "routing"
+            ]
+          },
+          "folder_format": {
+            "type": "string",
+            "enum": [
+              "TFormat_Mono",
+              "TFormat_Stereo",
+              "TFormat_LCR",
+              "TFormat_LCRS",
+              "TFormat_Quad",
+              "TFormat_5_0",
+              "TFormat_5_1",
+              "TFormat_5_0_2",
+              "TFormat_5_1_2",
+              "TFormat_5_0_4",
+              "TFormat_5_1_4",
+              "TFormat_6_0",
+              "TFormat_6_1",
+              "TFormat_7_0",
+              "TFormat_7_1",
+              "TFormat_7_0_SDDS",
+              "TFormat_7_1_SDDS",
+              "TFormat_7_0_2",
+              "TFormat_7_1_2",
+              "TFormat_7_0_4",
+              "TFormat_7_1_4",
+              "TFormat_7_0_6",
+              "TFormat_7_1_6",
+              "TFormat_9_0_4",
+              "TFormat_9_1_4",
+              "TFormat_9_0_6",
+              "TFormat_9_1_6",
+              "TFormat_1stOrderAmbisonics",
+              "TFormat_2ndOrderAmbisonics",
+              "TFormat_3rdOrderAmbisonics",
+              "TFormat_4thOrderAmbisonics",
+              "TFormat_5thOrderAmbisonics",
+              "TFormat_6thOrderAmbisonics",
+              "TFormat_7thOrderAmbisonics",
+              "TFormat_None",
+              "TFormat_2_1",
+              "TFormat_Overhead"
+            ]
+          },
+          "assign_tracks_to_folder": {
+            "type": "boolean"
+          },
+          "folder_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "anchor_track_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "position": {
+            "type": "string",
+            "enum": [
+              "before",
+              "after"
+            ]
+          }
+        },
+        "required": [
+          "expected_session_path",
+          "track_ids",
+          "action"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,

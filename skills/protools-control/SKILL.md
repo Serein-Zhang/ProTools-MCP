@@ -100,7 +100,7 @@ description: "通过 protools-mcp-control（工具前缀 protools_mcp_control / 
 | 事情 | 怎么办 |
 | --- | --- |
 | 把已有轨道移进文件夹、给已有轨道排序 | `ui_track_structure_experimental` 是未实机验证的界面工作流；无法证明控件或多轨拖动安全时拒绝 |
-| 新建轨道并指定位置 | `create_tracks` 支持 `TIPoint_Before` / `After` / `First` / `Last`；26.11 历史验证只覆盖原生 `After`，新封装及其他位置尚未实机验证 |
+| 新建轨道并指定位置 | `create_tracks` 支持 `TIPoint_Before` / `After` / `First` / `Last`；四种位置在 26.11.1 上都实机建过并读回一致（根层级的音频轨和基础文件夹）；锚点在文件夹里的 `Before` 没单独测 |
 | 建总线、建发送、调发送电平 | `create_signal_path_experimental` 或 `ui_send_experimental` 依赖宿主及界面结构；26.11 原生 Bus 曾返回未实现 |
 | 杜比全景声完整 Object / Bed 路由 | `ui_atmos_object_experimental` 是未实机验证的外部 Renderer Object 流程，不修改外部 Renderer 输入表，也不证明实际音频通断 |
 | 挂插件、调插件参数 | `ui_plugin_experimental` 只处理准确轨/槽和可辨识的参数控件；`get_session_report` 仍可读插件名称 |

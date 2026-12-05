@@ -150,7 +150,8 @@ export function createServer(service: ToolService, config: Config): McpServer {
   for (const definition of toolDefinitions) {
     server.registerTool(definition.name, {
       description: definition.description,
-      inputSchema: definition.schema,
+      // 顶层是联合类型的实验工具发布摊平后的定义；严格校验仍在 service 里用联合类型做。
+      inputSchema: 'published' in definition && definition.published ? definition.published : definition.schema,
       annotations: {
         readOnlyHint: definition.read,
         destructiveHint: 'destructive' in definition && definition.destructive === true,

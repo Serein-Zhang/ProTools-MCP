@@ -170,3 +170,15 @@ test('paste reports layered editing and can clear the range first', async () => 
   await assert.rejects(tool.execute('edit_timeline', { action: 'paste', expected_selection: expected, clear_first: true }), /Clear was done, but .*does not match.*Paste was not sent/);
   assert.equal(f.calls.filter(c => c.name === 'Paste').length, 0);
 });
+test('paste with clear_first accepts the selection collapsing to its start after Clear', async () => {
+  // Pro Tools 26.11.1 实机：Clear 之后范围选区收成起点处的插入点。
+  const { f, tool } = fixture();
+  const original = { in_time: f.selection.in_time, out_time: f.selection.out_time };
+  f.hooks = name => { if (name === 'Clear') f.selection.out_time = f.selection.in_time; };
+  const pasted = await tool.execute('edit_timeline', { action: 'paste', expected_selection: expected, clear_first: true });
+  assert.equal(pasted.cleared_first, true);
+  assert.deepEqual(f.calls.filter(c => ['Clear', 'Paste'].includes(c.name)).map(c => c.name), ['Clear', 'Paste']);
+  Object.assign(f.selection, original); f.calls = [];
+  f.hooks = name => { if (name === 'Clear') f.selection.in_time = f.selection.out_time; };
+  await assert.rejects(tool.execute('edit_timeline', { action: 'paste', expected_selection: expected, clear_first: true }), /Clear was done, but .*Paste was not sent/);
+});

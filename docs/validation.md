@@ -1,5 +1,36 @@
 # 验证记录
 
+## 2026-12-05 · 未测功能的实机补测与修复
+
+环境：macOS 27，Pro Tools 26.11.1，中文界面，请求头 2026.4.0。在用户已备份的一个正式工程上做，写入只落在新建的 `__MCP_TEST_*` / `__MCP_UI*` 临时轨上，测完删除；工程没有保存。按层分别陈述：
+
+| 层级 | 结果 |
+| --- | --- |
+| 离线测试 | `npm run check` 436/436；`native/build.sh --test` 通过 |
+| 在线只读 | `get_session_changes` 首次实机通过（准确报出新增轨、选中状态变化、片段列表新增，`timeline` 段也跑通）；`get_track_playlists`、`get_signal_paths`（含 `get_monitor_output`、`get_renderer_output`）、`get_delay_info`、`get_manage_mode`、三组设置读取通过 |
+| 临时轨上的实机写入 | `create_tracks` 的 `First` / `Before` / `After` / `Last` 位置读回一致；`set_track_state open`；`spot_clips`；`edit_timeline` 的 `duplicate`、`repeat`、`cut`、`paste`、`copy`、`trim`、`group`、`ungroup`、`regroup`、`ungroup_all`、`fades`（逐步用 `get_timeline_clips` 核对摆放）；`rename_clip`；`history_command` 的 `undo` / `redo`；`set_transport_modes` 的循环开关；`media_command bounce_track`（输出时长与范围一致，文件写在工程外的临时目录） |
+| 界面（辅助功能已授权） | `ui_get_state`、`ui_invoke`（窗口开关，读回状态变化）、`ui_adjust` 的 `selected_fader` / `selected_pan`（读回一致）通过 |
+| 主机拒绝 | 自动化曲线读、写、导出与 `get_playlist_elements`：Private API 未启用；`create_signal_path_experimental` 建 Bus：未实现；`GetDynamicProperties`：不支持 |
+| 真实音频验收 | **未做**：没有人听过并轨文件和剪辑结果 |
+
+本轮发现并修复（离线测试已覆盖；标“实机复验”的另外在主机上看到了修复后的行为）：
+
+- `create_tracks` 建基础文件夹误报 `insertion_unverified`：文件夹读回 `TFormat_None` / `TTimebase_None`，被当成不符。轨道其实已建出。
+- `edit_timeline` 的 `paste` + `clear_first:true` 对范围选区不可用：Clear 之后选区收成起点处的插入点，工具要求选区不变，清除做了、粘贴没发。
+- `play` 误报读回不符：发完只读一次走带状态，主机还没进入播放。现在和 `stop` 一样等待读回。
+- 四个按 `action` 分支的实验工具（片段增益、发送、插件、轨道结构）发布的是空参数表，客户端传不了对象和数组参数。
+- 五个实验界面工作流全部被走带检查挡住（实机复验）：编辑窗口里走带区叫 `Transport View Cluster`，录音键标识是 `Rec `、中文名“录音启用”，三个按钮的 `AXValue` 是字符串（播放键停止时 `loop`、播放时 `loop selected`；停止键恒为空串）。修复后 `ui_send_experimental read_level` 通过了走带与前台检查，停在定位发送槽（`unsupported_ui_structure`）。
+- 推子读数带本地化文字：负值读成“减0.3”，现在规范成 `-0.3`（没有重新读负值复验）。
+
+仍未解决或未覆盖：
+
+- 实验界面工作流还没有一个走到真正写入；首次把 Pro Tools 切到前台的那次调用报过一次 `session_changed`。
+- `ui_adjust clip_gain` 要求 4 步只走了 1 步就报 `clip_gain_selection_changed`，PTSL 选区实际未变，说明里的自动补发没有发生。
+- `event_command`：订阅被接受，改名后轮询三次都没有事件，与 2026-12-04 的记录一致。
+- 一次窗口开关之后编辑选区和轨道选择变了，原因没有查清（可能是用户当时点了界面）。
+- 没测：导入、`export_mix`、AAF、`session_command` 的保存/另存/打开/新建、`consolidate`、Atmos Object、AudioSuite/RX、自动化模式命令、虚拟 HUI。
+- 修复后的 `create_tracks`（文件夹）、`paste clear_first`、`play` 需要重启客户端后才能在实机上复验，本轮没有做。
+
 ## 2026-12-04 · 工程文件、缓存读取与变化跟踪
 
 新增六个工具（75→81）。按层分别陈述，互不替代：
