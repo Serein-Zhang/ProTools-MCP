@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 2026-12-06 · 编组预检、写前快照与证据口径
+
+- 编组连带（缺口清单 F1）：`set_track_state` 写 `mute`/`solo`、`hui_strip_switch` 按 mute/solo 之前，服务经界面桥只读编辑窗口编组列表，有启用的编组就拒绝、什么都不发；用户确认挂起后带 `groups_suspended:true`。扩散仍发生时，报错列出每条被带动的轨原来的状态，供挂起编组后逐条恢复。编组列表看不到成员和共享属性，检查从严。
+- 写前快照（缺口清单 S1 最小版，配合 S3）：各可写档位下，服务在写入每个已存盘版本前复制磁盘上的 `.ptx`（`src/lib/session-snapshots.ts`），每工程留 20 份。只保住上次保存的状态，不含未保存改动；失败只警告。`RELAXED` / `FULL` 的指引从“不先备份”改为“服务替你留了快照”。
+- 证据口径（F2、F3）：Skill 配方里的“实测”必须引用 `docs/validation.md` 的小节（`test/skill.test.ts` 校验）；没有验证记录的旧说法改标“会话记录”，“导入工程数据”改回“结构”。`docs/validation.md` 给 11-25 的 `spot_clips` 失败和单轨静音扩散两条旧记录注明后续进展；README 删去重复的两行。
+- 只有离线测试（428 项通过）；编组预检、恢复表和写前快照都没有在实机上跑过。
+
 ### 2026-12-05 · 安全档位
 
 - 新增四档安全档位 `READONLY` / `GUARDED` / `RELAXED` / `FULL`（`src/security.ts`），用 `set_security_level` 或 `/security <档位>` 切换，保存后本机各客户端共用。默认 `GUARDED`，与此前行为一致。

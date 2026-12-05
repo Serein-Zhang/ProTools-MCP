@@ -6,7 +6,11 @@
 - `<TRACK_ID>`、`<CLIP_ID>`、`<SIGNALPATH_ID>` → 刚读到的 ID
 - 所有 sample 值按你的工程重新算
 
-每段配方标了来源：**实测**表示这组参数在真实工程上跑通过；**结构**表示字段和枚举来自主机的命令描述符，在本仓的验证记录里还没有实机成功的记录，第一次用要在可丢弃的工程上试。
+每段配方标了来源，证据只认一处：仓库的 `docs/validation.md`。
+
+- **实测**：这组参数在真实工程上跑通过，后面必须跟〔验证：日期 · 小节名〕，指向 `docs/validation.md` 里那一节（`test/skill.test.ts` 会检查这一节真的存在）。离线测试不算实测。
+- **会话记录**：早先某次会话里报过成功，但 `docs/validation.md` 没有记下条件；风险按“结构”看待，第一次用照样在可丢弃的工程上试，跑通后补进验证记录再改成实测。
+- **结构**：字段和枚举来自主机的命令描述符，在本仓的验证记录里还没有实机成功的记录，第一次用要在可丢弃的工程上试。
 
 ## 目录
 
@@ -178,7 +182,7 @@
 
 ## 把循环环境声铺满一场戏
 
-**实测。** 一个 24 秒的循环片段在 sample 5184000，要铺到 11520000。
+**实测**〔验证：2026-12-05 · 未测功能的实机补测与修复〕。一个 24 秒的循环片段在 sample 5184000，要铺到 11520000。
 
 1. 选中这条轨，范围正好是这个片段（5184000–6336000），`get_edit_selection`。
 2. 重复。需要的份数 = 向上取整((11520000 − 6336000) ÷ 1152000) = 5：
@@ -199,7 +203,7 @@
 
 ## 头尾淡变
 
-**实测。** 预设名是 `~/Documents/Pro Tools/Fade Presets/Batch Fade/` 下的文件名（不带 `.fdpreset`）。选区长度就是淡变长度。
+**实测**〔验证：2026-12-05 · 未测功能的实机补测与修复〕。预设名是 `~/Documents/Pro Tools/Fade Presets/Batch Fade/` 下的文件名（不带 `.fdpreset`）。选区长度就是淡变长度。
 
 淡入：选区从片段起点开始，长度等于想要的淡变时长（例：8000 samples ≈ 167 毫秒）。
 
@@ -233,7 +237,7 @@
 
 ### 导入音频并直接建轨
 
-**实测。** 每个文件一条新轨，从工程起点开始。
+**实测**〔验证：2026-12-05 · 可丢弃工程上的补测〕。每个文件一条新轨，从工程起点开始。
 
 <!-- call:media_command -->
 ```json
@@ -262,7 +266,7 @@
 
 ### 导入到片段列表，再放到已有的轨上
 
-**实测。** 适合往现成的轨里加素材。
+**实测**〔验证：2026-12-05 · 可丢弃工程上的补测〕〔验证：2026-12-05 · 未测功能的实机补测与修复〕。适合往现成的轨里加素材。
 
 <!-- call:media_command -->
 ```json
@@ -285,7 +289,7 @@
 { "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "clip_ids": ["<CLIP_ID>"], "track_id": "<TRACK_ID>", "start_sample": "5184000" }
 ```
 
-放完用 `get_timeline_clips` 核对。立体声文件可能给出两个声道各一个片段 ID，放到立体声轨时把同一个文件的 ID 一起传（**实测**：96 kHz 立体声文件转换导入后拆成 `.L`、`.R` 两个文件，两个 ID 一起放到立体声轨上，左右声道各就各位）。
+放完用 `get_timeline_clips` 核对。立体声文件可能给出两个声道各一个片段 ID，放到立体声轨时把同一个文件的 ID 一起传（**会话记录**：96 kHz 立体声文件转换导入后拆成 `.L`、`.R` 两个文件，两个 ID 一起放到立体声轨上，左右声道各就各位）。
 
 采样率和工程不一样的文件，`audio_operations` 必须用 `AOperations_ConvertAudio`，并给 `destination_path`。返回的 `warnings` 里会逐个说明“必须转换才能使用因为采样率与当前工程采样率不同”，属于正常提示。20 个 96 kHz 立体声文件（约 900 MB）实测在等待时间内完成。
 
@@ -293,7 +297,7 @@
 
 ### 从另一个工程导入轨道
 
-**实测**（参数结构实测；`track_data_preset_path` 必须是用户机器上真实存在的预设）。相当于 文件 → 导入 → 工程数据。跨工程搬轨道、搬片段只有这一条路。
+**结构**（参数结构经主机校验；`track_data_preset_path` 必须是用户机器上由 Pro Tools 对话框保存的真实预设，手写的会被拒；验证记录里仍列为未测）。相当于 文件 → 导入 → 工程数据。跨工程搬轨道、搬片段只有这一条路。
 
 <!-- call:media_command -->
 ```json
@@ -335,7 +339,7 @@
 
 ### 按总线导出混音
 
-**实测**（单个总线源）。
+**会话记录**（单个总线源）。`export_mix` 本身是**实测**〔验证：2026-12-05 · 可丢弃工程上的补测〕，但那次没有记下源类型。
 
 先拿到可导出的源名字：`get_signal_paths` 的 `names`。`mix_source_list` 里的 `name` 必须和那里的名字一字不差，`source_type` 对应它所在的类别（`bus` → `EMSType_Bus`，`output` → `EMSType_Output`，`physical_out` → `EMSType_PhysicalOut`，`renderer` → `EMSType_Renderer`）。
 
@@ -411,7 +415,7 @@
 
 ### 导出 AAF、导出片段
 
-**实测。** 两者都作用在“当前选中的轨 / 选中的片段”上，没有按 ID 指定的参数：先 `select_tracks` 和 `set_timeline_selection`，再调用，再检查磁盘上的文件。目录要先存在。
+**实测**〔验证：2026-12-05 · 可丢弃工程上的补测〕。两者都作用在“当前选中的轨 / 选中的片段”上，没有按 ID 指定的参数：先 `select_tracks` 和 `set_timeline_selection`，再调用，再检查磁盘上的文件。目录要先存在。
 
 <!-- call:media_command -->
 ```json
@@ -452,7 +456,7 @@
 { "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "action": "save", "params": {} }
 ```
 
-另存为（**实测**）。做大改动前留一个版本的常用办法。之后工作文件就是新的，重新 `get_session_info` 拿新路径：
+另存为（**实测**〔验证：2026-12-05 · 可丢弃工程上的补测〕）。做大改动前留一个版本的常用办法。之后工作文件就是新的，重新 `get_session_info` 拿新路径：
 
 <!-- call:session_command -->
 ```json
@@ -463,14 +467,14 @@
 }
 ```
 
-关闭（**实测**）：
+关闭（**实测**〔验证：2026-12-05 · 新建、关闭工程与 AudioSuite〕）：
 
 <!-- call:session_command -->
 ```json
 { "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "action": "close", "params": { "save_on_close": false } }
 ```
 
-打开另一个工程（**实测**）。默认不保存当前工程：
+打开另一个工程（**实测**〔验证：2026-12-05 · 可丢弃工程上的补测〕）。默认不保存当前工程：
 
 <!-- call:session_command -->
 ```json
@@ -539,22 +543,24 @@
 { "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "command": "track_suspend_groups" }
 ```
 
-   这是开关，状态读不回，请用户看一眼编组名是不是变灰了。全部做完后再按一次恢复。
+   这是开关，状态读不回，请用户看一眼编组名是不是变灰了。全部做完后再按一次恢复。（中文界面下这条命令的菜单匹配曾失败，挂起本身也还没实机核实；不行就请用户在编组列表的弹出菜单里挂起。）
 
-3. 改状态：
+3. 改状态。服务自己也会在写 `mute`/`solo` 前读一次编组列表：有启用的编组就报 `Refused before sending anything`，什么都没发。用户确认编组已挂起（或者已停用）之后才带 `groups_suspended:true`，不要为了绕过拒绝而加：
 
 <!-- call:set_track_state -->
 ```json
-{ "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "track_id": "<TRACK_ID>", "state": "mute", "enabled": true }
+{ "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "track_id": "<TRACK_ID>", "state": "mute", "enabled": true, "groups_suspended": true }
 ```
 
-4. 报 `Collateral changes detected`：别的轨被带着改了。停下来，把被波及的轨（报错里有）告诉用户。不要发相反的指令。
+   编组列表读不到时，返回的 `warnings` 里有 `MIX_GROUPS_UNKNOWN`，写入照常进行，事后比对仍会抓扩散。
+
+4. 报 `Collateral changes detected`：别的轨被带着改了。停下来，把被波及的轨告诉用户。不要趁编组还开着发相反的指令。报错里那段 `Pre-write states …` 列出了每条被带动的轨原来的 `mute`/`solo`；用户同意恢复、并确认编组已挂起后，逐条用 `set_track_state`（带 `groups_suspended:true`）设回去，最后用 `get_track_list` 核对。
 
 ## 加混响、调发送
 
 用户说“对白加点混响”“要点房间感”“给音效加个空间”这类话时。来源：一次真实会话的复盘（2026-12-01）。
 
-`ui_send_experimental` 和 `ui_plugin_experimental` 在 26.11.2 中文界面实机跑通（**实测**）：分配发送、新建辅助轨、读写发送电平、插入/移除插件、读写插件参数。前提是源轨唯一选中、编辑窗口显示发送栏；26.11 的 `CreateSignalPath` 建总线不实现，建返回轨用 `new_aux`。界面结构认不出时工具会拒绝，交由用户处理，不用通用入口绕过。
+`ui_send_experimental` 和 `ui_plugin_experimental` 在 26.11.2 中文界面实机跑通（**实测**〔验证：2026-12-05 · 发送与插件界面工作流实机打通〕）：分配发送、新建辅助轨、读写发送电平、插入/移除插件、读写插件参数。前提是源轨唯一选中、编辑窗口显示发送栏；26.11 的 `CreateSignalPath` 建总线不实现，建返回轨用 `new_aux`。界面结构认不出时工具会拒绝，交由用户处理，不用通用入口绕过。
 
 1. **找现成的返回轨。** 工程里多半已经有对白、音效各自的混响返回（常见名字 `DX_VERB`、`RVB_DX`、`FX_VERB`，类型是辅助输入）。
 
@@ -574,21 +580,21 @@
 3. **MCP 能做的部分。**
 - 另建辅助轨并插入已有文件夹时，使用高层 `create_tracks` 的 `TIPoint_After`，锚定一个现有文件夹成员；参数见本节“通用入口的例子”之后的 `create_tracks` 示例。该专用工具会读回同级位置和父文件夹，但新封装目前尚未实机验证。历史 26.11 原生 `After` 测试显示成员锚可进入非空文件夹，文件夹自身锚则会并排。
 - 新辅助轨输入、发送与插件参数必须分别核对；实验工作流无法识别控件时交给用户处理。
-- 新建返回轨并接上发送（**实测**）。源轨先唯一选中：
+- 新建返回轨并接上发送（**实测**〔验证：2026-12-05 · 发送与插件界面工作流实机打通〕）。源轨先唯一选中：
 
 <!-- call:ui_send_experimental -->
 ```json
 { "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "track_id": "<TRACK_ID>", "slot": "A", "action": "assign", "destination": { "kind": "new_aux", "name": "DX_ROOM", "format": "stereo" } }
 ```
 
-- 把发送推到起步电平（**实测**；0.5 dB 一格的值才能精确到达）：
+- 把发送推到起步电平（**实测**〔验证：2026-12-05 · 发送与插件界面工作流实机打通〕；0.5 dB 一格的值才能精确到达）：
 
 <!-- call:ui_send_experimental -->
 ```json
 { "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "track_id": "<TRACK_ID>", "slot": "A", "action": "set_level", "value": -20, "value_unit": "db" }
 ```
 
-- 在返回轨上挂插件、读参数（**实测**）。返回轨先唯一选中；参数值是插件界面滑块的原始值，先读再改：
+- 在返回轨上挂插件、读参数（**实测**〔验证：2026-12-05 · 发送与插件界面工作流实机打通〕）。返回轨先唯一选中；参数值是插件界面滑块的原始值，先读再改：
 
 <!-- call:ui_plugin_experimental -->
 ```json
@@ -679,7 +685,7 @@
 
 ## 看工程变了什么
 
-**实测**（离线测试；在线只读部分走的是已实测的列表读取）。用户说“我刚改了点东西，你看看”，或者你做完一批写操作想确认没碰别的。
+**实测**〔验证：2026-12-05 · 未测功能的实机补测与修复〕（在线只读首次实机通过；离线测试另算，不计入实测）。用户说“我刚改了点东西，你看看”，或者你做完一批写操作想确认没碰别的。
 
 开工时先记一次基线：
 
@@ -702,7 +708,7 @@
 
 ## 查存档历史、比两个版本
 
-**实测**（真实工程的 57 份备份全部能解码；轨道、片段、摆放、标记与同一文件的宿主读回一致）。不需要 Pro Tools 开着。用户问“昨天下午的版本和现在差在哪”“那条轨是什么时候没的”。
+**实测**〔验证：2026-12-04 · 工程文件、缓存读取与变化跟踪〕（真实工程的 57 份备份全部能解码；轨道、片段、摆放、标记与同一文件的宿主读回一致）。不需要 Pro Tools 开着。用户问“昨天下午的版本和现在差在哪”“那条轨是什么时候没的”。
 
 <!-- call:list_session_backups -->
 ```json
@@ -734,7 +740,7 @@
 
 ## 找台词、找有声段
 
-**实测**（真实工程：159 个素材、6,464 个词；824 条波形记录全部解码，抽查的 13 万个峰值格与参考实现一致）。不需要 Pro Tools 开着。前提是用户在 Pro Tools 里对素材做过转写。
+**实测**〔验证：2026-12-04 · 工程文件、缓存读取与变化跟踪〕（真实工程：159 个素材、6,464 个词；824 条波形记录全部解码，抽查的 13 万个峰值格与参考实现一致）。不需要 Pro Tools 开着。前提是用户在 Pro Tools 里对素材做过转写。
 
 <!-- call:read_transcripts -->
 ```json
@@ -764,7 +770,7 @@
 
 ## 把单声道拼成多声道轨
 
-**只在用户明确要求时做。实测**（7.1.2）。前提是每个声道的文件已经在片段列表里，并且知道各自的 `file_id`（`get_clip_list` 的 `file_id`）。
+**只在用户明确要求时做。会话记录**（7.1.2，2026-11-28 会话；`docs/validation.md` 没有这次的条目）。前提是每个声道的文件已经在片段列表里，并且知道各自的 `file_id`（`get_clip_list` 的 `file_id`）。
 
 1. 建多声道片段。7.1.2 的 `dst_channel` 名字依次是 `SChannel_Left`、`SChannel_Right`、`SChannel_Center`、`SChannel_LFE`、`SChannel_LeftSide`、`SChannel_RightSide`、`SChannel_LeftSurround`、`SChannel_RightSurround`、`SChannel_LeftFrontHeight`、`SChannel_RightFrontHeight`。每个声道一项，下面只写了前两项：
 

@@ -123,9 +123,29 @@ export class TrackStateTools {
     if (changed.length) {
       // Observed on a real session: with an enabled mix group covering the track (including <ALL>),
       // Pro Tools applies mute and solo to every member. PTSL cannot read or suspend groups.
-      throw new Error(`Collateral changes detected on ${changed.length} other track(s): ${JSON.stringify(changed.slice(0, 20))}${changed.length > 20 ? ' …' : ''}. The requested mutation applied, and Pro Tools carried it to these tracks as well; an enabled mix group does this for mute and solo. No rollback was attempted: sending the opposite state would spread the same way and not restore the earlier per-track states. Suspend groups before changing single tracks: ui_invoke command "track_suspend_groups" sends ⌘⇧G, which toggles suspension and cannot be read back, so confirm in Pro Tools that the group names are greyed.`);
+      const plan = this.restorePlan(before, after, changed.map(c => String(c.id)));
+      throw new Error(`Collateral changes detected on ${changed.length} other track(s): ${JSON.stringify(changed.slice(0, 20))}${changed.length > 20 ? ' …' : ''}. The requested mutation applied, and Pro Tools carried it to these tracks as well; an enabled mix group does this for mute and solo. No rollback was attempted: sending the opposite state would spread the same way and not restore the earlier per-track states.${plan} Suspend groups before changing single tracks: ui_invoke command "track_suspend_groups" sends ⌘⇧G, which toggles suspension and cannot be read back, so confirm in Pro Tools that the group names are greyed.`);
     }
     if (derived.length && expected) this.context.pushWarning({ code: expected.code, message: `${expected.message} (${derived.length} track(s))`, track_ids: derived.slice(0, 20) });
+  }
+
+  /**
+   * The pre-write mute/solo state of every track a spread touched, so the caller can put them back one by one
+   * once groups are suspended (set_track_state … groups_suspended:true). Empty when no mute/solo spread.
+   */
+  restorePlan(before: Row[], after: Row[], ids: string[]): string {
+    const afterById = new Map(after.map(t => [String(t.id), t]));
+    const restore: Array<{ track_id: string; name: string; state: 'mute' | 'solo'; enabled: boolean }> = [];
+    for (const id of ids) {
+      const was = before.find(t => String(t.id) === id), now = afterById.get(id);
+      if (!was || !now) continue;
+      for (const [state, attribute] of [['mute', 'is_muted'], ['solo', 'is_soloed']] as const) {
+        const old = rec(was.track_attributes)[attribute], current = rec(now.track_attributes)[attribute];
+        if (typeof old === 'boolean' && typeof current === 'boolean' && old !== current) restore.push({ track_id: id, name: String(was.name), state, enabled: old });
+      }
+    }
+    if (!restore.length) return '';
+    return ` Pre-write states of the ${restore.length} spread mute/solo value(s), to restore after suspending groups (set_track_state with groups_suspended:true, one call per entry, re-read get_track_list afterwards): ${JSON.stringify(restore.slice(0, 200))}${restore.length > 200 ? ' … (list cut at 200; compare get_track_list with the pre-write state)' : ''}.`;
   }
 
   async setTrackState(args: Row): Promise<Row> {

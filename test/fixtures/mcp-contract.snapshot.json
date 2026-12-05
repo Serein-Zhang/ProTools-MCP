@@ -2635,7 +2635,7 @@
     },
     {
       "name": "set_track_state",
-      "description": "Set a fresh track state and read back: mute/solo/solo_safe, hidden/open, inactive/frozen/online/Smart DSP, or recording/input-monitor states. Requires the corresponding mix/navigation/tracks/recording permission and stopped/unarmed transport. Record-enable arms the track; it does not start transport. Freeze can render files. Collateral changes are reported without automatic rollback. Warning: when a mix group that contains the track is enabled (including the ALL group), Pro Tools applies mute and solo to every member, and PTSL can neither see nor suspend groups; the call then fails with a collateral-change error after the change has spread. Suspend groups first when single-track mutes matter: ui_invoke command \"track_suspend_groups\" sends ⌘⇧G (a toggle whose state cannot be read back; confirm in Pro Tools).",
+      "description": "Set a fresh track state and read back: mute/solo/solo_safe, hidden/open, inactive/frozen/online/Smart DSP, or recording/input-monitor states. Requires the corresponding mix/navigation/tracks/recording permission and stopped/unarmed transport. Record-enable arms the track; it does not start transport. Freeze can render files. Collateral changes are reported without automatic rollback. Groups: when a mix group that contains the track is enabled (including the ALL group), Pro Tools applies mute and solo to every member, and PTSL can neither see nor suspend groups. Before mute/solo the server reads the Edit window Group List through the UI helper and refuses, sending nothing, while any group is enabled; suspend groups in Pro Tools (ui_invoke \"track_suspend_groups\" sends ⌘⇧G, a toggle that cannot be read back), confirm the group names are greyed, then pass groups_suspended:true. If a spread still happens, the error lists each affected track's pre-write mute/solo state to restore.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2669,6 +2669,10 @@
             ]
           },
           "enabled": {
+            "type": "boolean"
+          },
+          "groups_suspended": {
+            "description": "mute/solo only. true = the user has confirmed in Pro Tools that groups are suspended or deactivated, so the Group List check is skipped. Do not set it to get past the refusal without that confirmation.",
             "type": "boolean"
           }
         },
@@ -3362,7 +3366,7 @@
     },
     {
       "name": "hui_strip_switch",
-      "description": "Press select, mute or solo on one strip of the virtual HUI and read the strip light before and after. These are toggles. expected_strip_name must match. mute/solo need mix permission, select needs navigation.",
+      "description": "Press select, mute or solo on one strip of the virtual HUI and read the strip light before and after. These are toggles. expected_strip_name must match. mute/solo need mix permission, select needs navigation. mute/solo are refused while the Edit window Group List shows an enabled group (they would follow the group); pass groups_suspended:true after suspending groups in Pro Tools.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3389,6 +3393,10 @@
               "mute",
               "solo"
             ]
+          },
+          "groups_suspended": {
+            "description": "mute/solo only. true = the user has confirmed in Pro Tools that groups are suspended or deactivated, so the Group List check is skipped. Do not set it to get past the refusal without that confirmation.",
+            "type": "boolean"
           }
         },
         "required": [

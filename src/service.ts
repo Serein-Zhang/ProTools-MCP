@@ -5,6 +5,7 @@ import { COMMANDS, type CommandEffect } from './commands.js';
 import type { CatalogCommand, PtslCatalog } from './catalog.js';
 import { assertCatalogCommandAllowed as assertCommandAllowedByPolicy, commandPolicy as basePolicy, type CommandPolicy, type Permission } from './policy.js';
 import { SecurityState } from './security.js';
+import type { SessionSnapshots } from './lib/session-snapshots.js';
 import { frameRate, noAudioPull, parseTimecode, sampleRate, samplesToTimecode } from './lib/timecode.js';
 import { TrackTools } from './tools/track-tools.js';
 import { SettingsTools, settingsToolNames } from './tools/settings-tools.js';
@@ -36,6 +37,8 @@ export interface ServiceOptions {
   uiWorkflowLock?: () => Promise<() => Promise<void>>
   /** Delay between track-structure readback attempts; tests set 0. */
   uiStructureSettleMs?: number
+  /** 写前快照：第一次写入每个已存盘版本前复制磁盘上的 .ptx。不给就不做（测试默认不做）。 */
+  snapshots?: SessionSnapshots
 }
 type Row = Record<string, unknown>;
 type CommandName = Parameters<PtslGateway['request']>[0];
@@ -120,6 +123,7 @@ export class ProToolsService {
   private readonly host: HostProbe;
   private readonly uiWorkflowLock?: () => Promise<() => Promise<void>>;
   private readonly uiStructureSettleMs?: number;
+  private readonly snapshots?: SessionSnapshots;
 
   constructor(private readonly gateway: PtslGateway, options: ServiceOptions = {}) {
     this.grantedPermissions = new Set(options.permissions ?? []);
@@ -130,6 +134,7 @@ export class ProToolsService {
     this.configuredPath = options.expectedSessionPath === undefined ? undefined : validPath(options.expectedSessionPath);
     this.uiWorkflowLock = options.uiWorkflowLock;
     this.uiStructureSettleMs = options.uiStructureSettleMs;
+    this.snapshots = options.snapshots;
     this.catalog = options.catalog;
     this.host = options.host ?? systemHost;
   }
@@ -209,6 +214,19 @@ export class ProToolsService {
   private beginWrite(): void {
     this.preflightSignal?.throwIfAborted();
     this.preflightSignal = undefined;
+    this.preWriteSnapshot();
+  }
+
+  /** 写入前把当前工程已存盘的 .ptx 复制一份（同一存盘版本只复制一次）。失败只记警告，不拦写入。 */
+  private preWriteSnapshot(): void {
+    const source = this.lastIdentity?.path;
+    if (!this.snapshots || !source || !this.security.profile.writes) return;
+    const outcome = this.snapshots.take(source);
+    if (outcome.taken) {
+      this.warnings.push({ code: 'PRE_WRITE_SNAPSHOT', message: 'Before this write the server copied the session file as last saved (unsaved changes are not in it). Compare or restore with compare_session_files / inspect_session_file.', snapshot: outcome.snapshot });
+    } else if ('error' in outcome) {
+      this.warnings.push({ code: 'PRE_WRITE_SNAPSHOT_FAILED', message: `No pre-write snapshot was taken: ${outcome.error}. The write went ahead; save a version yourself if this change matters.` });
+    }
   }
 
   private async request(command: CommandName, body: Row = {}): Promise<Row> {
@@ -325,6 +343,7 @@ export class ProToolsService {
       clips: async () => { const p = await this.collect('GetClipList', 'clip_list'); if (!p.complete) throw new Error('Complete clip list required'); return p.rows; },
       assertIdentity: () => this.assertIdentity(session), requireStopped: () => this.requireStopped(),
     };
+    if (this.groupSensitive(toolName, args)) await this.mixGroupPreflight(toolName, args);
     switch (toolName) {
       case 'ui_invoke': case 'ui_adjust': result = await this.retryUi(() => ui!.execute(toolName, args, this.uiContext(session))); break;
       case 'hui_set_fader': case 'hui_write_fader_ramp': case 'hui_strip_switch': case 'hui_bank': result = await hui!.execute(toolName, args, this.uiContext(session)); break;
@@ -670,9 +689,38 @@ export class ProToolsService {
     }
   }
 
+  /** mute/solo 写入会被启用中的编组带到整组轨道（实机：<全部> 编组让一条轨的静音扩散到 76 条）。 */
+  private groupSensitive(toolName: string, args: Row): boolean {
+    if (toolName === 'set_track_state') return args.state === 'mute' || args.state === 'solo';
+    if (toolName === 'hui_strip_switch') return args.switch === 'mute' || args.switch === 'solo';
+    return false;
+  }
+
+  /**
+   * 写 mute/solo 之前读编辑窗口的 Group List（EdGp，只读、不开菜单）。有启用中的编组就拒绝，什么都不发；
+   * 调用方在 Pro Tools 里确认编组已挂起或停用后传 groups_suspended:true 才放行。读不到编组时照旧执行并给警告，
+   * 写后对其他轨的读回比对仍会抓住扩散。
+   */
+  private async mixGroupPreflight(toolName: string, args: Row): Promise<void> {
+    if (args.groups_suspended === true) {
+      this.warnings.push({ code: 'MIX_GROUPS_ASSERTED_SUSPENDED', message: 'groups_suspended:true skipped the Group List check on the caller\'s word. Other tracks are still compared after the write; a spread is reported with the states to restore.' });
+      return;
+    }
+    const groups = this.ui ? await this.ui.activeMixGroups() : { known: false, active: [] };
+    if (!groups.known) {
+      this.warnings.push({ code: 'MIX_GROUPS_UNKNOWN', message: `Enabled mix groups could not be read (${this.ui ? 'the Edit window Group List was not readable' : 'the UI helper is not installed'}). If a group containing this track is enabled, ${toolName === 'hui_strip_switch' ? 'the switch' : 'the change'} spreads to every member; other tracks are compared after the write.` });
+      return;
+    }
+    if (!groups.active.length) return;
+    const names = groups.active.map(g => g.all_group ? `${g.name} (ALL group: every track)` : g.name);
+    throw new Error(`Refused before sending anything: ${groups.active.length} group(s) are enabled in the Edit window Group List: ${names.slice(0, 10).join(', ')}${names.length > 10 ? ' …' : ''}. With an enabled group that shares mute/solo, Pro Tools applies this ${args.state ?? args.switch} change to every member track, and it cannot be undone per track afterwards. Ask the user whether the change should follow the group. If it should apply to this track only, suspend groups in Pro Tools (Suspend All Groups in the Group List menu, ⌘⇧G; ui_invoke "track_suspend_groups" sends that shortcut but cannot read the result) or deactivate those groups, confirm in Pro Tools that the group names are greyed out, then call again with groups_suspended:true. The Group List does not show which tracks a group holds or whether it shares mute/solo, so this check is deliberately conservative.`);
+  }
+
   private securityNote(): Row {
     const profile = this.security.profile;
-    return { level: profile.level, guidance: profile.guidance };
+    const latest = this.snapshots && this.lastIdentity ? this.snapshots.latest(this.lastIdentity.path) : undefined;
+    return { level: profile.level, guidance: profile.guidance,
+      ...(this.snapshots ? { pre_write_snapshots: { enabled: profile.writes, dir: this.snapshots.dir, latest: latest ?? null } } : { pre_write_snapshots: { enabled: false } }) };
   }
 
   private inspectionContext(session: Identity): InspectionContext {
