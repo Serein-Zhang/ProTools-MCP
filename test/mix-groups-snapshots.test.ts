@@ -131,6 +131,23 @@ test('snapshots keep the newest copies, report failures instead of throwing, and
     assert.equal(missing.taken, false);
     assert.ok('error' in missing);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+  // 实机：每个新的服务进程都给同一存盘版本再复制一份。换一个实例（相当于重启）不应重复复制。
+  const again = mkdtempSync(join(tmpdir(), 'pt-snap-'));
+  try {
+    const session = join(again, 'B.ptx');
+    writeFileSync(session, 'saved once');
+    const first = new SessionSnapshots(join(again, 'snaps')).take(session);
+    assert.equal(first.taken, true);
+    const restarted = new SessionSnapshots(join(again, 'snaps'));
+    const second = restarted.take(session);
+    assert.equal(second.taken, false);
+    assert.ok('snapshot' in second && 'snapshot' in first && second.snapshot.path === first.snapshot.path, 'the restarted process reuses the existing copy');
+    assert.equal(restarted.latest(session)?.path, 'snapshot' in first ? first.snapshot.path : '');
+    assert.equal(readdirSync(restarted.folderFor(session)).length, 1);
+    writeFileSync(session, 'saved twice'); utimesSync(session, new Date(), new Date(Date.now() + 5000));
+    assert.equal(new SessionSnapshots(join(again, 'snaps')).take(session).taken, true, 'a new save still gets its own copy after a restart');
+    assert.equal(readdirSync(restarted.folderFor(session)).length, 2);
+  } finally { rmSync(again, { recursive: true, force: true }); }
   assert.equal(defaultSnapshotDir({ PT_MCP_SNAPSHOTS: 'off' }), undefined);
   assert.equal(defaultSnapshotDir({ PT_MCP_STATE_DIR: '/tmp/state' }), '/tmp/state/snapshots');
 });

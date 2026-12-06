@@ -97,7 +97,7 @@ oi！帮我装一下 https://github.com/Serein-Zhang/ProTools-MCP ，然后以�
 
 - 11 类工程写权限默认全开。只想让它看、不想让它改，在 `.env.local` 里写一行 `PT_MCP_PERMISSIONS=`（值留空），重连客户端。
 - macOS 系统权限与工程写权限分开：首次进入界面桥时才自动请求所需系统权限；虚拟 HUI 和纯离线工具不会触发。是否授权由 macOS 决定，用户必须在系统设置中手动授予。设置 `PT_MCP_REQUEST_PERMISSIONS=0` 或 `false` 可关闭自动请求；手动调用 `ui_request_permission` 仍可重新打开授权入口。完全磁盘访问设置页的自动打开最多一次。
-- 工程里开着编组时，静音、独奏会跟着编组走。实测里一个覆盖全部轨道的编组，让“静音一条”变成了“静音全部”。现在写静音、独奏前，服务会先读编辑窗口的编组列表，有启用中的编组就拒绝、什么都不发；在 Pro Tools 里挂起编组并确认后，带 `groups_suspended:true` 再调。万一还是扩散了，报错里会列出每条被带动的轨原来的状态，方便逐条恢复。（这一层目前只有离线测试。）
+- 工程里开着编组时，静音、独奏会跟着编组走。实测里一个覆盖全部轨道的编组，让“静音一条”变成了“静音全部”。现在写静音、独奏前，服务会先读编辑窗口的编组列表，有生效的编组就拒绝、什么都不发；在 Pro Tools 里挂起编组后再调就放行。万一还是扩散了，报错里会列出每条被带动的轨原来的状态，方便逐条恢复。（已在测试工程上实机验证。）
 - “读回一致”只说明查过的字段对上了。声音对不对，还得你自己听。
 - 需要 Avid Private API 的 PTSL 命令不提供：读播放列表元素、按断点读写自动化、scrub、菜单回调。Pro Tools 26.11.1 和 26.11.2 实机都返回“Private API has not been enabled in this session”，普通用户的 Pro Tools 用不了，服务在发送前直接拦截。写音量自动化用虚拟 HUI 的 `hui_write_fader_ramp`；按时间读回自动化曲线目前做不到。
 - 播放列表读取只读：`get_track_playlists` 用 `track_id` 或在完整轨道快照中唯一精确匹配的 `track_name` 选轨，返回该轨的播放列表元数据。分页默认 `offset=0`、`limit=50`，`limit` 最大 500；按实际返回行数推进，满页不代表结束。宿主 `UnsupportedCommand` 映射为 `unsupported_command`；MCP 错误为 `isError:true`、`verified:false` 并保留原始 PTSL 明细。播放列表里的片段元素读不到，看时间线摆放用 `get_timeline_clips`。

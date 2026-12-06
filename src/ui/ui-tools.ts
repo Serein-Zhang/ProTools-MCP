@@ -111,7 +111,8 @@ export class UiTools {
   /**
    * Passive read of the Edit window Group List (EdGp): which mix/edit groups are enabled. Never opens a menu,
    * never throws. known:false when the helper cannot read the list (no helper answer, no Edit window, an
-   * unrecognisable row). Whether Suspend All Groups (⌘⇧G) is on is not visible here.
+   * unrecognisable row). Observed on 26.11.2: a suspended group (⌘⇧G) drops its "Active" label prefix and so
+   * reads inactive, like a deactivated one; `active` therefore means "in effect now".
    */
   async activeMixGroups(): Promise<{ known: boolean; active: Array<{ name: string; all_group: boolean }> }> {
     try {
@@ -142,7 +143,7 @@ export class UiTools {
       window_kind: state.windowKind ?? null, dialog_open: state.modal ?? null, dialog_titles: dialogTitles, text_field_focused: state.textFocus ?? null, session_open: state.sessionOpen ?? null,
       document_identified: typeof state.sessionToken === 'string' && state.sessionToken !== 'no-session', selected_track_name: state.selectedTrackName ?? null,
       mix_groups: mixGroups, active_mix_groups: activeMixGroups,
-      ...(mixGroups ? { mix_groups_note: 'Read from the Edit window Group List (EdGp). Global Suspend All Groups (⌘⇧G) is not readable here.' } : {}),
+      ...(mixGroups ? { mix_groups_note: 'Read from the Edit window Group List (EdGp). A group reads active only while it is enabled and groups are not suspended: after Suspend All Groups (⌘⇧G) every group reads inactive, the same as a deactivated one, so the two cannot be told apart here.' } : {}),
       menu_scan_complete: state.menuScanComplete ?? null,
       ...(state.trusted === true ? {} : { how_to_enable: 'Allow "Pro Tools MCP UI Bridge" under System Settings > Privacy & Security > Accessibility (named "System & App Protection Override" on macOS 27), or call ui_request_permission.' }) };
     if (args.command !== undefined) {
