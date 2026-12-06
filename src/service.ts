@@ -697,13 +697,14 @@ export class ProToolsService {
   }
 
   /**
-   * 写 mute/solo 之前读编辑窗口的 Group List（EdGp，只读、不开菜单）。有启用中的编组就拒绝，什么都不发；
-   * 调用方在 Pro Tools 里确认编组已挂起或停用后传 groups_suspended:true 才放行。读不到编组时照旧执行并给警告，
-   * 写后对其他轨的读回比对仍会抓住扩散。
+   * 写 mute/solo 之前读编辑窗口的 Group List（EdGp，只读、不开菜单）。有生效中的编组就拒绝，什么都不发。
+   * 实机（26.11.2）：编组行只在“启用且未挂起”时读作 active，挂起（⌘⇧G）或停用后都读作未启用，所以挂起后
+   * 直接重调就会放行；groups_suspended:true 只是在列表仍显示启用时由调用方担保放行。读不到编组时（例如编辑窗口
+   * 没开）照旧执行并给警告，写后对其他轨的读回比对仍会抓住扩散。
    */
   private async mixGroupPreflight(toolName: string, args: Row): Promise<void> {
     if (args.groups_suspended === true) {
-      this.warnings.push({ code: 'MIX_GROUPS_ASSERTED_SUSPENDED', message: 'groups_suspended:true skipped the Group List check on the caller\'s word. Other tracks are still compared after the write; a spread is reported with the states to restore.' });
+      this.warnings.push({ code: 'MIX_GROUPS_ASSERTED_SUSPENDED', message: 'groups_suspended:true skipped the Group List check on the caller\'s word. It is not needed after suspending or deactivating groups: the list then reads no enabled group. Other tracks are still compared after the write; a spread is reported with the states to restore.' });
       return;
     }
     const groups = this.ui ? await this.ui.activeMixGroups() : { known: false, active: [] };
@@ -713,7 +714,7 @@ export class ProToolsService {
     }
     if (!groups.active.length) return;
     const names = groups.active.map(g => g.all_group ? `${g.name} (ALL group: every track)` : g.name);
-    throw new Error(`Refused before sending anything: ${groups.active.length} group(s) are enabled in the Edit window Group List: ${names.slice(0, 10).join(', ')}${names.length > 10 ? ' …' : ''}. With an enabled group that shares mute/solo, Pro Tools applies this ${args.state ?? args.switch} change to every member track, and it cannot be undone per track afterwards. Ask the user whether the change should follow the group. If it should apply to this track only, suspend groups in Pro Tools (Suspend All Groups in the Group List menu, ⌘⇧G; ui_invoke "track_suspend_groups" sends that shortcut but cannot read the result) or deactivate those groups, confirm in Pro Tools that the group names are greyed out, then call again with groups_suspended:true. The Group List does not show which tracks a group holds or whether it shares mute/solo, so this check is deliberately conservative.`);
+    throw new Error(`Refused before sending anything: ${groups.active.length} group(s) are enabled in the Edit window Group List: ${names.slice(0, 10).join(', ')}${names.length > 10 ? ' …' : ''}. With an enabled group that shares mute/solo, Pro Tools applies this ${args.state ?? args.switch} change to every member track, and it cannot be undone per track afterwards. Ask the user whether the change should follow the group. If it should apply to this track only, suspend groups in Pro Tools (Suspend All Groups in the Group List menu, ⌘⇧G; ui_invoke "track_suspend_groups" sends that shortcut) or deactivate those groups, then call again unchanged: a suspended or deactivated group no longer reads as enabled (ui_get_state active_mix_groups becomes empty), so the check passes by itself. Send ⌘⇧G again afterwards to bring the groups back. groups_suspended:true skips this check and is only for the case where the user has confirmed that no enabled group will carry the change while the list still shows one. The Group List does not show which tracks a group holds or whether it shares mute/solo, so this check is deliberately conservative.`);
   }
 
   private securityNote(): Row {

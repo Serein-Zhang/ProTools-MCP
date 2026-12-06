@@ -543,18 +543,18 @@
 { "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "command": "track_suspend_groups" }
 ```
 
-   这是开关，状态读不回，请用户看一眼编组名是不是变灰了。全部做完后再按一次恢复。（中文界面下这条命令的菜单匹配曾失败，挂起本身也还没实机核实；不行就请用户在编组列表的弹出菜单里挂起。）
+   这是开关（**实测**〔验证：2026-12-06 · 编组预检与写前快照〕：中文界面下发送成功）。它自己不返回状态，发完再调一次 `ui_get_state`：`active_mix_groups` 变空就是挂起了，挂起的组和停用的组读起来一样。全部做完后再发一次恢复，恢复后 `active_mix_groups` 里应当重新出现原来的组。
 
-3. 改状态。服务自己也会在写 `mute`/`solo` 前读一次编组列表：有启用的编组就报 `Refused before sending anything`，什么都没发。用户确认编组已挂起（或者已停用）之后才带 `groups_suspended:true`，不要为了绕过拒绝而加：
+3. 改状态（**实测**〔验证：2026-12-06 · 编组预检与写前快照〕）。服务自己也会在写 `mute`/`solo` 前读一次编组列表：有生效的编组就报 `Refused before sending anything`，什么都没发；挂起或停用之后原样调用就会放行：
 
 <!-- call:set_track_state -->
 ```json
-{ "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "track_id": "<TRACK_ID>", "state": "mute", "enabled": true, "groups_suspended": true }
+{ "expected_session_path": "/path/to/MyFilm/MyFilm.ptx", "track_id": "<TRACK_ID>", "state": "mute", "enabled": true }
 ```
 
-   编组列表读不到时，返回的 `warnings` 里有 `MIX_GROUPS_UNKNOWN`，写入照常进行，事后比对仍会抓扩散。
+   编组列表读不到时（比如只开着混音窗口、编辑窗口没开），返回的 `warnings` 里有 `MIX_GROUPS_UNKNOWN`，写入照常进行，事后比对仍会抓扩散。`groups_suspended:true` 会跳过这道检查：只在列表仍显示启用、而用户确认这次改动不会被编组带走时才加，不要为了绕过拒绝而加。
 
-4. 报 `Collateral changes detected`：别的轨被带着改了。停下来，把被波及的轨告诉用户。不要趁编组还开着发相反的指令。报错里那段 `Pre-write states …` 列出了每条被带动的轨原来的 `mute`/`solo`；用户同意恢复、并确认编组已挂起后，逐条用 `set_track_state`（带 `groups_suspended:true`）设回去，最后用 `get_track_list` 核对。
+4. 报 `Collateral changes detected`：别的轨被带着改了。停下来，把被波及的轨告诉用户。不要趁编组还开着发相反的指令。报错里那段 `Pre-write states …` 列出了每条被带动的轨原来的 `mute`/`solo`；用户同意恢复后先挂起编组（`ui_get_state` 的 `active_mix_groups` 为空），再逐条用 `set_track_state` 设回去，最后用 `get_track_list` 核对（**实测**〔验证：2026-12-06 · 编组预检与写前快照〕）。
 
 ## 加混响、调发送
 
