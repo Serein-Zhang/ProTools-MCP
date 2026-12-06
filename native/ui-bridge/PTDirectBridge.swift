@@ -2167,7 +2167,9 @@ private final class Bridge {
                   let button = audioSuiteButton(window, buttonID), pressAvailable(button),
                   frontmost(app), modal(ax) == false, textFocus(ax) != true,
                   sessionToken(ax, session: sessionOpen()) == expectedSessionToken, now() < deadline.doubleValue else {
-                return failure(observed.reason ?? (observed.window == nil ? "no_audio_suite_window" : "audio_suite_button_unavailable"), state: snapshot())
+                let reason = observed.reason ?? (observed.window == nil ? "no_audio_suite_window" :
+                    now() >= deadline.doubleValue ? "expired_deadline" : !frontmost(app) ? "pro_tools_not_frontmost" : "audio_suite_button_unavailable")
+                return failure(reason, state: snapshot())
             }
             let fresh = audioSuiteWindowObservation(ax)
             var owner: pid_t = 0
@@ -2175,11 +2177,24 @@ private final class Bridge {
                   let freshButton = audioSuiteButton(freshWindow, buttonID), CFEqual(button, freshButton),
                   AXUIElementGetPid(button, &owner) == .success, owner == app.processIdentifier,
                   pressAvailable(button), now() < deadline.doubleValue else { return failure("audio_suite_identity_changed", state: snapshot()) }
+            // Analyze and Render make Pro Tools process audio inside the button's press handler (RX Connect hands the
+            // selection to RX; Render writes files), so the press outlasts the 0.05 s timeout that attr() leaves on every
+            // element. The AX reply then times out (kAXErrorCannotComplete) although Pro Tools has the press and is working
+            // on it: it answered the fresh check above milliseconds earlier, and a timed-out AX message is not withdrawn.
+            // Seen 2026-12-06 as a warning on Stream Deck presses. Wait a little longer for the reply, and report a
+            // timed-out reply as delivered and still processing (never verified, never retried).
+            AXUIElementSetMessagingTimeout(button, 0.5)
             let result = AXUIElementPerformAction(button, kAXPressAction as CFString)
-            let after = snapshot(force: true)
-            return ["id": id, "ok": result == .success, "delivered": result == .success ? true : null, "verified": false,
-                    "outcome": result == .success ? "action_delivered" : "audio_suite_button_press_unknown",
-                    "plugin": observed.plugin as Any? ?? null, "state": after]
+            let processing = result == .cannotComplete
+            let refused = result == .actionUnsupported || result == .invalidUIElement || result == .apiDisabled
+            let accepted = result == .success || processing
+            let delivered: Any = accepted ? true as Any : refused ? false as Any : null as Any
+            let errorCode: Any = accepted ? null as Any : (refused ? "audio_suite_button_press_refused" : "audio_suite_button_press_unknown") as Any
+            // While Pro Tools is busy processing, a forced menu rescan would only queue more timed-out AX calls.
+            let after = snapshot(force: !processing)
+            return ["id": id, "ok": accepted, "delivered": delivered, "verified": false,
+                    "outcome": result == .success ? "action_delivered" : processing ? "action_delivered_processing" : "audio_suite_button_press_unknown",
+                    "error": errorCode, "plugin": observed.plugin as Any? ?? null, "state": after]
         }
         if command == "audiosuite_close", let ax = application {
             let observed = audioSuiteWindowObservation(ax)

@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### 2026-12-06 · AudioSuite Analyze / Render 按下后不再误报“结果未知”
+
+- 原因：界面桥每读一次属性都把该元素的辅助功能应答超时设成 0.05 秒，按钮也不例外。Analyze（RX Connect 用它把选区发到 RX）和 Render 会让 Pro Tools 在按钮处理里直接处理音频，应答超过 0.05 秒就返回 `kAXErrorCannotComplete`，桥报 `audio_suite_button_press_unknown`。Stream Deck 插件因此每按一次都弹警示并进入“待核对”，之后的按键也一起被拦。
+- 修复（`native/ui-bridge/PTDirectBridge.swift`）：按下前把按钮的应答超时放宽到 0.5 秒；应答仍超时视为已送达、Pro Tools 正在处理（`action_delivered_processing`，不算已验证，不重发）；按钮明确拒绝时报 `audio_suite_button_press_refused`。处理中不再强制重扫菜单。按下前的失败原因细分出 `pro_tools_not_frontmost`、`expired_deadline`。
+- 验证：Stream Deck 插件按同一源码编译，自检 29/29；本仓离线检查见下。本仓自己的 `PTUIBridge.app` 没有重编，MCP 的 `ui_invoke` 要等重编并重启客户端后才用上新逻辑。
+
 ### 2026-12-06 · 编组预检、写前快照与证据口径
 
 - 编组连带（缺口清单 F1）：`set_track_state` 写 `mute`/`solo`、`hui_strip_switch` 按 mute/solo 之前，服务经界面桥只读编辑窗口编组列表，有生效的编组（启用且未挂起）就拒绝、什么都不发；挂起或停用后原样再调就放行，`groups_suspended:true` 只是列表仍显示启用时的担保放行。扩散仍发生时，报错列出每条被带动的轨原来的状态，供挂起编组后逐条恢复。编组列表看不到成员和共享属性，检查从严。

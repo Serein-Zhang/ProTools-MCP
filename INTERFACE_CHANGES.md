@@ -10,6 +10,7 @@
 
 ## 记录
 
+- 2026-12-06 `main` [流程] `ui_invoke` 的 `audiosuite_analyze` / `audiosuite_render`：Pro Tools 处理音频期间按钮应答超时，此前返回 `ok:false`、`delivered:null`、`audio_suite_button_press_unknown`（结果未知）；现在按下已被接收时返回 `ok:true`、`delivered:true`、`outcome:"action_delivered_processing"`（处理仍在进行，`verified` 仍为 false）。按下前被拒的原因细分出 `pro_tools_not_frontmost`、`expired_deadline`，按钮明确拒绝时为 `audio_suite_button_press_refused`。需重编界面桥（`native/build.sh`）并重启客户端才生效。
 - 2026-12-06 `main` [改参数] `set_track_state`（`state` 为 `mute`/`solo`）与 `hui_strip_switch`（`switch` 为 `mute`/`solo`）新增可选 `groups_suspended`。发送前服务经界面桥读编辑窗口编组列表（`EdGp`）：有生效的编组（启用且未挂起）就报 `Refused before sending anything: … group(s) are enabled`，什么都不发；挂起（⌘⇧G）或停用编组后列表不再显示启用，原样再调即放行。`groups_suspended:true` 跳过这道检查（`warnings` 里 `MIX_GROUPS_ASSERTED_SUSPENDED`），只在列表仍显示启用而用户确认改动不会被编组带走时用。读不到列表时（界面桥没装、编辑窗口没开）照常写并给 `MIX_GROUPS_UNKNOWN`。`ui_get_state` 的 `active_mix_groups` 含义随之明确为“启用且未挂起”。此前会先扩散再报错的调用，现在会在发送前被拒。
 - 2026-12-06 `main` [流程] `Collateral changes detected` 报错末尾新增 `Pre-write states …` 一段：每条被带动的轨原来的 `mute`/`solo`（JSON，最多 200 条），挂起编组后逐条用 `set_track_state` 设回。
 - 2026-12-06 `main` [新增] 写前快照：各可写档位下，第一次写入每个已存盘版本前，服务把磁盘上的 `.ptx` 复制到 `~/.protools-mcp-control/snapshots/`（每工程留 20 份，同一存盘版本只留一份，`PT_MCP_SNAPSHOTS=off` 关闭）。返回 `warnings` 里新增 `PRE_WRITE_SNAPSHOT`（带 `snapshot.path`）或 `PRE_WRITE_SNAPSHOT_FAILED`（写入照常）；`get_session_info` 的 `security` 新增 `pre_write_snapshots`。`RELAXED` / `FULL` 的 `guidance` 不再说“不先备份”，改为“不用自己备份，服务留了快照”。
