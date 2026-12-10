@@ -257,6 +257,10 @@ PTSL 连接参数以 `contract/ptsl-contract.json` 为准，`npm test` 会检查
 
 后续计划见[改进路线](docs/roadmap.md)。
 
+## 许可证
+
+本项目原创代码与文档按 [MIT 许可证](LICENSE) 授权。PTSL 命令 ID/名称清单 `contract/ptsl-commands-26.11.1.json` 及相关 Avid PTSL 描述符内容不在 MIT 授权范围内；相关权利归 Avid Technology, Inc. 所有。来源与范围见 [NOTICE.md](NOTICE.md)。
+
 ---
 
 <sub>[Avid 开发者网站](https://developer.avid.com/) · [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) · 功能评估参考 [skrul/protools-mcp-server](https://github.com/skrul/protools-mcp-server)</sub>

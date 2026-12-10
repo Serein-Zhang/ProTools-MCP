@@ -259,6 +259,10 @@ Session files, audio, `.env.local`, and reports under `.local/` stay out of Git.
 
 What's next is in the [roadmap](docs/roadmap.md).
 
+## License
+
+Original code and documentation in this project are licensed under the [MIT License](LICENSE). The PTSL command ID/name catalog in `contract/ptsl-commands-26.11.1.json` and related Avid PTSL descriptor material are not covered by the MIT license; those rights remain with Avid Technology, Inc. See [NOTICE.md](NOTICE.md) for the source and scope.
+
 ---
 
 <sub>[Avid Developer](https://developer.avid.com/) · [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) · Feature assessment informed by [skrul/protools-mcp-server](https://github.com/skrul/protools-mcp-server)</sub>

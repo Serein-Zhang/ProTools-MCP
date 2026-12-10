@@ -2,6 +2,11 @@
 
 ## 未发布
 
+### 2026-12-10 · 新增 MIT 许可与 Avid PTSL 来源声明
+
+- 新增标准 MIT `LICENSE` 并在 `package.json` 声明 `MIT`；中英文 README 说明授权范围。
+- `NOTICE.md` 标明 Avid PTSL 命令 ID/名称清单不纳入 MIT 授权。
+
 ### 2026-12-06 · AudioSuite Analyze / Render 按下后不再误报“结果未知”
 
 - 原因：界面桥每读一次属性都把该元素的辅助功能应答超时设成 0.05 秒，按钮也不例外。Analyze（RX Connect 用它把选区发到 RX）和 Render 会让 Pro Tools 在按钮处理里直接处理音频，应答超过 0.05 秒就返回 `kAXErrorCannotComplete`，桥报 `audio_suite_button_press_unknown`。Stream Deck 插件因此每按一次都弹警示并进入“待核对”，之后的按键也一起被拦。

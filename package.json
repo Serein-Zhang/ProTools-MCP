@@ -2,6 +2,7 @@
   "name": "protools-mcp-control",
   "version": "0.4.0",
   "private": true,
+  "license": "MIT",
   "description": "Local Pro Tools MCP tools with explicit session guards",
   "type": "module",
   "engines": {
